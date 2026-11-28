@@ -31,7 +31,8 @@
         recoilYaw: 0.036,
         recoilRoll: 0.068,
         boltCycleDuration: 0.88,
-        postShotTremorDuration: 0.52
+        postShotTremorDuration: 0.52,
+        postReloadTremorDuration: 0.44
     });
 
     function clamp(val, minVal, maxVal) {
@@ -196,6 +197,7 @@
             this._reloadProgress = 0;
             this._reloadDuration = 2.2;
             this._reloadClock = 0;
+            this._reloadShoulderSeated = false;
 
             this._swayClock = 0;
             this._smoothSwayX = 0;
@@ -214,6 +216,7 @@
 
             this._jitterTimer = 0;
             this._postShotTremorTimer = 0;
+            this._postReloadTremorTimer = 0;
             this._tremorClock = 0;
             this._flashTimer = 0;
 
@@ -273,6 +276,17 @@
                 if (typeof gs === 'number' && gs > 0.2) return gs;
             }
             return base;
+        }
+
+        _triggerPostReloadShoulderSettle() {
+            if (this._reloadShoulderSeated) return;
+            this._reloadShoulderSeated = true;
+            this._postReloadTremorTimer = AX50_SPECS.postReloadTremorDuration;
+            this._tremorClock = 0;
+            this._recoilPosZ = clamp(this._recoilPosZ + 0.034, 0, 0.16);
+            this._recoilPosY = clamp(this._recoilPosY - 0.012, -0.025, 0.068);
+            this._recoilRotX = clamp(this._recoilRotX + 0.026, -0.05, 0.26);
+            this._recoilRotZ = clamp(this._recoilRotZ + (Math.random() - 0.5) * 0.036, -0.135, 0.135);
         }
 
         _computeSprintAndSway(dt, bobX, bobY) {
@@ -482,13 +496,6 @@
                 metalness: 0.96
             });
 
-            const lensMat = new THREE.MeshStandardMaterial({
-                color: 0x2a6ca8,
-                emissive: 0x102942,
-                roughness: 0.12,
-                metalness: 0.88
-            });
-
             this.muzzleFlashMat = new THREE.MeshBasicMaterial({
                 color: 0xff9e38,
                 transparent: true,
@@ -513,7 +520,6 @@
                 cavity: cavityMat,
                 polymer: polymerMat,
                 brass: brassMat,
-                lens: lensMat,
                 flash: this.muzzleFlashMat,
                 spark: sparkMat
             };
@@ -551,20 +557,25 @@
             ejectionWindow.position.set(0.022, 0.020, -0.055);
             this.weaponBodyGroup.add(ejectionWindow);
 
-            const topRail = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.028, 0.008, 0.42)),
+            const topRailGroup = new THREE.Group();
+            topRailGroup.name = 'Ax50TopPicatinnyRailGroup';
+            topRailGroup.position.set(0, 0.048, -0.195);
+            this.weaponBodyGroup.add(topRailGroup);
+
+            const railLen = 0.49;
+            const topRailBase = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.010, railLen)),
                 m.receiver
             );
-            topRail.position.set(0, 0.046, -0.155);
-            this.weaponBodyGroup.add(topRail);
+            topRailGroup.add(topRailBase);
 
-            for (let i = 0; i < 24; i++) {
+            for (let i = 0; i < 28; i++) {
                 const slot = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.029, 0.003, 0.007)),
+                    this._trackGeo(new THREE.BoxGeometry(0.034, 0.004, 0.0075)),
                     m.cavity
                 );
-                slot.position.set(0, 0.050, 0.045 - i * 0.017);
-                this.weaponBodyGroup.add(slot);
+                slot.position.set(0, 0.004, railLen * 0.46 - i * 0.0172);
+                topRailGroup.add(slot);
             }
 
             const chassisCore = new THREE.Mesh(
@@ -775,54 +786,6 @@
                 riserPost.position.set(0, -0.022, postZ);
                 this.cheekRestGroup.add(riserPost);
             }
-
-            const scopeGroup = new THREE.Group();
-            scopeGroup.name = 'Ax50HighPowerScopeGroup';
-            scopeGroup.position.set(0, 0.082, -0.075);
-            this.weaponBodyGroup.add(scopeGroup);
-
-            for (const ringZ of [0.042, -0.055]) {
-                const ringBase = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.042, 0.024, 0.024)),
-                    m.receiver
-                );
-                ringBase.position.set(0, -0.024, ringZ);
-                scopeGroup.add(ringBase);
-
-                const ringHoop = new THREE.Mesh(
-                    this._trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.022, 16)).rotateX(Math.PI / 2),
-                    m.receiver
-                );
-                ringHoop.position.set(0, 0, ringZ);
-                scopeGroup.add(ringHoop);
-            }
-
-            const scopeTube = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.023, 0.028, 0.265, 20)).rotateX(Math.PI / 2),
-                m.receiver
-            );
-            scopeGroup.add(scopeTube);
-
-            const turretTop = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.022, 14)),
-                m.receiver
-            );
-            turretTop.position.set(0, 0.028, 0.005);
-            scopeGroup.add(turretTop);
-
-            const turretSide = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.022, 14)).rotateZ(Math.PI / 2),
-                m.receiver
-            );
-            turretSide.position.set(0.028, 0, 0.005);
-            scopeGroup.add(turretSide);
-
-            const objLens = new THREE.Mesh(
-                this._trackGeo(new THREE.CircleGeometry(0.0255, 18)).rotateY(Math.PI),
-                m.lens
-            );
-            objLens.position.set(0, 0, -0.1335);
-            scopeGroup.add(objLens);
 
             this.boltAssemblyGroup = new THREE.Group();
             this.boltAssemblyGroup.name = 'Ax50BoltActionAssemblyGroup';
@@ -1260,6 +1223,7 @@
                         this._isReloading = true;
                         this._reloadProgress = 0;
                         this._reloadClock = 0;
+                        this._reloadShoulderSeated = false;
                         this._boltCycling = false;
                         this._boltCycleTimer = 0;
                         this._reloadDuration = this._resolveReloadDuration(payload && payload.duration);
@@ -1287,6 +1251,9 @@
             for (let i = 0; i < reloadEndEvts.length; i++) {
                 this._unsubscribers.push(
                     EventBus.on(reloadEndEvts[i], () => {
+                        if (this._isVisible) {
+                            this._triggerPostReloadShoulderSettle();
+                        }
                         this._isReloading = false;
                         this._reloadProgress = 0;
                         this._reloadClock = 0;
@@ -1346,9 +1313,11 @@
                 this._isReloading = false;
                 this._reloadProgress = 0;
                 this._reloadClock = 0;
+                this._reloadShoulderSeated = false;
                 this._boltCycling = false;
                 this._boltCycleTimer = 0;
                 this._postShotTremorTimer = 0;
+                this._postReloadTremorTimer = 0;
                 this._smoothSwayX = 0;
                 this._smoothSwayY = 0;
                 this._smoothSwayZ = 0;
@@ -1389,11 +1358,15 @@
                 this._isReloading = true;
                 this._reloadProgress = 0;
                 this._reloadClock = 0;
+                this._reloadShoulderSeated = false;
                 this._boltCycling = false;
                 this._boltCycleTimer = 0;
                 this._reloadDuration = this._resolveReloadDuration(this._reloadDuration);
                 this._syncAmmoFromState(true);
             } else if (!next && this._isReloading) {
+                if (this._isVisible) {
+                    this._triggerPostReloadShoulderSettle();
+                }
                 this._isReloading = false;
                 this._reloadProgress = 0;
                 this._reloadClock = 0;
@@ -1432,9 +1405,15 @@
                 this._isReloading = true;
                 this._reloadProgress = 0;
                 this._reloadClock = 0;
+                this._reloadShoulderSeated = false;
                 this._boltCycling = false;
                 this._boltCycleTimer = 0;
                 this._reloadDuration = this._resolveReloadDuration(this._reloadDuration);
+            } else if (!stateReloading && this._isReloading && (!TacticalWarfare.FpReloadInspect || (!TacticalWarfare.FpReloadInspect.isReloading && !TacticalWarfare.FpReloadInspect.active))) {
+                this._triggerPostReloadShoulderSettle();
+                this._isReloading = false;
+                this._reloadProgress = 0;
+                this._reloadClock = 0;
             }
 
             let swayX = 0;
@@ -1494,7 +1473,16 @@
                     handLocalZ = -0.037 + boltTravelZ;
                 }
 
+                if (p >= 0.95) {
+                    const seatK = clamp((p - 0.95) / 0.05, 0, 1);
+                    const thump = Math.sin(seatK * Math.PI);
+                    swayZ += 0.024 * thump;
+                    swayY -= 0.010 * thump;
+                    swayRotX += 0.032 * thump;
+                }
+
                 if (this._reloadProgress >= 1 && !stateReloading) {
+                    this._triggerPostReloadShoulderSettle();
                     this._isReloading = false;
                     this._reloadProgress = 0;
                     this._reloadClock = 0;
@@ -1621,6 +1609,20 @@
                 shakeRotX += waveA * 0.014 * env;
                 shakeRotY += waveB * 0.012 * env;
                 shakeRotZ += (waveA * 0.7 + waveB * 0.3) * 0.024 * env;
+            }
+
+            if (this._postReloadTremorTimer > 0) {
+                this._postReloadTremorTimer = Math.max(0, this._postReloadTremorTimer - dt);
+                this._tremorClock += dt * 42.0;
+                const ratio = this._postReloadTremorTimer / AX50_SPECS.postReloadTremorDuration;
+                const env = ratio * ratio;
+                const waveA = Math.sin(this._tremorClock);
+                const waveB = Math.cos(this._tremorClock * 1.54 + 0.4);
+                shakeX += waveB * 0.0048 * env + (Math.random() - 0.5) * 0.0018 * env;
+                shakeY += waveA * 0.0054 * env + (Math.random() - 0.5) * 0.0018 * env;
+                shakeRotX += waveA * 0.012 * env;
+                shakeRotY += waveB * 0.010 * env;
+                shakeRotZ += (waveA * 0.65 + waveB * 0.35) * 0.021 * env;
             }
 
             if (this.weaponBodyGroup) {
