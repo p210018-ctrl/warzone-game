@@ -10,6 +10,14 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
+    const WEAPON_MODULE_KEYS = Object.freeze({
+        M4A1: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'],
+        MP5: ['WeaponSmgMp5', 'WeaponMp5', 'MP5'],
+        MP5SD: ['WeaponSmgMp5', 'WeaponMp5', 'MP5SD', 'MP5'],
+        AX50: ['WeaponSniperAx50', 'WeaponAx50', 'AX50'],
+        X16: ['WeaponPistolX16', 'WeaponX16', 'X16']
+    });
+
     const OPTICS_PRESETS = Object.freeze({
         M4A1: {
             weaponId: 'M4A1',
@@ -21,8 +29,6 @@
             laserEnabled: true,
             laserColor: 0xff2a2a,
             laserMaxRange: 85,
-            defaultOptic: 'red_dot',
-            defaultLaser: 'laser_box',
             opticLocalPos: { x: 0.0, y: 0.036, z: -0.14 },
             laserLocalPos: { x: 0.032, y: 0.016, z: -0.34 }
         },
@@ -36,8 +42,6 @@
             laserEnabled: true,
             laserColor: 0xff2a2a,
             laserMaxRange: 60,
-            defaultOptic: 'red_dot',
-            defaultLaser: 'laser_box',
             opticLocalPos: { x: 0.0, y: 0.033, z: -0.12 },
             laserLocalPos: { x: 0.028, y: 0.012, z: -0.28 }
         },
@@ -51,8 +55,6 @@
             laserEnabled: true,
             laserColor: 0xff2a2a,
             laserMaxRange: 60,
-            defaultOptic: 'red_dot',
-            defaultLaser: 'laser_box',
             opticLocalPos: { x: 0.0, y: 0.033, z: -0.12 },
             laserLocalPos: { x: 0.028, y: 0.012, z: -0.28 }
         },
@@ -66,8 +68,6 @@
             laserEnabled: true,
             laserColor: 0xff2a2a,
             laserMaxRange: 140,
-            defaultOptic: 'sniper_scope',
-            defaultLaser: null,
             opticLocalPos: { x: 0.0, y: 0.044, z: -0.18 },
             laserLocalPos: { x: 0.036, y: 0.018, z: -0.42 }
         },
@@ -81,8 +81,6 @@
             laserEnabled: true,
             laserColor: 0xff2a2a,
             laserMaxRange: 45,
-            defaultOptic: null,
-            defaultLaser: 'laser_box',
             opticLocalPos: { x: 0.0, y: 0.022, z: -0.11 },
             laserLocalPos: { x: 0.018, y: 0.008, z: -0.15 }
         }
@@ -724,6 +722,34 @@
         return group;
     }
 
+    function resolveWeaponBodyAnchor(weaponId, fallbackParent) {
+        const keys = WEAPON_MODULE_KEYS[weaponId] || [weaponId];
+        for (let i = 0; i < keys.length; i = i + 1) {
+            const mod = TacticalWarfare[keys[i]];
+            if (!mod) continue;
+            const candidate = mod.gunGroup
+                || mod.weaponGroup
+                || mod.modelGroup
+                || mod.receiverGroup
+                || mod.rootGroup
+                || null;
+            if (candidate && candidate.isObject3D) {
+                return candidate;
+            }
+        }
+        return fallbackParent || null;
+    }
+
+    function attachToParent(child, targetParent) {
+        if (!child || !targetParent) return;
+        if (child.parent !== targetParent) {
+            if (child.parent) {
+                child.parent.remove(child);
+            }
+            targetParent.add(child);
+        }
+    }
+
     class WeaponOpticsLaser {
         constructor() {
             this.initialized = false;
@@ -739,11 +765,11 @@
             this.baseFov = 75;
 
             this._weaponLoadouts = {
-                M4A1: { optic: 'red_dot', laser: 'laser_box' },
-                MP5: { optic: 'red_dot', laser: 'laser_box' },
-                MP5SD: { optic: 'red_dot', laser: 'laser_box' },
-                AX50: { optic: 'sniper_scope', laser: null },
-                X16: { optic: null, laser: 'laser_box' }
+                M4A1: { optic: null, laser: null },
+                MP5: { optic: null, laser: null },
+                MP5SD: { optic: null, laser: null },
+                AX50: { optic: null, laser: null },
+                X16: { optic: null, laser: null }
             };
 
             this.opticMountGroup = null;
@@ -962,12 +988,16 @@
         _syncWeaponAttachmentMeshes() {
             const preset = this.getPreset(this.activeWeaponId);
             const loadout = this._weaponLoadouts[preset.weaponId] || {
-                optic: preset.defaultOptic || null,
-                laser: preset.defaultLaser || null
+                optic: null,
+                laser: null
             };
 
             const activeOpticId = normalizeAttachmentId(loadout.optic);
             const activeLaserId = normalizeAttachmentId(loadout.laser);
+            const bodyAnchor = resolveWeaponBodyAnchor(preset.weaponId, this.weaponParent);
+
+            attachToParent(this.opticMountGroup, bodyAnchor);
+            attachToParent(this.peqGroup, bodyAnchor);
 
             if (this.opticMountGroup) {
                 this.opticMountGroup.position.set(
@@ -987,7 +1017,7 @@
             }
 
             const hasLaserAttachment = activeLaserId === 'laser_box';
-            this.laserActive = Boolean(preset.laserEnabled) && hasLaserAttachment;
+            this.laserActive = hasLaserAttachment;
 
             if (this.peqGroup) {
                 this.peqGroup.position.set(
@@ -1107,7 +1137,7 @@
                 opticName: opticName,
                 adsFov: adsFov,
                 zoomFactor: zoomFactor,
-                laserEnabled: Boolean(basePreset.laserEnabled) && loadout.laser === 'laser_box'
+                laserEnabled: loadout.laser === 'laser_box'
             });
         }
 
@@ -1119,7 +1149,7 @@
         setLaserEnabled(enabled) {
             const preset = this.getPreset(this.activeWeaponId);
             const hasLaser = Boolean(this._weaponLoadouts[preset.weaponId] && this._weaponLoadouts[preset.weaponId].laser === 'laser_box');
-            this.laserActive = Boolean(enabled) && Boolean(preset.laserEnabled) && hasLaser;
+            this.laserActive = Boolean(enabled) && hasLaser;
             if (this.peqGroup) {
                 this.peqGroup.visible = this.laserActive;
             }
@@ -1143,6 +1173,8 @@
         }
 
         update(deltaTime, viewOrigin, viewForward) {
+            this._syncWeaponAttachmentMeshes();
+
             if (!this.laserActive || !this.beamLine || !this.spotMesh || !viewOrigin || !viewForward) {
                 if (this.beamLine) this.beamLine.visible = false;
                 if (this.spotMesh) this.spotMesh.visible = false;
