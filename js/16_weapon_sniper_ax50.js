@@ -81,6 +81,57 @@
         return new THREE.CanvasTexture(canvas);
     }
 
+    function createOxidationPatchTexture(THREE, seedVal) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        let seed = (seedVal || 9101) >>> 0;
+        const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        ctx.clearRect(0, 0, size, size);
+
+        const lobes = [
+            { x: 0.50, y: 0.50, r: 0.24, a: 0.58 },
+            { x: 0.37, y: 0.44, r: 0.16, a: 0.42 },
+            { x: 0.63, y: 0.55, r: 0.17, a: 0.40 },
+            { x: 0.46, y: 0.63, r: 0.14, a: 0.34 }
+        ];
+
+        for (let i = 0; i < lobes.length; i++) {
+            const lb = lobes[i];
+            const jx = (rand() - 0.5) * 0.05;
+            const jy = (rand() - 0.5) * 0.05;
+            const px = (lb.x + jx) * size;
+            const py = (lb.y + jy) * size;
+            const rad = lb.r * size * (0.9 + rand() * 0.25);
+
+            const grad = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
+            grad.addColorStop(0.0, 'rgba(232, 236, 240, ' + lb.a.toFixed(3) + ')');
+            grad.addColorStop(0.45, 'rgba(214, 220, 226, ' + (lb.a * 0.56).toFixed(3) + ')');
+            grad.addColorStop(0.78, 'rgba(198, 205, 212, ' + (lb.a * 0.18).toFixed(3) + ')');
+            grad.addColorStop(1.0, 'rgba(190, 196, 204, 0.0)');
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(px, py, rad, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        return tex;
+    }
+
     function createHeavyMetalTextureSet(THREE, opts) {
         if (!THREE || typeof document === 'undefined') {
             return { map: null, roughnessMap: null };
@@ -401,9 +452,28 @@
             return tex;
         }
 
+        _attachOxidationPatch(THREE, parentObj, opts) {
+            if (!THREE || !parentObj || !this._materials || !this._materials.oxidePatch) return null;
+            const cfg = opts || {};
+            const w = typeof cfg.w === 'number' ? cfg.w : 0.022;
+            const h = typeof cfg.h === 'number' ? cfg.h : 0.014;
+            const plane = new THREE.Mesh(
+                this._trackGeo(new THREE.PlaneGeometry(w, h)),
+                this._materials.oxidePatch
+            );
+            plane.position.set(cfg.x || 0, cfg.y || 0, cfg.z || 0);
+            plane.rotation.set(cfg.rx || 0, cfg.ry || 0, cfg.rz || 0);
+            plane.renderOrder = 2;
+            parentObj.add(plane);
+            return plane;
+        }
+
         _buildMaterials() {
             const THREE = global.THREE;
             this._smokeTex = this._trackTex(createSmokePuffTexture(THREE));
+
+            const oxideTexA = this._trackTex(createOxidationPatchTexture(THREE, 9101));
+            const oxideTexB = this._trackTex(createOxidationPatchTexture(THREE, 9102));
 
             const chassisMaps = createHeavyMetalTextureSet(THREE, {
                 seed: 5011,
@@ -477,6 +547,19 @@
                 envMapIntensity: 1.7
             });
 
+            const oxidePatchMat = new THREE.MeshStandardMaterial({
+                color: 0xdce2e8,
+                map: oxideTexA,
+                alphaMap: oxideTexB,
+                transparent: true,
+                opacity: 0.52,
+                roughness: 0.82,
+                metalness: 0.22,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -1
+            });
+
             const cavityMat = new THREE.MeshStandardMaterial({
                 color: 0x0e1013,
                 roughness: 0.52,
@@ -517,6 +600,7 @@
                 receiver: receiverMat,
                 barrel: barrelMat,
                 boltSteel: boltSteelMat,
+                oxidePatch: oxidePatchMat,
                 cavity: cavityMat,
                 polymer: polymerMat,
                 brass: brassMat,
@@ -557,6 +641,16 @@
             receiverFlatLower.position.set(0, 0.004, -0.05);
             this.weaponBodyGroup.add(receiverFlatLower);
 
+            this._attachOxidationPatch(THREE, this.weaponBodyGroup, {
+                x: 0.0155,
+                y: 0.007,
+                z: -0.082,
+                w: 0.024,
+                h: 0.012,
+                ry: Math.PI / 2,
+                rz: 0.14
+            });
+
             const ejectionWindow = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.012, 0.016, 0.072)),
                 m.cavity
@@ -576,6 +670,15 @@
             );
             topRailGroup.add(topRailBase);
 
+            this._attachOxidationPatch(THREE, topRailGroup, {
+                x: 0.0105,
+                y: 0.0,
+                z: 0.045,
+                w: 0.026,
+                h: 0.006,
+                ry: Math.PI / 2
+            });
+
             for (let i = 0; i < 32; i++) {
                 const slot = new THREE.Mesh(
                     this._trackGeo(new THREE.BoxGeometry(0.022, 0.0035, 0.0065)),
@@ -591,6 +694,16 @@
             );
             chassisCore.position.set(0, -0.014, -0.22);
             this.weaponBodyGroup.add(chassisCore);
+
+            this._attachOxidationPatch(THREE, this.weaponBodyGroup, {
+                x: 0.0165,
+                y: -0.012,
+                z: -0.195,
+                w: 0.028,
+                h: 0.013,
+                ry: Math.PI / 2,
+                rz: -0.12
+            });
 
             const magwellHousing = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.028, 0.036, 0.078)),
@@ -635,6 +748,16 @@
             );
             handguardGroup.add(hgOctagon);
 
+            this._attachOxidationPatch(THREE, handguardGroup, {
+                x: 0.0245,
+                y: 0.006,
+                z: -0.045,
+                w: 0.024,
+                h: 0.011,
+                ry: Math.PI / 2,
+                rz: 0.18
+            });
+
             const hgLowerChannel = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.024, 0.016, hgLen - 0.02)),
                 m.chassis
@@ -664,6 +787,16 @@
                 m.barrel
             );
             flutedBarrelGroup.add(barrelCore);
+
+            this._attachOxidationPatch(THREE, flutedBarrelGroup, {
+                x: 0.0145,
+                y: 0.003,
+                z: -0.085,
+                w: 0.022,
+                h: 0.009,
+                ry: Math.PI / 2,
+                rz: -0.15
+            });
 
             const fluteCount = 8;
             const fluteRadius = 0.0135;
@@ -887,6 +1020,16 @@
                 m.chassis
             );
             this.magazineGroup.add(magBody);
+
+            this._attachOxidationPatch(THREE, this.magazineGroup, {
+                x: 0.0125,
+                y: -0.008,
+                z: 0.006,
+                w: 0.020,
+                h: 0.010,
+                ry: Math.PI / 2,
+                rz: 0.10
+            });
 
             const magFloorPlate = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.027, 0.010, 0.072)),
