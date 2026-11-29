@@ -900,7 +900,17 @@
             this._grenadeCooldown = 0;
         }
 
-        startCombat(waveNumber) {
+        startCombat(waveNumber, opts) {
+            const cfg = opts || {};
+            const isFiringRange = Boolean(cfg.isFiringRange);
+            const mapId = cfg.mapId
+                || (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', 'tactical_depot') : 'tactical_depot');
+
+            if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('world', { mapId: mapId }, true);
+                GameState.patch('match', { isFiringRange: isFiringRange }, true);
+            }
+
             this._setGamePhase('combat');
             this.paused = false;
             this._clearGrenades();
@@ -944,6 +954,9 @@
         }
 
         returnToLobby() {
+            if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('match', { isFiringRange: false }, true);
+            }
             this._setGamePhase('lobby');
             this._clearGrenades();
             this._setHandsVisible(false);
