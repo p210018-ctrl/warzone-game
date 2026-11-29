@@ -63,6 +63,7 @@
             this._grenadeGroup = null;
             this._spearPhase = 0;
             this._smoothSpeedRatio = 0;
+            this._lastPrimaryAmmo = null;
         }
 
         _getInputController() {
@@ -200,8 +201,10 @@
             return list;
         }
 
-        _applyActiveWeaponVisibility(weaponId) {
+        _applyActiveWeaponVisibility(weaponId, opts) {
             const targetId = weaponId || this._activeWeaponId || 'M4A1';
+            const cfg = opts || {};
+            const fastDraw = Boolean(cfg.fastDraw);
             this._activeWeaponId = targetId;
             this._isAiming = false;
 
@@ -210,8 +213,12 @@
                 inputCtrl.clearAdsToggle();
             }
 
+            if (TacticalWarfare.BallisticsRecoil) {
+                TacticalWarfare.BallisticsRecoil.activeWeaponId = targetId;
+            }
+
             if (GameState && typeof GameState.patch === 'function') {
-                GameState.patch('weapons', { activeId: targetId, isAiming: false }, true);
+                GameState.patch('weapons', { activeId: targetId, isAiming: false, fastDraw: fastDraw }, true);
             }
 
             const handsCtrl = TacticalWarfare.FpHandsAnatomy || TacticalWarfare.fpHandsAnatomy || null;
@@ -227,6 +234,36 @@
                 }
                 if (typeof entry.mod.setVisible === 'function') {
                     entry.mod.setVisible(entry.id === targetId);
+                }
+                if (entry.id === targetId && fastDraw && typeof entry.mod.triggerFastDraw === 'function') {
+                    entry.mod.triggerFastDraw();
+                }
+            }
+        }
+
+        _checkWarzoneQuickSwitchToX16() {
+            if (!GameState || typeof GameState.get !== 'function') return;
+            const currentId = (TacticalWarfare.BallisticsRecoil && TacticalWarfare.BallisticsRecoil.activeWeaponId) || this._activeWeaponId || 'M4A1';
+            if (currentId === 'X16') return;
+
+            const primaryAmmo = GameState.get('weapons.primaryAmmo', null)
+                ?? GameState.get('weapons.mainAmmo', null)
+                ?? GameState.get('weapons.rifleAmmo', null)
+                ?? GameState.get('primaryAmmo', null);
+
+            if (typeof primaryAmmo === 'number' && !Number.isNaN(primaryAmmo)) {
+                const prev = this._lastPrimaryAmmo;
+                this._lastPrimaryAmmo = primaryAmmo;
+                if (typeof prev === 'number' && prev > 0 && primaryAmmo <= 0) {
+                    this._applyActiveWeaponVisibility('X16', { fastDraw: true });
+                    if (EventBus && Events.WEAPON_EQUIP) {
+                        EventBus.emit(Events.WEAPON_EQUIP, {
+                            weaponId: 'X16',
+                            id: 'X16',
+                            fastDraw: true,
+                            reason: 'primary_empty'
+                        });
+                    }
                 }
             }
         }
@@ -533,7 +570,7 @@
                     EventBus.on(Events.WEAPON_EQUIP, (payload) => {
                         const wId = payload && (payload.weaponId || payload.id);
                         if (wId) {
-                            this._applyActiveWeaponVisibility(wId);
+                            this._applyActiveWeaponVisibility(wId, { fastDraw: Boolean(payload && payload.fastDraw) });
                         }
                     })
                 );
@@ -866,6 +903,8 @@
                 if (phase === 'combat' && inputCtrl && typeof inputCtrl.consumeActionPress === 'function' && inputCtrl.consumeActionPress('grenade')) {
                     this._throwGrenade();
                 }
+
+                this._checkWarzoneQuickSwitchToX16();
 
                 let isAiming = Boolean(GameState && typeof GameState.get === 'function' && GameState.get('weapons.isAiming', false));
                 if (inputCtrl && typeof inputCtrl.isActionActive === 'function') {
