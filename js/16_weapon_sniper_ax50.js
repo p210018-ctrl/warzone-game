@@ -20,7 +20,7 @@
         id: 'AX50',
         displayName: 'AX-50 Marksman',
         hipPosition: { x: 0.275, y: -0.205, z: -0.43 },
-        adsPosition: { x: 0.0, y: -0.074, z: -0.42 },
+        adsPosition: { x: 0.0, y: -0.105, z: -0.43 },
         sprintPosition: { x: 0.305, y: -0.235, z: -0.42 },
         muzzleLocalOffset: { x: 0.0, y: 0.024, z: -0.96 },
         ejectionPortOffset: { x: 0.024, y: 0.022, z: -0.055 },
@@ -1494,28 +1494,28 @@
                 if (p >= 0.72 && p <= 0.96) {
                     const cycleP = (p - 0.72) / 0.24;
                     if (cycleP < 0.25) {
-                        boltLiftAngle = (cycleP / 0.25) * 1.25;
+                        boltLiftAngle = (cycleP / 0.25) * 0.85;
                     } else if (cycleP < 0.55) {
-                        boltLiftAngle = 1.25;
-                        boltTravelZ = ((cycleP - 0.25) / 0.30) * 0.088;
+                        boltLiftAngle = 0.85;
+                        boltTravelZ = ((cycleP - 0.25) / 0.30) * 0.055;
                     } else if (cycleP < 0.80) {
-                        boltLiftAngle = 1.25;
-                        boltTravelZ = (1 - (cycleP - 0.55) / 0.25) * 0.088;
+                        boltLiftAngle = 0.85;
+                        boltTravelZ = (1 - (cycleP - 0.55) / 0.25) * 0.055;
                     } else {
-                        boltLiftAngle = (1 - (cycleP - 0.80) / 0.20) * 1.25;
+                        boltLiftAngle = (1 - (cycleP - 0.80) / 0.20) * 0.85;
                     }
                     handFollowActive = true;
-                    handLocalX = 0.052 + boltLiftAngle * 0.008;
-                    handLocalY = 0.024 + boltLiftAngle * 0.012;
+                    handLocalX = 0.048 + boltLiftAngle * 0.006;
+                    handLocalY = 0.022 + boltLiftAngle * 0.008;
                     handLocalZ = -0.037 + boltTravelZ;
                 }
 
                 if (p >= 0.95) {
                     const seatK = clamp((p - 0.95) / 0.05, 0, 1);
                     const thump = Math.sin(seatK * Math.PI);
-                    swayZ += 0.024 * thump;
-                    swayY -= 0.010 * thump;
-                    swayRotX += 0.032 * thump;
+                    swayZ += 0.016 * thump;
+                    swayY -= 0.007 * thump;
+                    swayRotX += 0.022 * thump;
                 }
 
                 if (this._reloadProgress >= 1 && !stateReloading) {
@@ -1533,45 +1533,45 @@
 
                 if (t < 0.18) {
                     const k = t / 0.18;
-                    boltLiftAngle = k * 1.28;
-                    swayRotY -= 0.08 * k;
-                    swayRotZ -= 0.05 * k;
-                    swayX -= 0.010 * k;
+                    boltLiftAngle = k * 0.85;
+                    swayRotY -= 0.014 * k;
+                    swayRotZ -= 0.008 * k;
+                    swayX -= 0.002 * k;
                 } else if (t < 0.48) {
                     const k = (t - 0.18) / 0.30;
-                    boltLiftAngle = 1.28;
-                    boltTravelZ = k * 0.092;
-                    swayRotY -= 0.08 + 0.10 * k;
-                    swayRotZ -= 0.05 + 0.06 * k;
-                    swayX -= 0.010 + 0.012 * k;
+                    boltLiftAngle = 0.85;
+                    boltTravelZ = k * 0.058;
+                    swayRotY -= 0.014 + 0.016 * k;
+                    swayRotZ -= 0.008 + 0.010 * k;
+                    swayX -= 0.002 + 0.002 * k;
                     if (!this._boltShellEjectedThisCycle && k >= 0.45) {
                         this._boltShellEjectedThisCycle = true;
                         this._spawnSpentShell();
                     }
                 } else if (t < 0.76) {
                     const k = (t - 0.48) / 0.28;
-                    boltLiftAngle = 1.28;
-                    boltTravelZ = (1 - k) * 0.092;
-                    swayRotY -= 0.18 * (1 - k * 0.6);
-                    swayRotZ -= 0.11 * (1 - k * 0.6);
-                    swayX -= 0.022 * (1 - k * 0.6);
+                    boltLiftAngle = 0.85;
+                    boltTravelZ = (1 - k) * 0.058;
+                    swayRotY -= 0.030 * (1 - k * 0.6);
+                    swayRotZ -= 0.018 * (1 - k * 0.6);
+                    swayX -= 0.004 * (1 - k * 0.6);
                 } else if (t < 0.92) {
                     const k = (t - 0.76) / 0.16;
-                    boltLiftAngle = (1 - k) * 1.28;
+                    boltLiftAngle = (1 - k) * 0.85;
                     boltTravelZ = 0;
-                    swayRotY -= 0.07 * (1 - k);
-                    swayRotZ -= 0.04 * (1 - k);
-                    swayX -= 0.009 * (1 - k);
+                    swayRotY -= 0.012 * (1 - k);
+                    swayRotZ -= 0.007 * (1 - k);
+                    swayX -= 0.0015 * (1 - k);
                 } else {
                     const k = (t - 0.92) / 0.08;
                     const lockBump = Math.sin(k * Math.PI);
-                    swayZ += 0.014 * lockBump;
-                    swayRotX += 0.022 * lockBump;
+                    swayZ += 0.006 * lockBump;
+                    swayRotX += 0.008 * lockBump;
                 }
 
                 handFollowActive = true;
-                handLocalX = 0.052 + boltLiftAngle * 0.008;
-                handLocalY = 0.024 + boltLiftAngle * 0.012;
+                handLocalX = 0.048 + boltLiftAngle * 0.006;
+                handLocalY = 0.022 + boltLiftAngle * 0.008;
                 handLocalZ = -0.037 + boltTravelZ;
                 snapAlpha = 1 - Math.exp(-34 * dt);
 
@@ -1690,7 +1690,7 @@
                 this.rightHandFollowerGroup.visible = handFollowActive;
                 if (handFollowActive) {
                     this.rightHandFollowerGroup.position.set(handLocalX, handLocalY, handLocalZ);
-                    this.rightHandFollowerGroup.rotation.set(0.18 + boltLiftAngle * 0.35, -0.22, -0.28 - boltLiftAngle * 0.45);
+                    this.rightHandFollowerGroup.rotation.set(0.18 + boltLiftAngle * 0.25, -0.14, -0.18 - boltLiftAngle * 0.30);
                 }
             }
 
