@@ -1,9 +1,3 @@
-/**
- * ============================================================================
- * 01_event_bus_state.js
- * 核心事件匯流排（EventBus）與集中式遊戲狀態管理中心（GameState）
- * ============================================================================
- */
 (function (global) {
     'use strict';
 
@@ -65,6 +59,7 @@
         WEAPON_RELOAD_CANCEL: 'weapon:reloadCancel',
         WEAPON_AMMO_CHANGE: 'weapon:ammoChange',
         WEAPON_RECOIL: 'weapon:recoil',
+        GUNSMITH_ATTACHMENT_CHANGE: 'gunsmith:attachmentChange',
 
         PROJECTILE_FIRED: 'combat:projectileFired',
         BULLET_IMPACT: 'combat:bulletImpact',
@@ -322,7 +317,18 @@
         };
     }
 
+    function createDefaultGunsmithLoadouts() {
+        return {
+            M4A1: { optic: 'red_dot', laser: 'peq_red' },
+            MP5: { optic: 'reflex_green', laser: 'peq_green' },
+            MP5SD: { optic: 'reflex_green', laser: 'peq_green' },
+            AX50: { optic: 'sniper_scope', laser: 'none' },
+            X16: { optic: 'iron', laser: 'peq_red' }
+        };
+    }
+
     function createInitialGameState(existingSettings) {
+        const defaultGunsmith = createDefaultGunsmithLoadouts();
         return {
             phase: 'lobby',
             isPointerLocked: false,
@@ -395,6 +401,12 @@
                 recoilPitch: 0,
                 recoilYaw: 0,
                 lastFireTime: 0
+            },
+
+            gunsmith: {
+                optic: defaultGunsmith.M4A1.optic,
+                laser: defaultGunsmith.M4A1.laser,
+                byWeapon: defaultGunsmith
             },
 
             world: {
@@ -483,6 +495,70 @@
             }
         }
 
+        getWeaponAttachments(weaponId) {
+            const wId = weaponId || this._state.weapon.currentId || 'M4A1';
+            const byWeapon = this._state.gunsmith && this._state.gunsmith.byWeapon;
+            const entry = (byWeapon && byWeapon[wId]) || null;
+            if (entry) {
+                return {
+                    optic: entry.optic !== undefined ? entry.optic : 'none',
+                    laser: entry.laser !== undefined ? entry.laser : 'none'
+                };
+            }
+            return {
+                optic: this._state.gunsmith ? this._state.gunsmith.optic : 'none',
+                laser: this._state.gunsmith ? this._state.gunsmith.laser : 'none'
+            };
+        }
+
+        setWeaponAttachment(weaponId, slotName, attachmentId) {
+            if (slotName !== 'optic' && slotName !== 'laser') {
+                return false;
+            }
+            const wId = weaponId || this._state.weapon.currentId || 'M4A1';
+            if (!this._state.gunsmith) {
+                this._state.gunsmith = {
+                    optic: 'none',
+                    laser: 'none',
+                    byWeapon: createDefaultGunsmithLoadouts()
+                };
+            }
+            if (!this._state.gunsmith.byWeapon) {
+                this._state.gunsmith.byWeapon = createDefaultGunsmithLoadouts();
+            }
+            if (!this._state.gunsmith.byWeapon[wId]) {
+                this._state.gunsmith.byWeapon[wId] = { optic: 'none', laser: 'none' };
+            }
+
+            const nextVal = attachmentId === undefined || attachmentId === null ? 'none' : attachmentId;
+            const prevVal = this._state.gunsmith.byWeapon[wId][slotName];
+            this._state.gunsmith.byWeapon[wId][slotName] = nextVal;
+
+            if (wId === this._state.weapon.currentId) {
+                this._state.gunsmith[slotName] = nextVal;
+            }
+
+            if (this._bus) {
+                this._bus.emit(Events.STATE_CHANGED, {
+                    path: 'gunsmith.' + slotName,
+                    weaponId: wId,
+                    slot: slotName,
+                    value: nextVal,
+                    previousValue: prevVal
+                });
+                if (Events.GUNSMITH_ATTACHMENT_CHANGE) {
+                    this._bus.emit(Events.GUNSMITH_ATTACHMENT_CHANGE, {
+                        weaponId: wId,
+                        slot: slotName,
+                        attachmentId: nextVal,
+                        previousValue: prevVal
+                    });
+                }
+            }
+
+            return true;
+        }
+
         setPhase(nextPhase) {
             const normalized = normalizePhaseName(nextPhase);
             const previousPhase = this._state.phase;
@@ -514,10 +590,14 @@
 
         resetMatch(nextPhase) {
             const preservedSettings = deepClone(this._state.settings);
+            const preservedGunsmith = this._state.gunsmith ? deepClone(this._state.gunsmith) : null;
             const wasInitialized = this._state.isInitialized;
             const wasLocked = this._state.isPointerLocked;
 
             this._state = createInitialGameState(preservedSettings);
+            if (preservedGunsmith) {
+                this._state.gunsmith = preservedGunsmith;
+            }
             this._state.isInitialized = wasInitialized;
             this._state.isPointerLocked = wasLocked;
             if (nextPhase) {
@@ -671,7 +751,8 @@
         bus: eventBusInstance,
         state: gameStateInstance,
         createInitialGameState: createInitialGameState,
-        createDefaultSettings: createDefaultSettings
+        createDefaultSettings: createDefaultSettings,
+        createDefaultGunsmithLoadouts: createDefaultGunsmithLoadouts
     };
 
     TacticalWarfare.Events = Events;
