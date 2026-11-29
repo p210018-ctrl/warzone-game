@@ -615,7 +615,7 @@
             this.magGroup = null;
 
             this._basePos = { x: 0.175, y: -0.052, z: -0.375 };
-            this._baseRot = { x: 0.04, y: -0.05, z: -0.03 };
+            this._baseRot = { x: 0.04, y: -0.05, z: 0.18 };
             this._adsPos = { x: 0.0, y: -0.029, z: -0.258 };
             this._adsRot = { x: 0.0, y: 0.0, z: 0.0 };
 
