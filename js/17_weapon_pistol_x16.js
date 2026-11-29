@@ -593,7 +593,7 @@
             this.isAiming = false;
             this.isSprinting = false;
             this._isReloading = false;
-            this._reloadDuration = 1.22;
+            this._reloadDuration = 1.26;
             this._reloadTimer = 0;
             this._reloadProgress = 0;
 
@@ -604,6 +604,7 @@
             this._slideBlowback = 0;
             this._aimBlend = 0;
             this._sprintBlend = 0;
+            this._sprintCycle = 0;
             this._elapsed = 0;
 
             this._disposables = [];
@@ -613,10 +614,10 @@
             this.slideGroup = null;
             this.magGroup = null;
 
-            this._basePos = { x: 0.145, y: -0.132, z: -0.345 };
-            this._baseRot = { x: 0.035, y: -0.035, z: -0.025 };
-            this._adsPos = { x: 0.0, y: -0.072, z: -0.295 };
-            this._adsRot = { x: 0.012, y: 0.0, z: 0.0 };
+            this._basePos = { x: 0.148, y: -0.096, z: -0.352 };
+            this._baseRot = { x: 0.022, y: -0.024, z: -0.014 };
+            this._adsPos = { x: 0.0, y: -0.029, z: -0.258 };
+            this._adsRot = { x: 0.0, y: 0.0, z: 0.0 };
 
             this._bindEvents();
         }
@@ -644,7 +645,7 @@
                     if (!id || String(id).toUpperCase().indexOf('X16') !== -1 || String(id).toUpperCase().indexOf('PISTOL') !== -1) {
                         const dur = payload && typeof payload.duration === 'number' && payload.duration > 0.2
                             ? payload.duration
-                            : 1.22;
+                            : 1.26;
                         this.setReloading(true, dur);
                     }
                 })
@@ -795,7 +796,11 @@
             this._aimBlend = lerp(this._aimBlend, aimTarget, clamp(1.0 - Math.exp(-20.0 * dt), 0, 1));
 
             const sprintTarget = (this.isSprinting && !this._isReloading && this._aimBlend < 0.35) ? 1.0 : 0.0;
-            this._sprintBlend = lerp(this._sprintBlend, sprintTarget, clamp(1.0 - Math.exp(-10.0 * dt), 0, 1));
+            this._sprintBlend = lerp(this._sprintBlend, sprintTarget, clamp(1.0 - Math.exp(-11.0 * dt), 0, 1));
+
+            if (this._sprintBlend > 0.01) {
+                this._sprintCycle += dt * (11.5 + this._sprintBlend * 2.5);
+            }
 
             this._recoilKick = lerp(this._recoilKick, 0, clamp(1.0 - Math.exp(-18.0 * dt), 0, 1));
             this._recoilPitch = lerp(this._recoilPitch, 0, clamp(1.0 - Math.exp(-15.0 * dt), 0, 1));
@@ -809,22 +814,32 @@
             const aim = this._aimBlend;
             const spr = this._sprintBlend;
 
-            let posX = lerp(this._basePos.x, this._adsPos.x, aim) + bobX * (1.0 - aim * 0.65);
-            let posY = lerp(this._basePos.y, this._adsPos.y, aim) + bobY * (1.0 - aim * 0.65);
+            let posX = lerp(this._basePos.x, this._adsPos.x, aim) + bobX * (1.0 - aim * 0.85);
+            let posY = lerp(this._basePos.y, this._adsPos.y, aim) + bobY * (1.0 - aim * 0.85);
             let posZ = lerp(this._basePos.z, this._adsPos.z, aim);
 
             let rotX = lerp(this._baseRot.x, this._adsRot.x, aim);
             let rotY = lerp(this._baseRot.y, this._adsRot.y, aim);
             let rotZ = lerp(this._baseRot.z, this._adsRot.z, aim);
 
-            posX += spr * -0.055;
-            posY += spr * -0.025;
-            posZ += spr * 0.045;
-            rotX += spr * -0.18;
-            rotY += spr * 0.34;
-            rotZ += spr * -0.22;
+            if (spr > 0.001) {
+                const sc = this._sprintCycle;
+                const swayX = Math.sin(sc * 0.5) * 0.042;
+                const bobUp = Math.abs(Math.cos(sc)) * 0.026;
+                const swingPitch = Math.sin(sc) * 0.16;
+                const swingYaw = Math.sin(sc * 0.5) * 0.24;
+                const swingRoll = -Math.sin(sc * 0.5) * 0.20;
 
-            const recoilScale = lerp(1.0, 0.72, aim);
+                posX += spr * (-0.062 + swayX);
+                posY += spr * (-0.018 + bobUp);
+                posZ += spr * (0.042 + Math.cos(sc) * 0.014);
+
+                rotX += spr * (-0.28 + swingPitch);
+                rotY += spr * (0.48 + swingYaw);
+                rotZ += spr * (-0.24 + swingRoll);
+            }
+
+            const recoilScale = lerp(1.0, 0.65, aim);
             posX += this._recoilYaw * 0.045 * recoilScale;
             posY += this._recoilKick * 0.024 * recoilScale;
             posZ += this._recoilKick * 0.068 * recoilScale;
@@ -841,26 +856,26 @@
 
             if (this._isReloading) {
                 const p = this._reloadProgress;
-                const cantEnvelope = smoothstep(0.02, 0.20, p) * (1.0 - smoothstep(0.78, 0.98, p));
-                const ejectPulse = pulse(0.10, 0.24, 0.42, p);
-                const insertPulse = pulse(0.46, 0.68, 0.86, p);
-                const rackPulse = pulse(0.76, 0.86, 0.96, p);
+                const highHoldEnv = smoothstep(0.02, 0.22, p) * (1.0 - smoothstep(0.76, 0.98, p));
+                const ejectPulse = pulse(0.14, 0.30, 0.48, p);
+                const insertPulse = pulse(0.50, 0.70, 0.86, p);
+                const rackPulse = pulse(0.78, 0.87, 0.96, p);
 
-                posX += cantEnvelope * -0.028 - ejectPulse * 0.018 + insertPulse * 0.014;
-                posY += cantEnvelope * 0.028 + ejectPulse * 0.015 - insertPulse * 0.012;
-                posZ += cantEnvelope * 0.022;
+                posX = lerp(posX, 0.132, highHoldEnv) - ejectPulse * 0.014 + insertPulse * 0.012;
+                posY = lerp(posY, -0.028, highHoldEnv) + ejectPulse * 0.018 - insertPulse * 0.010;
+                posZ = lerp(posZ, -0.325, highHoldEnv);
 
-                rotX += cantEnvelope * 0.14 - ejectPulse * 0.10 + insertPulse * 0.08;
-                rotY += cantEnvelope * -0.24 - ejectPulse * 0.12;
-                rotZ += cantEnvelope * 0.56 + ejectPulse * 0.14 - insertPulse * 0.10;
+                rotX = lerp(rotX, 0.44, highHoldEnv) - ejectPulse * 0.08 + insertPulse * 0.06;
+                rotY = lerp(rotY, -0.36, highHoldEnv) - ejectPulse * 0.10;
+                rotZ = lerp(rotZ, 0.34, highHoldEnv) + ejectPulse * 0.12 - insertPulse * 0.08;
 
-                magOffsetY = -ejectPulse * 0.115 + insertPulse * 0.012;
-                magOffsetZ = ejectPulse * 0.042;
-                magRotX = ejectPulse * 0.32;
-                magRotZ = ejectPulse * -0.16;
+                magOffsetY = -ejectPulse * 0.125 + insertPulse * 0.010;
+                magOffsetZ = ejectPulse * 0.048;
+                magRotX = ejectPulse * 0.36;
+                magRotZ = ejectPulse * -0.18;
 
                 slideLockBack = Math.max(
-                    smoothstep(0.14, 0.26, p) * (1.0 - smoothstep(0.74, 0.84, p)),
+                    smoothstep(0.18, 0.30, p) * (1.0 - smoothstep(0.74, 0.84, p)),
                     rackPulse
                 );
             }
