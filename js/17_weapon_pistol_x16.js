@@ -27,13 +27,13 @@
         muzzleLocalOffset: { x: 0.0, y: 0.014, z: -0.225 },
         ejectionPortOffset: { x: 0.016, y: 0.016, z: -0.068 },
         slideRestZ: -0.078,
-        slideBlowbackZ: -0.042,
-        slideLockZ: -0.044,
-        recoilKickZ: 0.036,
-        recoilKickY: 0.016,
-        recoilPitch: 0.085,
-        recoilYaw: 0.022,
-        recoilRoll: 0.048,
+        slideBlowbackZ: -0.040,
+        slideLockZ: -0.043,
+        recoilKickZ: 0.058,
+        recoilKickY: 0.028,
+        recoilPitch: 0.145,
+        recoilYaw: 0.036,
+        recoilRoll: 0.082,
         fastDrawDuration: 0.28
     });
 
@@ -59,7 +59,7 @@
         return sign * Math.pow(Math.abs(s), 0.72) * 0.5 + 0.5;
     }
 
-    function createBrushedMetalTextureSet(THREE, opts) {
+    function createMetalSlideTextureSet(THREE, opts) {
         if (!THREE || typeof document === 'undefined') {
             return { map: null, roughnessMap: null };
         }
@@ -85,19 +85,19 @@
             return seed / 4294967296;
         };
 
-        const baseRgb = cfg.baseRgb || [42, 46, 52];
+        const baseRgb = cfg.baseRgb || [34, 38, 44];
         const amp = typeof cfg.amp === 'number' ? cfg.amp : 12;
         const cImg = cCtx.createImageData(size, size);
         const rImg = rCtx.createImageData(size, size);
 
         for (let y = 0; y < size; y++) {
-            const brush = Math.sin(y * 2.1) * 3.0 + (rand() - 0.5) * amp;
+            const brush = Math.sin(y * 2.2) * 3.2 + (rand() - 0.5) * amp;
             for (let x = 0; x < size; x++) {
-                const fine = Math.cos(x * 0.4 + y * 0.15) * 1.8 + (rand() - 0.5) * (amp * 0.55);
+                const fine = Math.cos(x * 0.45 + y * 0.15) * 1.8 + (rand() - 0.5) * (amp * 0.55);
                 const d = brush + fine;
-                const r = clamp(baseRgb[0] + d, 12, 246);
-                const g = clamp(baseRgb[1] + d, 12, 246);
-                const b = clamp(baseRgb[2] + d, 12, 246);
+                const r = clamp(baseRgb[0] + d, 10, 240);
+                const g = clamp(baseRgb[1] + d, 10, 240);
+                const b = clamp(baseRgb[2] + d, 10, 240);
 
                 const idx = (y * size + x) * 4;
                 cImg.data[idx] = r;
@@ -105,7 +105,7 @@
                 cImg.data[idx + 2] = b;
                 cImg.data[idx + 3] = 255;
 
-                const roughVal = clamp(82 - d * 2.1, 24, 210);
+                const roughVal = clamp(76 - d * 2.0, 22, 200);
                 rImg.data[idx] = roughVal;
                 rImg.data[idx + 1] = roughVal;
                 rImg.data[idx + 2] = roughVal;
@@ -129,82 +129,69 @@
         return { map: mapTex, roughnessMap: roughTex };
     }
 
-    function createOxidationPatchTexture(THREE, seedVal) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
+    function createPolymerTextureSet(THREE, seedVal) {
+        if (!THREE || typeof document === 'undefined') {
+            return { map: null, roughnessMap: null };
+        }
+        const size = 256;
+        const cCanvas = document.createElement('canvas');
+        cCanvas.width = size;
+        cCanvas.height = size;
+        const cCtx = cCanvas.getContext('2d');
 
-        let seed = (seedVal || 7799) >>> 0;
+        const rCanvas = document.createElement('canvas');
+        rCanvas.width = size;
+        rCanvas.height = size;
+        const rCtx = rCanvas.getContext('2d');
+
+        if (!cCtx || !rCtx) {
+            return { map: null, roughnessMap: null };
+        }
+
+        let seed = (seedVal || 8822) >>> 0;
         const rand = () => {
             seed = (seed * 1664525 + 1013904223) >>> 0;
             return seed / 4294967296;
         };
 
-        ctx.clearRect(0, 0, size, size);
-        const lobes = [
-            { x: 0.50, y: 0.50, r: 0.23, a: 0.52 },
-            { x: 0.38, y: 0.46, r: 0.15, a: 0.36 },
-            { x: 0.62, y: 0.54, r: 0.16, a: 0.34 }
-        ];
+        const cImg = cCtx.createImageData(size, size);
+        const rImg = rCtx.createImageData(size, size);
 
-        for (let i = 0; i < lobes.length; i++) {
-            const lb = lobes[i];
-            const px = (lb.x + (rand() - 0.5) * 0.04) * size;
-            const py = (lb.y + (rand() - 0.5) * 0.04) * size;
-            const rad = lb.r * size * (0.9 + rand() * 0.2);
-            const grad = ctx.createRadialGradient(px, py, rad * 0.08, px, py, rad);
-            grad.addColorStop(0.0, 'rgba(226, 232, 238, ' + lb.a.toFixed(3) + ')');
-            grad.addColorStop(0.5, 'rgba(206, 214, 222, ' + (lb.a * 0.5).toFixed(3) + ')');
-            grad.addColorStop(1.0, 'rgba(190, 198, 206, 0.0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(px, py, rad, 0, Math.PI * 2);
-            ctx.fill();
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const stipple = (rand() - 0.5) * 14 + Math.sin(x * 0.9) * Math.cos(y * 0.9) * 3.5;
+                const r = clamp(24 + stipple, 10, 65);
+                const g = clamp(26 + stipple, 10, 68);
+                const b = clamp(30 + stipple, 12, 72);
+
+                const idx = (y * size + x) * 4;
+                cImg.data[idx] = r;
+                cImg.data[idx + 1] = g;
+                cImg.data[idx + 2] = b;
+                cImg.data[idx + 3] = 255;
+
+                const roughVal = clamp(152 - stipple * 2.2, 110, 215);
+                rImg.data[idx] = roughVal;
+                rImg.data[idx + 1] = roughVal;
+                rImg.data[idx + 2] = roughVal;
+                rImg.data[idx + 3] = 255;
+            }
         }
 
-        const tex = new THREE.CanvasTexture(canvas);
+        cCtx.putImageData(cImg, 0, 0);
+        rCtx.putImageData(rImg, 0, 0);
+
+        const mapTex = new THREE.CanvasTexture(cCanvas);
+        const roughTex = new THREE.CanvasTexture(rCanvas);
         if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
+            mapTex.colorSpace = THREE.SRGBColorSpace;
         }
-        return tex;
-    }
+        mapTex.wrapS = mapTex.wrapT = THREE.RepeatWrapping;
+        roughTex.wrapS = roughTex.wrapT = THREE.RepeatWrapping;
+        mapTex.repeat.set(3, 3);
+        roughTex.repeat.set(3, 3);
 
-    function createRedDotReticleTexture(THREE) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        ctx.clearRect(0, 0, size, size);
-        const cx = size * 0.5;
-        const cy = size * 0.5;
-
-        const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 18);
-        glow.addColorStop(0.0, 'rgba(255, 52, 52, 1.0)');
-        glow.addColorStop(0.35, 'rgba(255, 30, 30, 0.65)');
-        glow.addColorStop(1.0, 'rgba(255, 0, 0, 0.0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 18, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ff4d4d';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        return tex;
+        return { map: mapTex, roughnessMap: roughTex };
     }
 
     class WeaponPistolX16 {
@@ -220,12 +207,7 @@
             this.slideMesh = null;
             this.innerBarrelGroup = null;
             this.innerBarrelMesh = null;
-            this.redDotGroup = null;
-            this.redDotReticleSprite = null;
-            this.weaponLightGroup = null;
-            this.weaponLightLensMesh = null;
-            this.weaponLightBeamMesh = null;
-            this.weaponLightPoint = null;
+            this.shortRailGroup = null;
             this.magazineGroup = null;
             this.magazineMesh = null;
             this.ammoInstancedMesh = null;
@@ -270,7 +252,6 @@
             this._fastDrawDuration = X16_SPECS.fastDrawDuration;
             this._lastPrimaryAmmo = null;
             this._quickSwitchedFromEmptyPrimary = false;
-            this._weaponLightOn = true;
 
             this._swayClock = 0;
             this._smoothSwayX = 0;
@@ -354,20 +335,6 @@
             return tex;
         }
 
-        _attachOxidationPatch(THREE, parentObj, opts) {
-            if (!THREE || !parentObj || !this._materials || !this._materials.oxidePatch) return null;
-            const cfg = opts || {};
-            const plane = new THREE.Mesh(
-                this._trackGeo(new THREE.PlaneGeometry(cfg.w || 0.018, cfg.h || 0.010)),
-                this._materials.oxidePatch
-            );
-            plane.position.set(cfg.x || 0, cfg.y || 0, cfg.z || 0);
-            plane.rotation.set(cfg.rx || 0, cfg.ry || 0, cfg.rz || 0);
-            plane.renderOrder = 2;
-            parentObj.add(plane);
-            return plane;
-        }
-
         init(options) {
             const THREE = global.THREE;
             if (!THREE) {
@@ -413,31 +380,24 @@
         _buildMaterials() {
             const THREE = global.THREE;
 
-            const slideMaps = createBrushedMetalTextureSet(THREE, {
+            const slideMaps = createMetalSlideTextureSet(THREE, {
                 seed: 7701,
-                baseRgb: [36, 40, 46],
+                baseRgb: [30, 34, 40],
                 amp: 11
             });
-            const barrelMaps = createBrushedMetalTextureSet(THREE, {
+            const barrelMaps = createMetalSlideTextureSet(THREE, {
                 seed: 7702,
-                baseRgb: [158, 164, 174],
+                baseRgb: [148, 154, 164],
                 amp: 13
             });
-            const frameMaps = createBrushedMetalTextureSet(THREE, {
-                seed: 7703,
-                baseRgb: [48, 52, 58],
-                amp: 10
-            });
+            const polymerMaps = createPolymerTextureSet(THREE, 8822);
 
             this._trackTex(slideMaps.map);
             this._trackTex(slideMaps.roughnessMap);
             this._trackTex(barrelMaps.map);
             this._trackTex(barrelMaps.roughnessMap);
-            this._trackTex(frameMaps.map);
-            this._trackTex(frameMaps.roughnessMap);
-
-            const oxideTex = this._trackTex(createOxidationPatchTexture(THREE, 7791));
-            const reticleTex = this._trackTex(createRedDotReticleTexture(THREE));
+            this._trackTex(polymerMaps.map);
+            this._trackTex(polymerMaps.roughnessMap);
 
             const slideMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
@@ -445,9 +405,9 @@
                 bumpMap: slideMaps.roughnessMap,
                 bumpScale: 0.0018,
                 roughnessMap: slideMaps.roughnessMap,
-                roughness: 0.30,
-                metalness: 0.88,
-                envMapIntensity: 1.55
+                roughness: 0.28,
+                metalness: 0.90,
+                envMapIntensity: 1.65
             });
 
             const innerBarrelMat = new THREE.MeshStandardMaterial({
@@ -458,93 +418,37 @@
                 roughnessMap: barrelMaps.roughnessMap,
                 roughness: 0.22,
                 metalness: 0.94,
-                envMapIntensity: 1.75
+                envMapIntensity: 1.8
             });
 
-            const frameMat = new THREE.MeshStandardMaterial({
+            const polymerFrameMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
-                map: frameMaps.map,
-                bumpMap: frameMaps.roughnessMap,
-                bumpScale: 0.0020,
-                roughnessMap: frameMaps.roughnessMap,
-                roughness: 0.56,
-                metalness: 0.35,
-                envMapIntensity: 1.3
-            });
-
-            const sightHousingMat = new THREE.MeshStandardMaterial({
-                color: 0x20242a,
-                roughness: 0.34,
-                metalness: 0.85,
-                envMapIntensity: 1.45
-            });
-
-            const sightGlassMat = new THREE.MeshStandardMaterial({
-                color: 0x8be9fd,
-                transparent: true,
-                opacity: 0.24,
-                roughness: 0.08,
-                metalness: 0.1,
-                depthWrite: false,
-                side: THREE.DoubleSide
-            });
-
-            const reticleMat = new THREE.SpriteMaterial({
-                map: reticleTex,
-                color: 0xff3b3b,
-                transparent: true,
-                opacity: 0.96,
-                depthWrite: false,
-                blending: THREE.AdditiveBlending
-            });
-
-            const lightBodyMat = new THREE.MeshStandardMaterial({
-                color: 0x262a30,
-                roughness: 0.36,
-                metalness: 0.82,
-                envMapIntensity: 1.4
-            });
-
-            const lightLensMat = new THREE.MeshStandardMaterial({
-                color: 0xeaf6ff,
-                emissive: 0xd8f0ff,
-                emissiveIntensity: 2.2,
-                roughness: 0.12,
-                metalness: 0.1
-            });
-
-            const lightBeamMat = new THREE.MeshBasicMaterial({
-                color: 0xdff2ff,
-                transparent: true,
-                opacity: 0.09,
-                depthWrite: false,
-                blending: THREE.AdditiveBlending,
-                side: THREE.DoubleSide
-            });
-
-            const oxidePatchMat = new THREE.MeshStandardMaterial({
-                color: 0xdce2e8,
-                map: oxideTex,
-                alphaMap: oxideTex,
-                transparent: true,
-                opacity: 0.45,
-                roughness: 0.84,
-                metalness: 0.2,
-                depthWrite: false,
-                polygonOffset: true,
-                polygonOffsetFactor: -1
-            });
-
-            const gloveOuterMat = new THREE.MeshStandardMaterial({
-                color: 0x2d323b,
-                roughness: 0.72,
-                metalness: 0.14,
+                map: polymerMaps.map,
+                bumpMap: polymerMaps.roughnessMap,
+                bumpScale: 0.0024,
+                roughnessMap: polymerMaps.roughnessMap,
+                roughness: 0.68,
+                metalness: 0.08,
                 envMapIntensity: 1.15
             });
 
-            const gloveTanMat = new THREE.MeshStandardMaterial({
-                color: 0xb49656,
-                roughness: 0.68,
+            const sightSteelMat = new THREE.MeshStandardMaterial({
+                color: 0x181b20,
+                roughness: 0.32,
+                metalness: 0.88,
+                envMapIntensity: 1.5
+            });
+
+            const gloveBlackMat = new THREE.MeshStandardMaterial({
+                color: 0x22262d,
+                roughness: 0.72,
+                metalness: 0.12,
+                envMapIntensity: 1.15
+            });
+
+            const gloveTrimMat = new THREE.MeshStandardMaterial({
+                color: 0x9c8248,
+                roughness: 0.66,
                 metalness: 0.12,
                 envMapIntensity: 1.2
             });
@@ -574,16 +478,10 @@
             this._materials = {
                 slide: slideMat,
                 innerBarrel: innerBarrelMat,
-                frame: frameMat,
-                sightHousing: sightHousingMat,
-                sightGlass: sightGlassMat,
-                reticle: reticleMat,
-                lightBody: lightBodyMat,
-                lightLens: lightLensMat,
-                lightBeam: lightBeamMat,
-                oxidePatch: oxidePatchMat,
-                gloveOuter: gloveOuterMat,
-                gloveTan: gloveTanMat,
+                polymerFrame: polymerFrameMat,
+                sightSteel: sightSteelMat,
+                gloveBlack: gloveBlackMat,
+                gloveTrim: gloveTrimMat,
                 brass: brassMat,
                 flash: this.muzzleFlashMat,
                 spark: sparkMat
@@ -615,24 +513,34 @@
 
             const frameRailMesh = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.026, 0.018, 0.168)),
-                m.frame
+                m.polymerFrame
             );
             frameRailMesh.position.set(0, -0.002, -0.076);
             this.weaponBodyGroup.add(frameRailMesh);
 
-            this._attachOxidationPatch(THREE, this.weaponBodyGroup, {
-                x: 0.0133,
-                y: -0.002,
-                z: -0.105,
-                w: 0.022,
-                h: 0.009,
-                ry: Math.PI / 2,
-                rz: 0.12
-            });
+            this.shortRailGroup = new THREE.Group();
+            this.shortRailGroup.name = 'X16ShortUnderbarrelRailGroup';
+            this.shortRailGroup.position.set(0, -0.013, -0.132);
+            this.weaponBodyGroup.add(this.shortRailGroup);
+
+            const shortRailBase = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.020, 0.004, 0.042)),
+                m.sightSteel
+            );
+            this.shortRailGroup.add(shortRailBase);
+
+            for (let r = 0; r < 3; r++) {
+                const rib = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.021, 0.0025, 0.004)),
+                    m.sightSteel
+                );
+                rib.position.set(0, -0.0025, -0.011 + r * 0.011);
+                this.shortRailGroup.add(rib);
+            }
 
             const gripMesh = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.026, 0.088, 0.038)),
-                m.frame
+                m.polymerFrame
             );
             gripMesh.position.set(0, -0.048, 0.004);
             gripMesh.rotation.x = 0.26;
@@ -640,14 +548,14 @@
 
             const triggerGuardFront = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.012, 0.004, 0.036)),
-                m.frame
+                m.polymerFrame
             );
             triggerGuardFront.position.set(0, -0.026, -0.044);
             this.weaponBodyGroup.add(triggerGuardFront);
 
             const triggerGuardRear = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.012, 0.018, 0.004)),
-                m.frame
+                m.polymerFrame
             );
             triggerGuardRear.position.set(0, -0.017, -0.026);
             this.weaponBodyGroup.add(triggerGuardRear);
@@ -687,100 +595,35 @@
             this.slideMesh.name = 'X16Slide';
             this.slideGroup.add(this.slideMesh);
 
-            this._attachOxidationPatch(THREE, this.slideGroup, {
-                x: 0.0128,
-                y: 0.002,
-                z: -0.022,
-                w: 0.024,
-                h: 0.010,
-                ry: Math.PI / 2,
-                rz: -0.14
-            });
-
-            for (let g = 0; g < 5; g++) {
+            for (let g = 0; g < 6; g++) {
                 const serration = new THREE.Mesh(
                     this._trackGeo(new THREE.BoxGeometry(0.026, 0.014, 0.0022)),
-                    m.innerBarrel
+                    m.sightSteel
                 );
-                serration.position.set(0, 0.001, 0.056 + g * 0.0055);
+                serration.position.set(0, 0.001, 0.048 + g * 0.0055);
                 this.slideGroup.add(serration);
             }
 
-            this.redDotGroup = new THREE.Group();
-            this.redDotGroup.name = 'X16ReflexRedDotGroup';
-            this.redDotGroup.position.set(0, 0.015, 0.046);
-            this.slideGroup.add(this.redDotGroup);
-
-            const sightBase = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.022, 0.004, 0.030)),
-                m.sightHousing
+            const frontSight = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.004, 0.006, 0.008)),
+                m.sightSteel
             );
-            this.redDotGroup.add(sightBase);
+            frontSight.position.set(0, 0.014, -0.074);
+            this.slideGroup.add(frontSight);
 
-            const sightHoodLeft = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.003, 0.016, 0.028)),
-                m.sightHousing
+            const rearSightLeft = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.006, 0.006, 0.010)),
+                m.sightSteel
             );
-            sightHoodLeft.position.set(-0.0095, 0.009, 0);
-            this.redDotGroup.add(sightHoodLeft);
+            rearSightLeft.position.set(-0.008, 0.014, 0.074);
+            this.slideGroup.add(rearSightLeft);
 
-            const sightHoodRight = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.003, 0.016, 0.028)),
-                m.sightHousing
+            const rearSightRight = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.006, 0.006, 0.010)),
+                m.sightSteel
             );
-            sightHoodRight.position.set(0.0095, 0.009, 0);
-            this.redDotGroup.add(sightHoodRight);
-
-            const sightGlass = new THREE.Mesh(
-                this._trackGeo(new THREE.PlaneGeometry(0.016, 0.013)),
-                m.sightGlass
-            );
-            sightGlass.position.set(0, 0.009, -0.011);
-            this.redDotGroup.add(sightGlass);
-
-            if (typeof THREE.Sprite === 'function') {
-                this.redDotReticleSprite = new THREE.Sprite(m.reticle);
-                this.redDotReticleSprite.position.set(0, 0.009, -0.011);
-                this.redDotReticleSprite.scale.set(0.0065, 0.0065, 1);
-                this.redDotGroup.add(this.redDotReticleSprite);
-            }
-
-            this.weaponLightGroup = new THREE.Group();
-            this.weaponLightGroup.name = 'X16TacticalLightGroup';
-            this.weaponLightGroup.position.set(0, -0.015, -0.132);
-            this.weaponBodyGroup.add(this.weaponLightGroup);
-
-            const lightBody = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.022, 0.016, 0.044)),
-                m.lightBody
-            );
-            this.weaponLightGroup.add(lightBody);
-
-            const bezel = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0085, 0.0085, 0.008, 16)).rotateX(Math.PI / 2),
-                m.lightBody
-            );
-            bezel.position.set(0, -0.001, -0.024);
-            this.weaponLightGroup.add(bezel);
-
-            this.weaponLightLensMesh = new THREE.Mesh(
-                this._trackGeo(new THREE.CircleGeometry(0.0072, 16)),
-                m.lightLens
-            );
-            this.weaponLightLensMesh.position.set(0, -0.001, -0.0285);
-            this.weaponLightLensMesh.rotation.y = Math.PI;
-            this.weaponLightGroup.add(this.weaponLightLensMesh);
-
-            const beamGeo = this._trackGeo(new THREE.ConeGeometry(0.11, 0.55, 16, 1, true)).rotateX(-Math.PI / 2);
-            this.weaponLightBeamMesh = new THREE.Mesh(beamGeo, m.lightBeam);
-            this.weaponLightBeamMesh.position.set(0, -0.001, -0.305);
-            this.weaponLightGroup.add(this.weaponLightBeamMesh);
-
-            if (typeof THREE.PointLight === 'function') {
-                this.weaponLightPoint = new THREE.PointLight(0xdff2ff, 1.4, 4.5, 1.8);
-                this.weaponLightPoint.position.set(0, -0.001, -0.05);
-                this.weaponLightGroup.add(this.weaponLightPoint);
-            }
+            rearSightRight.position.set(0.008, 0.014, 0.074);
+            this.slideGroup.add(rearSightRight);
 
             this.magazineGroup = new THREE.Group();
             this.magazineGroup.name = 'X16MagazineGroup';
@@ -790,13 +633,13 @@
 
             const magBody = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.022, 0.068, 0.032)),
-                m.slide
+                m.polymerFrame
             );
             this.magazineGroup.add(magBody);
 
             const magBasePlate = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.025, 0.007, 0.036)),
-                m.frame
+                m.slide
             );
             magBasePlate.position.set(0, -0.036, 0);
             this.magazineGroup.add(magBasePlate);
@@ -845,20 +688,20 @@
 
             const rightPalm = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.020, 0.068, 0.034)),
-                m.gloveOuter
+                m.gloveBlack
             );
             this.rightHandGroup.add(rightPalm);
 
             const rightKnucklePad = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.016, 0.054, 0.024)),
-                m.gloveTan
+                m.gloveTrim
             );
             rightKnucklePad.position.set(0.006, 0.004, 0.004);
             this.rightHandGroup.add(rightKnucklePad);
 
             this.rightThumbMesh = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.009, 0.009, 0.042)),
-                m.gloveTan
+                m.gloveTrim
             );
             this.rightThumbMesh.name = 'X16RightThumbForward';
             this.rightThumbMesh.position.set(-0.008, 0.036, -0.022);
@@ -867,22 +710,22 @@
 
             const fingerGeo = this._trackGeo(new THREE.BoxGeometry(0.018, 0.008, 0.010));
 
-            this.rightIndexFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.rightIndexFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.rightIndexFingerMesh.position.set(-0.014, 0.024, -0.016);
             this.rightIndexFingerMesh.rotation.y = 0.25;
             this.rightHandGroup.add(this.rightIndexFingerMesh);
 
-            this.rightMiddleFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.rightMiddleFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.rightMiddleFingerMesh.position.set(-0.015, 0.012, -0.012);
             this.rightMiddleFingerMesh.rotation.y = 0.2;
             this.rightHandGroup.add(this.rightMiddleFingerMesh);
 
-            this.rightRingFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.rightRingFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.rightRingFingerMesh.position.set(-0.015, 0.000, -0.010);
             this.rightRingFingerMesh.rotation.y = 0.2;
             this.rightHandGroup.add(this.rightRingFingerMesh);
 
-            this.rightPinkyFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.rightPinkyFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.rightPinkyFingerMesh.position.set(-0.014, -0.012, -0.008);
             this.rightPinkyFingerMesh.rotation.y = 0.2;
             this.rightHandGroup.add(this.rightPinkyFingerMesh);
@@ -895,42 +738,42 @@
 
             const leftPalm = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.018, 0.064, 0.036)),
-                m.gloveOuter
+                m.gloveBlack
             );
             this.leftHandGroup.add(leftPalm);
 
             const leftBackPad = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.014, 0.052, 0.026)),
-                m.gloveTan
+                m.gloveTrim
             );
             leftBackPad.position.set(-0.007, 0.004, 0.002);
             this.leftHandGroup.add(leftBackPad);
 
             this.leftThumbMesh = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.009, 0.009, 0.056)),
-                m.gloveTan
+                m.gloveTrim
             );
             this.leftThumbMesh.name = 'X16LeftThumbForward';
             this.leftThumbMesh.position.set(0.016, 0.042, -0.036);
             this.leftThumbMesh.rotation.set(0.04, 0.08, -0.12);
             this.leftHandGroup.add(this.leftThumbMesh);
 
-            this.leftIndexFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.leftIndexFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.leftIndexFingerMesh.position.set(0.014, 0.022, -0.006);
             this.leftIndexFingerMesh.rotation.y = -0.25;
             this.leftHandGroup.add(this.leftIndexFingerMesh);
 
-            this.leftMiddleFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.leftMiddleFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.leftMiddleFingerMesh.position.set(0.015, 0.010, -0.004);
             this.leftMiddleFingerMesh.rotation.y = -0.2;
             this.leftHandGroup.add(this.leftMiddleFingerMesh);
 
-            this.leftRingFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.leftRingFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.leftRingFingerMesh.position.set(0.015, -0.002, -0.002);
             this.leftRingFingerMesh.rotation.y = -0.2;
             this.leftHandGroup.add(this.leftRingFingerMesh);
 
-            this.leftPinkyFingerMesh = new THREE.Mesh(fingerGeo, m.gloveOuter);
+            this.leftPinkyFingerMesh = new THREE.Mesh(fingerGeo, m.gloveBlack);
             this.leftPinkyFingerMesh.position.set(0.014, -0.014, 0.0);
             this.leftPinkyFingerMesh.rotation.y = -0.2;
             this.leftHandGroup.add(this.leftPinkyFingerMesh);
@@ -942,7 +785,7 @@
             const worldParent = this.sceneRef || this.parentGroup;
             if (!THREE || !m || !worldParent) return;
 
-            const sparkGeo = this._trackGeo(new THREE.BoxGeometry(0.003, 0.003, 0.020));
+            const sparkGeo = this._trackGeo(new THREE.BoxGeometry(0.003, 0.003, 0.022));
             this.sparksInstancedMesh = new THREE.InstancedMesh(sparkGeo, m.spark, MAX_SPARK_PARTICLES);
             this.sparksInstancedMesh.frustumCulled = false;
             worldParent.add(this.sparksInstancedMesh);
@@ -999,7 +842,7 @@
                     sp.age = 0;
                     sp.life = 0.07 + Math.random() * 0.05;
                     sp.pos.copy(this._tmpVecA);
-                    this._tmpVecB.set((Math.random() - 0.5) * 3.5, (Math.random() - 0.2) * 3.2, -2.5 - Math.random() * 2.0);
+                    this._tmpVecB.set((Math.random() - 0.5) * 3.8, (Math.random() - 0.2) * 3.5, -2.8 - Math.random() * 2.2);
                     this.rootGroup.getWorldQuaternion(this._tmpQuat);
                     this._tmpVecB.applyQuaternion(this._tmpQuat);
                     sp.vel.copy(this._tmpVecB);
@@ -1037,12 +880,12 @@
             freeShell.bounced = false;
             freeShell.pos.copy(this._tmpVecA);
 
-            this._tmpVecB.set(2.4 + Math.random() * 1.1, 1.9 + Math.random() * 0.8, 0.6 + Math.random() * 0.5);
+            this._tmpVecB.set(2.8 + Math.random() * 1.2, 2.3 + Math.random() * 0.9, 0.7 + Math.random() * 0.5);
             this.rootGroup.getWorldQuaternion(this._tmpQuat);
             this._tmpVecB.applyQuaternion(this._tmpQuat);
             freeShell.vel.copy(this._tmpVecB);
             freeShell.rot.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-            freeShell.angVel.set(24 + Math.random() * 14, 28 + Math.random() * 14, 22 + Math.random() * 12);
+            freeShell.angVel.set(26 + Math.random() * 14, 30 + Math.random() * 14, 24 + Math.random() * 12);
         }
 
         _updateEffects(dt) {
@@ -1293,39 +1136,14 @@
                     })
                 );
             }
-
-            const lightEvts = ['weapon:toggle_light', 'input:action'].filter(Boolean);
-            for (let i = 0; i < lightEvts.length; i++) {
-                this._unsubscribers.push(
-                    EventBus.on(lightEvts[i], (payload) => {
-                        if (!this._isVisible) return;
-                        if (lightEvts[i] === 'input:action' && (!payload || payload.action !== 'flashlight' || !payload.value)) return;
-                        this._weaponLightOn = !this._weaponLightOn;
-                        this._applyLightState();
-                    })
-                );
-            }
-        }
-
-        _applyLightState() {
-            const on = Boolean(this._weaponLightOn && this._isVisible);
-            if (this.weaponLightLensMesh && this._materials) {
-                this._materials.lightLens.emissiveIntensity = on ? 2.2 : 0.0;
-            }
-            if (this.weaponLightBeamMesh) {
-                this.weaponLightBeamMesh.visible = on;
-            }
-            if (this.weaponLightPoint) {
-                this.weaponLightPoint.intensity = on ? 1.4 : 0.0;
-            }
         }
 
         triggerFireKick() {
-            this._recoilPosZ = clamp(this._recoilPosZ + X16_SPECS.recoilKickZ, 0, 0.08);
-            this._recoilPosY = clamp(this._recoilPosY + X16_SPECS.recoilKickY, -0.02, 0.045);
-            this._recoilRotX = clamp(this._recoilRotX + X16_SPECS.recoilPitch, -0.05, 0.22);
-            this._recoilRotY = clamp(this._recoilRotY + (Math.random() - 0.5) * 2 * X16_SPECS.recoilYaw, -0.08, 0.08);
-            this._recoilRotZ = clamp(this._recoilRotZ + (Math.random() - 0.5) * 2 * X16_SPECS.recoilRoll, -0.14, 0.14);
+            this._recoilPosZ = clamp(this._recoilPosZ + X16_SPECS.recoilKickZ * (0.92 + Math.random() * 0.25), 0, 0.11);
+            this._recoilPosY = clamp(this._recoilPosY + X16_SPECS.recoilKickY, -0.02, 0.065);
+            this._recoilRotX = clamp(this._recoilRotX + X16_SPECS.recoilPitch * (0.92 + Math.random() * 0.25), -0.05, 0.30);
+            this._recoilRotY = clamp(this._recoilRotY + (Math.random() - 0.5) * 2 * X16_SPECS.recoilYaw, -0.10, 0.10);
+            this._recoilRotZ = clamp(this._recoilRotZ + (Math.random() - 0.5) * 2 * X16_SPECS.recoilRoll, -0.18, 0.18);
 
             this._blowbackAmount = 1.0;
 
@@ -1357,7 +1175,6 @@
             if (this.rootGroup) {
                 this.rootGroup.visible = this._isVisible;
             }
-            this._applyLightState();
             if (!this._isVisible) {
                 this._isReloading = false;
                 this._reloadProgress = 0;
@@ -1483,10 +1300,10 @@
             this.rootGroup.visible = true;
             this._syncAmmoFromState(false);
 
-            let snapAlpha = 1 - Math.exp(-22 * dt);
+            let snapAlpha = 1 - Math.exp(-24 * dt);
             if (this._fastDrawTimer > 0) {
                 this._fastDrawTimer = Math.max(0, this._fastDrawTimer - dt);
-                snapAlpha = 1 - Math.exp(-38 * dt);
+                snapAlpha = 1 - Math.exp(-40 * dt);
             }
 
             let swayX = 0;
@@ -1509,14 +1326,17 @@
                     this._reloadProgress = Math.min(1, this._reloadProgress + dt / Math.max(0.2, this._reloadDuration));
                 }
 
-                const arc = Math.sin(clamp(this._reloadProgress, 0, 1) * Math.PI);
-                swayX = -0.016 * arc;
-                swayY = 0.010 * arc;
-                swayRotX = 0.22 * arc;
-                swayRotY = -0.14 * arc;
-                swayRotZ = 0.12 * arc;
+                const p = this._reloadProgress;
+                const liftArc = smoothstep(0.0, 0.28, p) * (1 - smoothstep(0.75, 1.0, p));
+                swayX = -0.022 * liftArc;
+                swayY = 0.036 * liftArc;
+                swayZ = -0.014 * liftArc;
+                swayRotX = -0.26 * liftArc;
+                swayRotY = -0.34 * liftArc;
+                swayRotZ = 0.56 * liftArc;
+                snapAlpha = 1 - Math.exp(-32 * dt);
 
-                if (this._reloadProgress >= 1) {
+                if (p >= 1) {
                     this._isReloading = false;
                     this._reloadProgress = 0;
                     this._reloadClock = 0;
@@ -1550,14 +1370,14 @@
             this.rootGroup.rotation.y = lerp(this.rootGroup.rotation.y, targetRot.y + swayRotY + moveSway.rotY, snapAlpha);
             this.rootGroup.rotation.z = lerp(this.rootGroup.rotation.z, targetRot.z + swayRotZ + moveSway.rotZ, snapAlpha);
 
-            const recoilDecay = Math.exp(-24 * dt);
+            const recoilDecay = Math.exp(-18.5 * dt);
             this._recoilPosZ *= recoilDecay;
             this._recoilPosY *= recoilDecay;
             this._recoilRotX *= recoilDecay;
             this._recoilRotY *= recoilDecay;
             this._recoilRotZ *= recoilDecay;
 
-            this._blowbackAmount = Math.max(0, this._blowbackAmount - dt * 14.0);
+            this._blowbackAmount = Math.max(0, this._blowbackAmount - dt * 13.0);
 
             if (this.weaponBodyGroup) {
                 this.weaponBodyGroup.position.set(0, this._recoilPosY, this._recoilPosZ);
@@ -1576,17 +1396,17 @@
                 let magDropZ = 0;
                 if (this._isReloading) {
                     const p = this._reloadProgress;
-                    if (p < 0.42) {
-                        const k = p / 0.42;
-                        magDropY = -k * 0.095;
-                        magDropZ = k * 0.028;
-                    } else if (p < 0.54) {
-                        magDropY = -0.095;
-                        magDropZ = 0.028;
-                    } else if (p < 0.85) {
-                        const k = 1 - (p - 0.54) / 0.31;
-                        magDropY = -k * 0.095;
-                        magDropZ = k * 0.028;
+                    if (p < 0.38) {
+                        const k = p / 0.38;
+                        magDropY = -k * 0.11;
+                        magDropZ = k * 0.032;
+                    } else if (p < 0.52) {
+                        magDropY = -0.11;
+                        magDropZ = 0.032;
+                    } else if (p < 0.82) {
+                        const k = 1 - (p - 0.52) / 0.30;
+                        magDropY = -k * 0.11;
+                        magDropZ = k * 0.032;
                     }
                 }
                 this.magazineGroup.position.y = -0.086 + magDropY;
@@ -1600,9 +1420,9 @@
                 if (this._isReloading) {
                     const p = this._reloadProgress;
                     const arc = Math.sin(clamp(p, 0, 1) * Math.PI);
-                    leftSupportOffsetX = -0.045 * arc;
-                    leftSupportOffsetY = -0.040 * arc;
-                    leftSupportOffsetZ = 0.025 * arc;
+                    leftSupportOffsetX = -0.055 * arc;
+                    leftSupportOffsetY = -0.048 * arc;
+                    leftSupportOffsetZ = 0.030 * arc;
                 }
                 if (this.leftHandGroup) {
                     this.leftHandGroup.position.set(
@@ -1645,12 +1465,7 @@
             this.slideMesh = null;
             this.innerBarrelGroup = null;
             this.innerBarrelMesh = null;
-            this.redDotGroup = null;
-            this.redDotReticleSprite = null;
-            this.weaponLightGroup = null;
-            this.weaponLightLensMesh = null;
-            this.weaponLightBeamMesh = null;
-            this.weaponLightPoint = null;
+            this.shortRailGroup = null;
             this.magazineGroup = null;
             this.magazineMesh = null;
             this.ammoInstancedMesh = null;
