@@ -1792,11 +1792,12 @@
                     if (weaponObj.quaternion) {
                         rightHand.wristAnchor.quaternion.copy(weaponObj.quaternion);
                     }
+                    const pistolIdleLeftTilt = isPistol && !this.isReloadingActive ? 0.18 : 0.0;
                     const pistolRightCantZ = isPistol && reloadPhases ? reloadPhases.pistolCant * 0.34 : 0.0;
                     rightHand.palmPosePivot.rotation.set(
                         spr * 0.14 - (isPistol && reloadPhases ? reloadPhases.pistolCant * 0.18 : 0.0),
                         spr * 0.22,
-                        Math.PI * 0.5 + this.triggerPullAmount * 0.08 + crispShake.rotZ * 0.7 - spr * 0.16 - pistolRightCantZ
+                        Math.PI * 0.5 + pistolIdleLeftTilt + this.triggerPullAmount * 0.08 + crispShake.rotZ * 0.7 - spr * 0.16 - pistolRightCantZ
                     );
 
                     leftHand.wristAnchor.quaternion.identity();
