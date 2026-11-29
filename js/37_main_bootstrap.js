@@ -999,6 +999,9 @@
                 const handsCtrl = this._ensureHandsController(resolvedView.scene, camera, resolvedView.weaponCamera);
                 if (handsCtrl) {
                     this._setHandsVisible(true);
+                    if (typeof handsCtrl.setActiveWeapon === 'function') {
+                        handsCtrl.setActiveWeapon(currentWeaponId);
+                    }
                     const handsCtx = {
                         parentGroup: resolvedView.weaponCamera || camera || resolvedView.scene,
                         weaponCamera: resolvedView.weaponCamera,
