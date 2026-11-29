@@ -14,17 +14,17 @@
     const MAX_SHELL_CASINGS = 12;
     const MAX_SPARK_PARTICLES = 24;
     const MAX_SMOKE_PUFFS = 20;
-    const AX50_MODEL_SCALE = 2.42;
+    const AX50_MODEL_SCALE = 1.68;
 
     const AX50_SPECS = Object.freeze({
         id: 'AX50',
         displayName: 'AX-50 Marksman',
-        hipPosition: { x: 0.245, y: -0.228, z: -0.37 },
-        adsPosition: { x: 0.0, y: -0.098, z: -0.335 },
-        sprintPosition: { x: 0.268, y: -0.252, z: -0.37 },
-        muzzleLocalOffset: { x: 0.0, y: 0.022, z: -0.845 },
-        ejectionPortOffset: { x: 0.028, y: 0.022, z: -0.055 },
-        boltKnobRestLocal: { x: 0.032, y: 0.020, z: -0.032 },
+        hipPosition: { x: 0.275, y: -0.205, z: -0.43 },
+        adsPosition: { x: 0.145, y: -0.155, z: -0.45 },
+        sprintPosition: { x: 0.305, y: -0.235, z: -0.42 },
+        muzzleLocalOffset: { x: 0.0, y: 0.024, z: -0.96 },
+        ejectionPortOffset: { x: 0.024, y: 0.022, z: -0.055 },
+        boltKnobRestLocal: { x: 0.042, y: 0.018, z: -0.025 },
         recoilKickZ: 0.118,
         recoilKickY: 0.042,
         recoilPitch: 0.168,
@@ -107,19 +107,19 @@
             return seed / 4294967296;
         };
 
-        const baseRgb = cfg.baseRgb || [34, 38, 44];
-        const amp = typeof cfg.amp === 'number' ? cfg.amp : 18;
+        const baseRgb = cfg.baseRgb || [142, 122, 94];
+        const amp = typeof cfg.amp === 'number' ? cfg.amp : 14;
         const cImg = cCtx.createImageData(size, size);
         const rImg = rCtx.createImageData(size, size);
 
         for (let y = 0; y < size; y++) {
-            const streak = Math.sin(y * 1.45) * 5.5 + (rand() - 0.5) * amp;
+            const streak = Math.sin(y * 1.45) * 4.2 + (rand() - 0.5) * amp;
             for (let x = 0; x < size; x++) {
-                const grain = Math.cos(x * 0.35 + y * 0.2) * 2.8 + (rand() - 0.5) * (amp * 0.7);
+                const grain = Math.cos(x * 0.35 + y * 0.2) * 2.2 + (rand() - 0.5) * (amp * 0.6);
                 const d = streak + grain;
-                const r = clamp(baseRgb[0] + d, 12, 248);
-                const g = clamp(baseRgb[1] + d, 12, 248);
-                const b = clamp(baseRgb[2] + d, 12, 248);
+                const r = clamp(baseRgb[0] + d, 14, 248);
+                const g = clamp(baseRgb[1] + d, 14, 248);
+                const b = clamp(baseRgb[2] + d, 14, 248);
 
                 const idx = (y * size + x) * 4;
                 cImg.data[idx] = r;
@@ -127,7 +127,7 @@
                 cImg.data[idx + 2] = b;
                 cImg.data[idx + 3] = 255;
 
-                const roughVal = clamp(82 - d * 2.2, 26, 205);
+                const roughVal = clamp(86 - d * 2.0, 28, 205);
                 rImg.data[idx] = roughVal;
                 rImg.data[idx + 1] = roughVal;
                 rImg.data[idx + 2] = roughVal;
@@ -320,17 +320,17 @@
 
             const spear = moveWeight > 0.01 ? spearCycleWave(this._swayClock) : 0;
             const gentleWave = Math.sin(this._swayClock) * 0.75 + Math.sin(this._swayClock * 0.5 + bobX * 18.0) * 0.25;
-            const aimFactor = this._isAiming ? 0.22 : 1.0;
+            const aimFactor = this._isAiming ? 0.18 : 1.0;
             const actionFactor = (this._isReloading || this._boltCycling) ? 0.25 : 1.0;
             const scale = moveWeight * aimFactor * actionFactor;
             const sprintThrust = sprintActive ? spear : 0;
 
-            const targetX = (gentleWave * 0.005 + sprintThrust * 0.018) * scale;
-            const targetY = (-sprintThrust * 0.016) * scale;
-            const targetZ = (sprintThrust * 0.025) * scale;
-            const targetRotX = (-sprintThrust * 0.065) * scale;
-            const targetRotY = (sprintThrust * 0.095) * scale;
-            const targetRotZ = (-gentleWave * 0.018 - sprintThrust * 0.055) * scale;
+            const targetX = (gentleWave * 0.0045 + sprintThrust * 0.016) * scale;
+            const targetY = (-sprintThrust * 0.014) * scale;
+            const targetZ = (sprintThrust * 0.022) * scale;
+            const targetRotX = (-sprintThrust * 0.06) * scale;
+            const targetRotY = (sprintThrust * 0.085) * scale;
+            const targetRotZ = (-gentleWave * 0.015 - sprintThrust * 0.05) * scale;
 
             const smoothAlpha = 1 - Math.exp(-12 * dt);
             this._smoothSwayX = lerp(this._smoothSwayX, targetX, smoothAlpha);
@@ -407,23 +407,23 @@
 
             const chassisMaps = createHeavyMetalTextureSet(THREE, {
                 seed: 5011,
-                baseRgb: [122, 104, 80],
-                amp: 16
+                baseRgb: [152, 131, 100],
+                amp: 13
             });
             const receiverMaps = createHeavyMetalTextureSet(THREE, {
                 seed: 5012,
-                baseRgb: [30, 34, 40],
-                amp: 18
+                baseRgb: [46, 50, 56],
+                amp: 14
             });
             const barrelMaps = createHeavyMetalTextureSet(THREE, {
                 seed: 5013,
-                baseRgb: [22, 25, 30],
-                amp: 20
+                baseRgb: [138, 118, 90],
+                amp: 14
             });
             const boltSteelMaps = createHeavyMetalTextureSet(THREE, {
                 seed: 5014,
-                baseRgb: [168, 174, 184],
-                amp: 14
+                baseRgb: [42, 46, 52],
+                amp: 12
             });
 
             this._trackTex(chassisMaps.map);
@@ -439,61 +439,61 @@
                 color: 0xffffff,
                 map: chassisMaps.map,
                 bumpMap: chassisMaps.roughnessMap,
-                bumpScale: 0.0038,
+                bumpScale: 0.0025,
                 roughnessMap: chassisMaps.roughnessMap,
-                roughness: 0.42,
-                metalness: 0.74,
-                envMapIntensity: 1.45
+                roughness: 0.44,
+                metalness: 0.68,
+                envMapIntensity: 1.4
             });
 
             const receiverMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
                 map: receiverMaps.map,
                 bumpMap: receiverMaps.roughnessMap,
-                bumpScale: 0.0035,
+                bumpScale: 0.0024,
                 roughnessMap: receiverMaps.roughnessMap,
-                roughness: 0.30,
-                metalness: 0.90,
-                envMapIntensity: 1.55
+                roughness: 0.34,
+                metalness: 0.86,
+                envMapIntensity: 1.5
             });
 
             const barrelMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
                 map: barrelMaps.map,
                 bumpMap: barrelMaps.roughnessMap,
-                bumpScale: 0.0042,
+                bumpScale: 0.0026,
                 roughnessMap: barrelMaps.roughnessMap,
-                roughness: 0.25,
-                metalness: 0.94,
-                envMapIntensity: 1.65
+                roughness: 0.30,
+                metalness: 0.88,
+                envMapIntensity: 1.6
             });
 
             const boltSteelMat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
                 map: boltSteelMaps.map,
                 roughnessMap: boltSteelMaps.roughnessMap,
-                roughness: 0.22,
-                metalness: 0.96,
-                envMapIntensity: 1.75
+                roughness: 0.26,
+                metalness: 0.92,
+                envMapIntensity: 1.7
             });
 
             const cavityMat = new THREE.MeshStandardMaterial({
-                color: 0x090b0e,
-                roughness: 0.45,
-                metalness: 0.85
+                color: 0x0e1013,
+                roughness: 0.52,
+                metalness: 0.78
             });
 
             const polymerMat = new THREE.MeshStandardMaterial({
-                color: 0x1b1e24,
-                roughness: 0.58,
-                metalness: 0.24,
-                envMapIntensity: 1.2
+                color: 0x8f7a5c,
+                roughness: 0.56,
+                metalness: 0.32,
+                envMapIntensity: 1.25
             });
 
             const brassMat = new THREE.MeshStandardMaterial({
                 color: 0xffcf38,
-                roughness: 0.16,
-                metalness: 0.96
+                roughness: 0.18,
+                metalness: 0.95
             });
 
             this.muzzleFlashMat = new THREE.MeshBasicMaterial({
@@ -544,110 +544,133 @@
             this.rootGroup.add(this.weaponBodyGroup);
 
             const upperReceiver = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.052, 0.062, 0.265)),
+                this._trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 16)).rotateX(Math.PI / 2),
                 m.receiver
             );
-            upperReceiver.position.set(0, 0.012, -0.055);
+            upperReceiver.position.set(0, 0.018, -0.05);
             this.weaponBodyGroup.add(upperReceiver);
 
+            const receiverFlatLower = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.030, 0.026, 0.23)),
+                m.receiver
+            );
+            receiverFlatLower.position.set(0, 0.004, -0.05);
+            this.weaponBodyGroup.add(receiverFlatLower);
+
             const ejectionWindow = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.014, 0.022, 0.088)),
+                this._trackGeo(new THREE.BoxGeometry(0.012, 0.016, 0.072)),
                 m.cavity
             );
-            ejectionWindow.position.set(0.022, 0.020, -0.055);
+            ejectionWindow.position.set(0.016, 0.020, -0.055);
             this.weaponBodyGroup.add(ejectionWindow);
 
             const topRailGroup = new THREE.Group();
             topRailGroup.name = 'Ax50TopPicatinnyRailGroup';
-            topRailGroup.position.set(0, 0.048, -0.195);
+            topRailGroup.position.set(0, 0.044, -0.22);
             this.weaponBodyGroup.add(topRailGroup);
 
-            const railLen = 0.49;
+            const railLen = 0.56;
             const topRailBase = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.032, 0.010, railLen)),
+                this._trackGeo(new THREE.BoxGeometry(0.020, 0.007, railLen)),
                 m.receiver
             );
             topRailGroup.add(topRailBase);
 
-            for (let i = 0; i < 28; i++) {
+            for (let i = 0; i < 32; i++) {
                 const slot = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.034, 0.004, 0.0075)),
+                    this._trackGeo(new THREE.BoxGeometry(0.022, 0.0035, 0.0065)),
                     m.cavity
                 );
-                slot.position.set(0, 0.004, railLen * 0.46 - i * 0.0172);
+                slot.position.set(0, 0.003, railLen * 0.46 - i * 0.017);
                 topRailGroup.add(slot);
             }
 
             const chassisCore = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.058, 0.054, 0.56)),
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.028, 0.48)),
                 m.chassis
             );
-            chassisCore.position.set(0, -0.012, -0.225);
+            chassisCore.position.set(0, -0.014, -0.22);
             this.weaponBodyGroup.add(chassisCore);
 
+            const magwellHousing = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.028, 0.036, 0.078)),
+                m.chassis
+            );
+            magwellHousing.position.set(0, -0.036, -0.115);
+            magwellHousing.rotation.x = 0.14;
+            this.weaponBodyGroup.add(magwellHousing);
+
             const gripMesh = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.036, 0.098, 0.046)),
+                this._trackGeo(new THREE.BoxGeometry(0.024, 0.088, 0.034)),
                 m.polymer
             );
-            gripMesh.position.set(0, -0.088, -0.006);
-            gripMesh.rotation.x = 0.26;
+            gripMesh.position.set(0, -0.078, -0.005);
+            gripMesh.rotation.x = 0.28;
             this.weaponBodyGroup.add(gripMesh);
 
-            const triggerGuard = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.022, 0.006, 0.052)),
+            const triggerShoe = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.005, 0.016, 0.008)),
+                m.boltSteel
+            );
+            triggerShoe.position.set(0, -0.036, -0.032);
+            triggerShoe.rotation.x = 0.35;
+            this.weaponBodyGroup.add(triggerShoe);
+
+            const triggerGuardLoop = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.012, 0.005, 0.044)),
                 m.receiver
             );
-            triggerGuard.position.set(0, -0.054, -0.038);
-            this.weaponBodyGroup.add(triggerGuard);
+            triggerGuardLoop.position.set(0, -0.046, -0.036);
+            this.weaponBodyGroup.add(triggerGuardLoop);
 
             const handguardGroup = new THREE.Group();
             handguardGroup.name = 'Ax50HeavyForendGroup';
-            handguardGroup.position.set(0, 0.006, -0.375);
+            handguardGroup.position.set(0, 0.012, -0.39);
             this.weaponBodyGroup.add(handguardGroup);
 
-            const hgLen = 0.295;
-            const hgMain = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.064, 0.066, hgLen)),
+            const hgLen = 0.34;
+            const hgOctagon = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.026, 0.028, hgLen, 8)).rotateX(Math.PI / 2),
                 m.chassis
             );
-            handguardGroup.add(hgMain);
+            handguardGroup.add(hgOctagon);
+
+            const hgLowerChannel = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.024, 0.016, hgLen - 0.02)),
+                m.chassis
+            );
+            hgLowerChannel.position.set(0, -0.018, 0);
+            handguardGroup.add(hgLowerChannel);
 
             for (const side of [-1, 1]) {
-                for (let s = 0; s < 5; s++) {
-                    const fluteSlot = new THREE.Mesh(
-                        this._trackGeo(new THREE.BoxGeometry(0.008, 0.014, 0.034)),
+                for (let s = 0; s < 7; s++) {
+                    const mLokSlot = new THREE.Mesh(
+                        this._trackGeo(new THREE.BoxGeometry(0.005, 0.008, 0.026)),
                         m.cavity
                     );
-                    fluteSlot.position.set(side * 0.029, 0.002, 0.105 - s * 0.052);
-                    handguardGroup.add(fluteSlot);
+                    mLokSlot.position.set(side * 0.023, 0.002, 0.135 - s * 0.045);
+                    handguardGroup.add(mLokSlot);
                 }
             }
 
-            const hgBottomRail = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.028, 0.009, hgLen - 0.02)),
-                m.receiver
-            );
-            hgBottomRail.position.set(0, -0.037, 0);
-            handguardGroup.add(hgBottomRail);
-
             const flutedBarrelGroup = new THREE.Group();
             flutedBarrelGroup.name = 'Ax50FlutedHeavyBarrelGroup';
-            flutedBarrelGroup.position.set(0, 0.022, -0.635);
+            flutedBarrelGroup.position.set(0, 0.024, -0.71);
             this.weaponBodyGroup.add(flutedBarrelGroup);
 
-            const barrelLen = 0.34;
+            const barrelLen = 0.42;
             const barrelCore = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0165, 0.0195, barrelLen, 20)).rotateX(Math.PI / 2),
+                this._trackGeo(new THREE.CylinderGeometry(0.0125, 0.0155, barrelLen, 20)).rotateX(Math.PI / 2),
                 m.barrel
             );
             flutedBarrelGroup.add(barrelCore);
 
             const fluteCount = 8;
-            const fluteRadius = 0.0175;
+            const fluteRadius = 0.0135;
             for (let f = 0; f < fluteCount; f++) {
                 const ang = (f / fluteCount) * Math.PI * 2;
                 const fluteRib = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0038, 0.0042, barrelLen - 0.04)),
+                    this._trackGeo(new THREE.BoxGeometry(0.0028, 0.0032, barrelLen - 0.04)),
                     m.cavity
                 );
                 fluteRib.position.set(
@@ -661,142 +684,156 @@
 
             const dualBrakeGroup = new THREE.Group();
             dualBrakeGroup.name = 'Ax50DualChamberMuzzleBrake';
-            dualBrakeGroup.position.set(0, 0.022, -0.825);
+            dualBrakeGroup.position.set(0, 0.024, -0.94);
             this.weaponBodyGroup.add(dualBrakeGroup);
 
             const brakeRearBlock = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.046, 0.038, 0.024)),
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.028, 0.018)),
                 m.receiver
             );
-            brakeRearBlock.position.set(0, 0, 0.028);
+            brakeRearBlock.position.set(0, 0, 0.022);
             dualBrakeGroup.add(brakeRearBlock);
 
             const brakeMidBaffle = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.048, 0.040, 0.016)),
+                this._trackGeo(new THREE.BoxGeometry(0.034, 0.030, 0.012)),
                 m.receiver
             );
             brakeMidBaffle.position.set(0, 0, 0.0);
             dualBrakeGroup.add(brakeMidBaffle);
 
             const brakeFrontBlock = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.046, 0.038, 0.024)),
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.028, 0.018)),
                 m.receiver
             );
-            brakeFrontBlock.position.set(0, 0, -0.028);
+            brakeFrontBlock.position.set(0, 0, -0.022);
             dualBrakeGroup.add(brakeFrontBlock);
 
             for (const side of [-1, 1]) {
                 const upperStrut = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.010, 0.011, 0.082)),
+                    this._trackGeo(new THREE.BoxGeometry(0.007, 0.008, 0.062)),
                     m.receiver
                 );
-                upperStrut.position.set(side * 0.018, 0.012, 0);
+                upperStrut.position.set(side * 0.013, 0.009, 0);
                 dualBrakeGroup.add(upperStrut);
 
                 const lowerStrut = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.010, 0.011, 0.082)),
+                    this._trackGeo(new THREE.BoxGeometry(0.007, 0.008, 0.062)),
                     m.receiver
                 );
-                lowerStrut.position.set(side * 0.018, -0.012, 0);
+                lowerStrut.position.set(side * 0.013, -0.009, 0);
                 dualBrakeGroup.add(lowerStrut);
             }
 
             this.bipodGroup = new THREE.Group();
             this.bipodGroup.name = 'Ax50FoldingBipodGroup';
-            this.bipodGroup.position.set(0, -0.045, -0.495);
+            this.bipodGroup.position.set(0, -0.028, -0.52);
             this.weaponBodyGroup.add(this.bipodGroup);
 
             const bipodYoke = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.048, 0.016, 0.036)),
+                this._trackGeo(new THREE.BoxGeometry(0.030, 0.011, 0.026)),
                 m.receiver
             );
             this.bipodGroup.add(bipodYoke);
 
             this.bipodLegLeftPivot = new THREE.Group();
-            this.bipodLegLeftPivot.position.set(-0.024, -0.006, 0);
-            this.bipodLegLeftPivot.rotation.set(0.22, 0, 0.34);
+            this.bipodLegLeftPivot.position.set(-0.015, -0.004, 0);
+            this.bipodLegLeftPivot.rotation.set(0.25, 0, 0.36);
             this.bipodGroup.add(this.bipodLegLeftPivot);
 
-            const legGeo = this._trackGeo(new THREE.CylinderGeometry(0.0055, 0.0045, 0.145, 10));
+            const legGeo = this._trackGeo(new THREE.CylinderGeometry(0.0038, 0.003, 0.115, 10));
             const legLeftMesh = new THREE.Mesh(legGeo, m.receiver);
-            legLeftMesh.position.set(0, -0.072, 0);
+            legLeftMesh.position.set(0, -0.057, 0);
             this.bipodLegLeftPivot.add(legLeftMesh);
 
-            const footGeo = this._trackGeo(new THREE.BoxGeometry(0.014, 0.012, 0.024));
+            const footGeo = this._trackGeo(new THREE.BoxGeometry(0.010, 0.009, 0.018));
             const footLeftMesh = new THREE.Mesh(footGeo, m.polymer);
-            footLeftMesh.position.set(0, -0.146, 0.004);
+            footLeftMesh.position.set(0, -0.115, 0.003);
             this.bipodLegLeftPivot.add(footLeftMesh);
 
             this.bipodLegRightPivot = new THREE.Group();
-            this.bipodLegRightPivot.position.set(0.024, -0.006, 0);
-            this.bipodLegRightPivot.rotation.set(0.22, 0, -0.34);
+            this.bipodLegRightPivot.position.set(0.015, -0.004, 0);
+            this.bipodLegRightPivot.rotation.set(0.25, 0, -0.36);
             this.bipodGroup.add(this.bipodLegRightPivot);
 
             const legRightMesh = new THREE.Mesh(legGeo, m.receiver);
-            legRightMesh.position.set(0, -0.072, 0);
+            legRightMesh.position.set(0, -0.057, 0);
             this.bipodLegRightPivot.add(legRightMesh);
 
             const footRightMesh = new THREE.Mesh(footGeo, m.polymer);
-            footRightMesh.position.set(0, -0.146, 0.004);
+            footRightMesh.position.set(0, -0.115, 0.003);
             this.bipodLegRightPivot.add(footRightMesh);
 
             const stockGroup = new THREE.Group();
             stockGroup.name = 'Ax50HeavyStockGroup';
-            stockGroup.position.set(0, -0.006, 0.085);
+            stockGroup.position.set(0, 0.004, 0.075);
             this.weaponBodyGroup.add(stockGroup);
 
-            const stockSpine = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.046, 0.044, 0.235)),
-                m.chassis
+            const stockHingeBlock = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.026, 0.028, 0.032)),
+                m.receiver
             );
-            stockSpine.position.set(0, 0.004, 0.115);
-            stockGroup.add(stockSpine);
+            stockHingeBlock.position.set(0, 0.004, 0.016);
+            stockGroup.add(stockHingeBlock);
 
-            const monopodStrut = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.028, 0.036, 0.185)),
+            const stockTopBar = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.022, 0.012, 0.195)),
                 m.chassis
             );
-            monopodStrut.position.set(0, -0.034, 0.105);
-            monopodStrut.rotation.x = 0.08;
-            stockGroup.add(monopodStrut);
+            stockTopBar.position.set(0, 0.014, 0.125);
+            stockGroup.add(stockTopBar);
+
+            const stockBottomBar = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.020, 0.012, 0.185)),
+                m.chassis
+            );
+            stockBottomBar.position.set(0, -0.034, 0.12);
+            stockGroup.add(stockBottomBar);
+
+            const stockRearStrut = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.020, 0.058, 0.016)),
+                m.chassis
+            );
+            stockRearStrut.position.set(0, -0.010, 0.205);
+            stockRearStrut.rotation.x = -0.16;
+            stockGroup.add(stockRearStrut);
 
             const buttPad = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.056, 0.132, 0.032)),
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.098, 0.022)),
                 m.polymer
             );
-            buttPad.position.set(0, -0.012, 0.242);
+            buttPad.position.set(0, -0.010, 0.226);
             stockGroup.add(buttPad);
 
             this.cheekRestGroup = new THREE.Group();
             this.cheekRestGroup.name = 'Ax50AdjustableCheekRestGroup';
-            this.cheekRestGroup.position.set(0, 0.034, 0.135);
+            this.cheekRestGroup.position.set(0, 0.028, 0.13);
             stockGroup.add(this.cheekRestGroup);
 
             const cheekPad = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.048, 0.028, 0.145)),
+                this._trackGeo(new THREE.BoxGeometry(0.028, 0.018, 0.115)),
                 m.chassis
             );
             this.cheekRestGroup.add(cheekPad);
 
-            for (const postZ of [-0.042, 0.042]) {
+            for (const postZ of [-0.034, 0.034]) {
                 const riserPost = new THREE.Mesh(
-                    this._trackGeo(new THREE.CylinderGeometry(0.0042, 0.0042, 0.032, 10)),
+                    this._trackGeo(new THREE.CylinderGeometry(0.003, 0.003, 0.020, 10)),
                     m.boltSteel
                 );
-                riserPost.position.set(0, -0.022, postZ);
+                riserPost.position.set(0, -0.014, postZ);
                 this.cheekRestGroup.add(riserPost);
             }
 
             this.boltAssemblyGroup = new THREE.Group();
             this.boltAssemblyGroup.name = 'Ax50BoltActionAssemblyGroup';
-            this.boltAssemblyGroup.position.set(0, 0.016, -0.025);
+            this.boltAssemblyGroup.position.set(0, 0.018, -0.025);
             this.weaponBodyGroup.add(this.boltAssemblyGroup);
 
             this.boltCarrierMesh = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0115, 0.0115, 0.165, 16)).rotateX(Math.PI / 2),
+                this._trackGeo(new THREE.CylinderGeometry(0.0105, 0.0105, 0.17, 16)).rotateX(Math.PI / 2),
                 m.boltSteel
             );
-            this.boltCarrierMesh.position.set(0.012, 0, -0.025);
+            this.boltCarrierMesh.position.set(0.010, 0, -0.025);
             this.boltAssemblyGroup.add(this.boltCarrierMesh);
 
             this.boltHandleArmPivot = new THREE.Group();
@@ -805,18 +842,18 @@
             this.boltAssemblyGroup.add(this.boltHandleArmPivot);
 
             const handleArm = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.032, 0.008, 0.012)),
+                this._trackGeo(new THREE.BoxGeometry(0.038, 0.007, 0.011)),
                 m.boltSteel
             );
-            handleArm.position.set(0.016, 0.002, 0);
-            handleArm.rotation.z = -0.18;
+            handleArm.position.set(0.019, 0.002, 0);
+            handleArm.rotation.z = -0.22;
             this.boltHandleArmPivot.add(handleArm);
 
             this.boltKnobMesh = new THREE.Mesh(
-                this._trackGeo(new THREE.SphereGeometry(0.011, 14, 12)),
+                this._trackGeo(new THREE.SphereGeometry(0.013, 16, 14)),
                 m.boltSteel
             );
-            this.boltKnobMesh.position.set(0.032, 0.006, 0);
+            this.boltKnobMesh.position.set(0.040, 0.008, 0);
             this.boltHandleArmPivot.add(this.boltKnobMesh);
 
             this.rightHandFollowerGroup = new THREE.Group();
@@ -825,42 +862,42 @@
             this.weaponBodyGroup.add(this.rightHandFollowerGroup);
 
             const palmMesh = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.036, 0.044, 0.056)),
+                this._trackGeo(new THREE.BoxGeometry(0.028, 0.034, 0.044)),
                 m.polymer
             );
             this.rightHandFollowerGroup.add(palmMesh);
 
             for (let f = 0; f < 4; f++) {
                 const finger = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.011, 0.011, 0.026)),
+                    this._trackGeo(new THREE.BoxGeometry(0.009, 0.009, 0.022)),
                     m.polymer
                 );
-                finger.position.set(-0.022, 0.014 - f * 0.010, -0.012);
+                finger.position.set(-0.018, 0.011 - f * 0.008, -0.010);
                 this.rightHandFollowerGroup.add(finger);
             }
 
             this.magazineGroup = new THREE.Group();
             this.magazineGroup.name = 'Ax50HeavyMagazineGroup';
-            this.magazineGroup.position.set(0, -0.096, -0.115);
+            this.magazineGroup.position.set(0, -0.076, -0.122);
             this.magazineGroup.rotation.set(0.14, 0, 0);
             this.weaponBodyGroup.add(this.magazineGroup);
 
             const magBody = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.038, 0.122, 0.084)),
-                m.receiver
+                this._trackGeo(new THREE.BoxGeometry(0.024, 0.086, 0.068)),
+                m.chassis
             );
             this.magazineGroup.add(magBody);
 
             const magFloorPlate = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.042, 0.014, 0.090)),
-                m.chassis
+                this._trackGeo(new THREE.BoxGeometry(0.027, 0.010, 0.072)),
+                m.receiver
             );
-            magFloorPlate.position.set(0, -0.064, 0);
+            magFloorPlate.position.set(0, -0.046, 0);
             this.magazineGroup.add(magFloorPlate);
 
             this.magazineMesh = this.magazineGroup;
 
-            const roundGeo = this._trackGeo(new THREE.CylinderGeometry(0.0065, 0.0075, 0.058, 10)).rotateZ(Math.PI / 2);
+            const roundGeo = this._trackGeo(new THREE.CylinderGeometry(0.0045, 0.0052, 0.042, 10)).rotateZ(Math.PI / 2);
             this.ammoInstancedMesh = new THREE.InstancedMesh(roundGeo, m.brass, MAX_MAG_ROUNDS);
             this.magazineGroup.add(this.ammoInstancedMesh);
 
@@ -873,9 +910,9 @@
             );
             this.weaponBodyGroup.add(this.muzzleAnchor);
 
-            const flashGeo = this._trackGeo(new THREE.ConeGeometry(0.085, 0.26, 8)).rotateX(-Math.PI / 2);
+            const flashGeo = this._trackGeo(new THREE.ConeGeometry(0.065, 0.22, 8)).rotateX(-Math.PI / 2);
             this.muzzleFlashMesh = new THREE.Mesh(flashGeo, this.muzzleFlashMat);
-            this.muzzleFlashMesh.position.set(0, 0, -0.10);
+            this.muzzleFlashMesh.position.set(0, 0, -0.09);
             this.muzzleFlashMesh.visible = false;
             this.muzzleAnchor.add(this.muzzleFlashMesh);
 
@@ -892,7 +929,7 @@
             const worldParent = this.sceneRef || this.parentGroup;
             if (!THREE || !m || !worldParent) return;
 
-            const sparkGeo = this._trackGeo(new THREE.BoxGeometry(0.005, 0.005, 0.036));
+            const sparkGeo = this._trackGeo(new THREE.BoxGeometry(0.004, 0.004, 0.030));
             this.sparksInstancedMesh = new THREE.InstancedMesh(sparkGeo, m.spark, MAX_SPARK_PARTICLES);
             this.sparksInstancedMesh.frustumCulled = false;
             worldParent.add(this.sparksInstancedMesh);
@@ -907,7 +944,7 @@
             }
             this.sparksInstancedMesh.instanceMatrix.needsUpdate = true;
 
-            const shellGeo = this._trackGeo(new THREE.CylinderGeometry(0.0068, 0.0078, 0.062, 10)).rotateZ(Math.PI / 2);
+            const shellGeo = this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.006, 0.048, 10)).rotateZ(Math.PI / 2);
             this.shellsInstancedMesh = new THREE.InstancedMesh(shellGeo, m.brass, MAX_SHELL_CASINGS);
             this.shellsInstancedMesh.frustumCulled = false;
             worldParent.add(this.shellsInstancedMesh);
@@ -951,8 +988,8 @@
                         active: false,
                         age: 0,
                         life: 0.42,
-                        startScale: 0.08,
-                        endScale: 0.32,
+                        startScale: 0.07,
+                        endScale: 0.28,
                         vel: new THREE.Vector3()
                     });
                 }
@@ -991,8 +1028,8 @@
                     puff.active = true;
                     puff.age = 0;
                     puff.life = 0.34 + Math.random() * 0.18;
-                    puff.startScale = 0.08 + Math.random() * 0.04;
-                    puff.endScale = 0.26 + Math.random() * 0.12;
+                    puff.startScale = 0.07 + Math.random() * 0.03;
+                    puff.endScale = 0.24 + Math.random() * 0.10;
                     puff.sprite.visible = true;
                     puff.sprite.position.copy(this._tmpVecA);
                     puff.sprite.scale.set(puff.startScale, puff.startScale, 1);
@@ -1167,7 +1204,7 @@
             const n = Math.round(clamp(count, 0, MAX_MAG_ROUNDS));
             for (let i = 0; i < MAX_MAG_ROUNDS; i++) {
                 if (i < n) {
-                    this._dummyObj.position.set(0, -0.036 + i * 0.017, 0);
+                    this._dummyObj.position.set(0, -0.025 + i * 0.012, 0);
                     this._dummyObj.rotation.set(0, 0, 0);
                     this._dummyObj.scale.set(1, 1, 1);
                 } else {
@@ -1427,7 +1464,7 @@
             let boltTravelZ = 0;
             let boltLiftAngle = 0;
             let handFollowActive = false;
-            let handLocalX = 0.032;
+            let handLocalX = 0.042;
             let handLocalY = 0.022;
             let handLocalZ = -0.037;
 
@@ -1446,30 +1483,30 @@
 
                 const p = this._reloadProgress;
                 const arc = Math.sin(clamp(p, 0, 1) * Math.PI);
-                swayX = -0.028 * arc;
-                swayY = 0.016 * arc;
-                swayZ = -0.012 * arc;
-                swayRotX = 0.22 * arc;
-                swayRotY = -0.24 * arc;
-                swayRotZ = -0.32 * arc;
+                swayX = -0.024 * arc;
+                swayY = 0.014 * arc;
+                swayZ = -0.010 * arc;
+                swayRotX = 0.18 * arc;
+                swayRotY = -0.20 * arc;
+                swayRotZ = -0.26 * arc;
                 snapAlpha = 1 - Math.exp(-32 * dt);
 
                 if (p >= 0.72 && p <= 0.96) {
                     const cycleP = (p - 0.72) / 0.24;
                     if (cycleP < 0.25) {
-                        boltLiftAngle = (cycleP / 0.25) * 1.15;
+                        boltLiftAngle = (cycleP / 0.25) * 1.25;
                     } else if (cycleP < 0.55) {
-                        boltLiftAngle = 1.15;
-                        boltTravelZ = ((cycleP - 0.25) / 0.30) * 0.092;
+                        boltLiftAngle = 1.25;
+                        boltTravelZ = ((cycleP - 0.25) / 0.30) * 0.088;
                     } else if (cycleP < 0.80) {
-                        boltLiftAngle = 1.15;
-                        boltTravelZ = (1 - (cycleP - 0.55) / 0.25) * 0.092;
+                        boltLiftAngle = 1.25;
+                        boltTravelZ = (1 - (cycleP - 0.55) / 0.25) * 0.088;
                     } else {
-                        boltLiftAngle = (1 - (cycleP - 0.80) / 0.20) * 1.15;
+                        boltLiftAngle = (1 - (cycleP - 0.80) / 0.20) * 1.25;
                     }
                     handFollowActive = true;
-                    handLocalX = 0.044 + boltLiftAngle * 0.008;
-                    handLocalY = 0.024 + boltLiftAngle * 0.014;
+                    handLocalX = 0.052 + boltLiftAngle * 0.008;
+                    handLocalY = 0.024 + boltLiftAngle * 0.012;
                     handLocalZ = -0.037 + boltTravelZ;
                 }
 
@@ -1496,35 +1533,35 @@
 
                 if (t < 0.18) {
                     const k = t / 0.18;
-                    boltLiftAngle = k * 1.18;
-                    swayRotY -= 0.09 * k;
-                    swayRotZ -= 0.06 * k;
-                    swayX -= 0.012 * k;
+                    boltLiftAngle = k * 1.28;
+                    swayRotY -= 0.08 * k;
+                    swayRotZ -= 0.05 * k;
+                    swayX -= 0.010 * k;
                 } else if (t < 0.48) {
                     const k = (t - 0.18) / 0.30;
-                    boltLiftAngle = 1.18;
-                    boltTravelZ = k * 0.095;
-                    swayRotY -= 0.09 + 0.11 * k;
-                    swayRotZ -= 0.06 + 0.07 * k;
-                    swayX -= 0.012 + 0.014 * k;
+                    boltLiftAngle = 1.28;
+                    boltTravelZ = k * 0.092;
+                    swayRotY -= 0.08 + 0.10 * k;
+                    swayRotZ -= 0.05 + 0.06 * k;
+                    swayX -= 0.010 + 0.012 * k;
                     if (!this._boltShellEjectedThisCycle && k >= 0.45) {
                         this._boltShellEjectedThisCycle = true;
                         this._spawnSpentShell();
                     }
                 } else if (t < 0.76) {
                     const k = (t - 0.48) / 0.28;
-                    boltLiftAngle = 1.18;
-                    boltTravelZ = (1 - k) * 0.095;
-                    swayRotY -= 0.20 * (1 - k * 0.6);
-                    swayRotZ -= 0.13 * (1 - k * 0.6);
-                    swayX -= 0.026 * (1 - k * 0.6);
+                    boltLiftAngle = 1.28;
+                    boltTravelZ = (1 - k) * 0.092;
+                    swayRotY -= 0.18 * (1 - k * 0.6);
+                    swayRotZ -= 0.11 * (1 - k * 0.6);
+                    swayX -= 0.022 * (1 - k * 0.6);
                 } else if (t < 0.92) {
                     const k = (t - 0.76) / 0.16;
-                    boltLiftAngle = (1 - k) * 1.18;
+                    boltLiftAngle = (1 - k) * 1.28;
                     boltTravelZ = 0;
-                    swayRotY -= 0.08 * (1 - k);
-                    swayRotZ -= 0.05 * (1 - k);
-                    swayX -= 0.010 * (1 - k);
+                    swayRotY -= 0.07 * (1 - k);
+                    swayRotZ -= 0.04 * (1 - k);
+                    swayX -= 0.009 * (1 - k);
                 } else {
                     const k = (t - 0.92) / 0.08;
                     const lockBump = Math.sin(k * Math.PI);
@@ -1533,8 +1570,8 @@
                 }
 
                 handFollowActive = true;
-                handLocalX = 0.044 + boltLiftAngle * 0.009;
-                handLocalY = 0.024 + boltLiftAngle * 0.015;
+                handLocalX = 0.052 + boltLiftAngle * 0.008;
+                handLocalY = 0.024 + boltLiftAngle * 0.012;
                 handLocalZ = -0.037 + boltTravelZ;
                 snapAlpha = 1 - Math.exp(-34 * dt);
 
@@ -1554,11 +1591,13 @@
 
             if (this._isSprinting && !this._isAiming && !this._isReloading) {
                 targetPos = AX50_SPECS.sprintPosition;
-                targetRotX = -0.09;
-                targetRotY = 0.14;
-                targetRotZ = -0.08;
+                targetRotX = -0.08;
+                targetRotY = 0.12;
+                targetRotZ = -0.07;
             } else if (this._isAiming && !this._isReloading) {
                 targetPos = AX50_SPECS.adsPosition;
+                targetRotY = -0.05;
+                targetRotZ = 0.04;
             }
 
             const bobX = bobOffset && typeof bobOffset.x === 'number' ? bobOffset.x : 0;
@@ -1639,7 +1678,7 @@
             }
 
             if (this.boltAssemblyGroup) {
-                this.boltAssemblyGroup.position.set(0, 0.016, -0.025 + boltTravelZ);
+                this.boltAssemblyGroup.position.set(0, 0.018, -0.025 + boltTravelZ);
             }
 
             if (this.boltHandleArmPivot) {
@@ -1661,19 +1700,19 @@
                     const p = this._reloadProgress;
                     if (p < 0.32) {
                         const t = p / 0.32;
-                        magDropY = -t * 0.135;
-                        magDropZ = -t * 0.045;
+                        magDropY = -t * 0.11;
+                        magDropZ = -t * 0.035;
                     } else if (p < 0.42) {
-                        magDropY = -0.135;
-                        magDropZ = -0.045;
+                        magDropY = -0.11;
+                        magDropZ = -0.035;
                     } else if (p < 0.68) {
                         const t = 1 - (p - 0.42) / 0.26;
-                        magDropY = -t * 0.135;
-                        magDropZ = -t * 0.045;
+                        magDropY = -t * 0.11;
+                        magDropZ = -t * 0.035;
                     }
                 }
-                this.magazineGroup.position.y = -0.096 + magDropY;
-                this.magazineGroup.position.z = -0.115 + magDropZ;
+                this.magazineGroup.position.y = -0.076 + magDropY;
+                this.magazineGroup.position.z = -0.122 + magDropZ;
             }
 
             if (this._flashTimer > 0) {
