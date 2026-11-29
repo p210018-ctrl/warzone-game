@@ -1,14 +1,3 @@
-/**
- * ============================================================================
- * 31_ui_lobby_3d.js
- * 3D 戰術大廳展示台、武器模型展示與大廳攝影機環繞系統（UI Lobby 3D）
- * ============================================================================
- * 職責：
- * 1. 在 3D 場景中建構戰術大廳展示台與可旋轉武器展示座（支援 M4A1 / MP5 / AX-50 / X16）
- * 2. 監聽 GAME_START / GAME_RESET / WEAPON_EQUIP 事件，自動切換大廳展示狀態與主戰場視角
- * 3. 每幀更新展示台微幅旋轉、環繞光照與大廳攝影機視角
- * 4. 支援安全清理與 GPU 網格／材質釋放
- */
 (function (global) {
     'use strict';
 
@@ -21,35 +10,43 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // ------------------------------------------------------------------------
-    // 1. 3D 大廳展示台常數與槍械展示比例表
-    // ------------------------------------------------------------------------
     const LOBBY_3D_CONFIG = Object.freeze({
         stagePosition: Object.freeze({ x: 0, y: 0.05, z: 21.5 }),
-        cameraOffset: Object.freeze({ x: 1.65, y: 1.72, z: 2.35 }),
-        turntableSpinSpeed: 0.42,
-        orbitBobSpeed: 0.85,
+        cameraOffset: Object.freeze({ x: 1.55, y: 1.66, z: 2.15 }),
+        turntableSpinSpeed: 0.36,
+        orbitBobSpeed: 0.75,
         weaponDisplayScale: Object.freeze({
-            M4A1: 1.45,
-            MP5: 1.55,
-            AX50: 1.35,
-            X16: 1.75
+            M4A1: 1.5,
+            MP5: 1.6,
+            AX50: 1.38,
+            X16: 1.8
+        }),
+        weaponMountOffsets: Object.freeze({
+            M4A1: Object.freeze({
+                optic: Object.freeze({ x: 0, y: 0.056, z: -0.02 }),
+                laser: Object.freeze({ x: 0.036, y: 0.012, z: -0.24 })
+            }),
+            MP5: Object.freeze({
+                optic: Object.freeze({ x: 0, y: 0.054, z: -0.01 }),
+                laser: Object.freeze({ x: 0.034, y: 0.010, z: -0.21 })
+            }),
+            AX50: Object.freeze({
+                optic: Object.freeze({ x: 0, y: 0.062, z: -0.04 }),
+                laser: Object.freeze({ x: 0.038, y: 0.014, z: -0.34 })
+            }),
+            X16: Object.freeze({
+                optic: Object.freeze({ x: 0, y: 0.046, z: -0.01 }),
+                laser: Object.freeze({ x: 0.026, y: 0.004, z: -0.13 })
+            })
         })
     });
 
     function clamp(val, minVal, maxVal) {
-        if (val < minVal) {
-            return minVal;
-        }
-        if (val > maxVal) {
-            return maxVal;
-        }
+        if (val < minVal) return minVal;
+        if (val > maxVal) return maxVal;
         return val;
     }
 
-    // ------------------------------------------------------------------------
-    // 2. UiLobby3d 主類別
-    // ------------------------------------------------------------------------
     class UiLobby3d {
         constructor() {
             this.initialized = false;
@@ -59,8 +56,15 @@
             this.lobbyGroup = null;
             this.turntableGroup = null;
             this.showcaseSpotLight = null;
+            this.rimLight = null;
             this.activeShowcaseWeaponId = 'M4A1';
+            this.attachments = {
+                optic: 'red_dot',
+                laser: 'peq_red'
+            };
+
             this._weaponPreviewMeshes = new Map();
+            this._weaponAttachmentSlots = new Map();
             this._materials = null;
 
             this.active = true;
@@ -68,9 +72,6 @@
             this._unsubscribers = [];
         }
 
-        /**
-         * 初始化 3D 戰術大廳展示場景
-         */
         init(options) {
             const THREE = global.THREE;
             if (!THREE) {
@@ -88,15 +89,23 @@
             this.clear();
 
             if (GameState && typeof GameState.get === 'function') {
-                this.activeShowcaseWeaponId = GameState.get('weapons.activeId', 'M4A1') || 'M4A1';
+                this.activeShowcaseWeaponId = GameState.get('weapon.currentId', null)
+                    || GameState.get('weapons.activeId', 'M4A1')
+                    || 'M4A1';
                 const phase = GameState.get('phase', 'lobby');
                 this.active = phase === 'lobby' || phase === 'menu';
+
+                const savedOptic = GameState.get('gunsmith.optic', null);
+                const savedLaser = GameState.get('gunsmith.laser', null);
+                if (savedOptic !== undefined) this.attachments.optic = savedOptic;
+                if (savedLaser !== undefined) this.attachments.laser = savedLaser;
             }
 
             this._buildMaterials();
             this._buildLobbyStage();
             this._buildWeaponPreviews();
             this.setShowcaseWeapon(this.activeShowcaseWeaponId);
+            this.setAttachments(this.attachments);
             this.setActive(this.active);
 
             if (!this.initialized) {
@@ -111,27 +120,47 @@
             const THREE = global.THREE;
             this._materials = {
                 pedestalBase: new THREE.MeshStandardMaterial({
-                    color: 0x1b2028,
-                    roughness: 0.42,
-                    metalness: 0.78
+                    color: 0x171a1d,
+                    roughness: 0.48,
+                    metalness: 0.76
+                }),
+                pedestalSteel: new THREE.MeshStandardMaterial({
+                    color: 0x2f353b,
+                    roughness: 0.36,
+                    metalness: 0.84
                 }),
                 pedestalTrim: new THREE.MeshStandardMaterial({
-                    color: 0xd98a2b,
-                    roughness: 0.35,
-                    metalness: 0.65
+                    color: 0x7c8759,
+                    roughness: 0.45,
+                    metalness: 0.45
                 }),
                 gunMetal: new THREE.MeshStandardMaterial({
-                    color: 0x252930,
-                    roughness: 0.30,
+                    color: 0x23272c,
+                    roughness: 0.32,
                     metalness: 0.88
                 }),
                 gunTan: new THREE.MeshStandardMaterial({
-                    color: 0x7c6a52,
-                    roughness: 0.48,
-                    metalness: 0.55
+                    color: 0x8a7556,
+                    roughness: 0.52,
+                    metalness: 0.42
                 }),
-                accentGlow: new THREE.MeshBasicMaterial({
-                    color: 0xf59e0b
+                opticHousing: new THREE.MeshStandardMaterial({
+                    color: 0x1c1f24,
+                    roughness: 0.35,
+                    metalness: 0.85
+                }),
+                opticGlass: new THREE.MeshStandardMaterial({
+                    color: 0x6b9ac4,
+                    roughness: 0.12,
+                    metalness: 0.2,
+                    transparent: true,
+                    opacity: 0.65
+                }),
+                laserRed: new THREE.MeshBasicMaterial({
+                    color: 0xd93829
+                }),
+                laserGreen: new THREE.MeshBasicMaterial({
+                    color: 0x4da65a
                 })
             };
         }
@@ -145,36 +174,126 @@
             this.lobbyGroup.position.set(pos.x, pos.y, pos.z);
             this.scene.add(this.lobbyGroup);
 
-            // 圓形戰術展示基座
-            const baseGeo = new THREE.CylinderGeometry(1.15, 1.32, 0.16, 28);
+            // 重型戰術展示底盤
+            const baseGeo = new THREE.CylinderGeometry(1.18, 1.38, 0.14, 32);
             const baseMesh = new THREE.Mesh(baseGeo, this._materials.pedestalBase);
-            baseMesh.position.set(0, 0.08, 0);
+            baseMesh.position.set(0, 0.07, 0);
             baseMesh.receiveShadow = true;
             this.lobbyGroup.add(baseMesh);
 
-            const ringGeo = new THREE.TorusGeometry(1.18, 0.022, 10, 32);
+            // 橄欖戰術外圈環
+            const ringGeo = new THREE.TorusGeometry(1.22, 0.018, 10, 36);
             ringGeo.rotateX(Math.PI / 2);
             const ringMesh = new THREE.Mesh(ringGeo, this._materials.pedestalTrim);
-            ringMesh.position.set(0, 0.165, 0);
+            ringMesh.position.set(0, 0.145, 0);
             this.lobbyGroup.add(ringMesh);
 
-            // 展示架立柱與托架
-            const standGeo = new THREE.BoxGeometry(0.12, 0.72, 0.14);
-            const standMesh = new THREE.Mesh(standGeo, this._materials.pedestalBase);
-            standMesh.position.set(0, 0.52, 0);
+            // 四組支撐腳座
+            const footGeo = new THREE.BoxGeometry(0.14, 0.06, 0.24);
+            for (let i = 0; i < 4; i = i + 1) {
+                const angle = (Math.PI * 0.5) * i + Math.PI * 0.25;
+                const foot = new THREE.Mesh(footGeo, this._materials.pedestalSteel);
+                foot.position.set(Math.cos(angle) * 1.16, 0.03, Math.sin(angle) * 1.16);
+                foot.rotation.y = -angle;
+                this.lobbyGroup.add(foot);
+            }
+
+            // 中央立柱與托臂
+            const standGeo = new THREE.CylinderGeometry(0.065, 0.09, 0.72, 16);
+            const standMesh = new THREE.Mesh(standGeo, this._materials.pedestalSteel);
+            standMesh.position.set(0, 0.5, 0);
             this.lobbyGroup.add(standMesh);
 
-            // 旋轉展示群組
+            const cradleGeo = new THREE.BoxGeometry(0.05, 0.09, 0.34);
+            const cradleMesh = new THREE.Mesh(cradleGeo, this._materials.pedestalBase);
+            cradleMesh.position.set(0, 0.86, 0);
+            this.lobbyGroup.add(cradleMesh);
+
+            // 旋轉展示盤群組
             this.turntableGroup = new THREE.Group();
             this.turntableGroup.name = 'LobbyWeaponTurntable';
-            this.turntableGroup.position.set(0, 0.96, 0);
+            this.turntableGroup.position.set(0, 0.98, 0);
             this.lobbyGroup.add(this.turntableGroup);
 
-            // 展示聚光燈
-            const spot = new THREE.PointLight(0xffcf87, 3.2, 10, 1.5);
-            spot.position.set(1.2, 2.2, 1.4);
+            // 暖白主聚光燈 + 側邊輪廓燈
+            const spot = new THREE.PointLight(0xffe4b5, 3.4, 11, 1.4);
+            spot.position.set(1.35, 2.25, 1.35);
             this.showcaseSpotLight = spot;
             this.lobbyGroup.add(spot);
+
+            const rim = new THREE.PointLight(0x9bb384, 1.6, 9, 1.6);
+            rim.position.set(-1.5, 1.6, -1.2);
+            this.rimLight = rim;
+            this.lobbyGroup.add(rim);
+        }
+
+        _createOpticMesh(opticId) {
+            const THREE = global.THREE;
+            if (!opticId || opticId === 'none' || opticId === 'iron') {
+                return null;
+            }
+
+            const group = new THREE.Group();
+            group.name = 'LobbyOptic_' + opticId;
+
+            const isScope = opticId === 'sniper_scope' || opticId === 'scope_4x';
+            const isHolo = opticId === 'holo';
+
+            const baseGeo = new THREE.BoxGeometry(0.044, 0.012, isScope ? 0.14 : 0.065);
+            const baseMesh = new THREE.Mesh(baseGeo, this._materials.opticHousing);
+            baseMesh.position.set(0, 0.006, 0);
+            group.add(baseMesh);
+
+            if (isScope) {
+                const tubeGeo = new THREE.CylinderGeometry(0.022, 0.02, 0.19, 14);
+                tubeGeo.rotateX(Math.PI / 2);
+                const tubeMesh = new THREE.Mesh(tubeGeo, this._materials.opticHousing);
+                tubeMesh.position.set(0, 0.032, 0);
+                group.add(tubeMesh);
+
+                const lensGeo = new THREE.CircleGeometry(0.018, 14);
+                const lensMesh = new THREE.Mesh(lensGeo, this._materials.opticGlass);
+                lensMesh.position.set(0, 0.032, -0.096);
+                lensMesh.rotation.y = Math.PI;
+                group.add(lensMesh);
+            } else {
+                const hoodGeo = new THREE.BoxGeometry(isHolo ? 0.046 : 0.038, 0.028, isHolo ? 0.055 : 0.042);
+                const hoodMesh = new THREE.Mesh(hoodGeo, this._materials.opticHousing);
+                hoodMesh.position.set(0, 0.024, 0);
+                group.add(hoodMesh);
+
+                const windowGeo = new THREE.PlaneGeometry(isHolo ? 0.034 : 0.028, 0.02);
+                const windowMesh = new THREE.Mesh(windowGeo, this._materials.opticGlass);
+                windowMesh.position.set(0, 0.025, -(isHolo ? 0.028 : 0.022));
+                windowMesh.rotation.y = Math.PI;
+                group.add(windowMesh);
+            }
+
+            return group;
+        }
+
+        _createLaserMesh(laserId) {
+            const THREE = global.THREE;
+            if (!laserId || laserId === 'none') {
+                return null;
+            }
+
+            const group = new THREE.Group();
+            group.name = 'LobbyLaser_' + laserId;
+
+            const boxGeo = new THREE.BoxGeometry(0.026, 0.024, 0.072);
+            const boxMesh = new THREE.Mesh(boxGeo, this._materials.opticHousing);
+            group.add(boxMesh);
+
+            const isGreen = laserId === 'peq_green' || laserId === 'laser_green';
+            const beamMat = isGreen ? this._materials.laserGreen : this._materials.laserRed;
+            const emitterGeo = new THREE.CylinderGeometry(0.0045, 0.0045, 0.012, 8);
+            emitterGeo.rotateX(Math.PI / 2);
+            const emitterMesh = new THREE.Mesh(emitterGeo, beamMat);
+            emitterMesh.position.set(0, 0.003, -0.04);
+            group.add(emitterMesh);
+
+            return group;
         }
 
         _createWeaponShowcaseModel(weaponId) {
@@ -182,16 +301,14 @@
             const grp = new THREE.Group();
             grp.name = 'LobbyPreview_' + weaponId;
 
-            const scale = LOBBY_3D_CONFIG.weaponDisplayScale[weaponId] || 1.45;
+            const scale = LOBBY_3D_CONFIG.weaponDisplayScale[weaponId] || 1.5;
             grp.scale.set(scale, scale, scale);
 
-            // 槍身機匣
             const receiverLen = weaponId === 'AX50' ? 0.42 : (weaponId === 'X16' ? 0.18 : 0.28);
             const receiverGeo = new THREE.BoxGeometry(0.055, 0.068, receiverLen);
             const receiver = new THREE.Mesh(receiverGeo, this._materials.gunMetal);
             grp.add(receiver);
 
-            // 護木與槍管
             const barrelLen = weaponId === 'AX50' ? 0.52 : (weaponId === 'X16' ? 0.12 : 0.30);
             const hgGeo = new THREE.BoxGeometry(0.06, 0.062, barrelLen * 0.75);
             const hg = new THREE.Mesh(hgGeo, this._materials.gunTan);
@@ -204,7 +321,6 @@
             barrel.position.set(0, 0.008, -(receiverLen * 0.5 + barrelLen * 0.55));
             grp.add(barrel);
 
-            // 握把與彈匣
             const gripGeo = new THREE.BoxGeometry(0.038, 0.10, 0.048);
             const grip = new THREE.Mesh(gripGeo, this._materials.gunMetal);
             grip.position.set(0, -0.078, receiverLen * 0.25);
@@ -219,7 +335,6 @@
                 grp.add(mag);
             }
 
-            // 槍托（手槍除外）
             if (weaponId !== 'X16') {
                 const stockGeo = new THREE.BoxGeometry(0.05, 0.09, 0.22);
                 const stock = new THREE.Mesh(stockGeo, this._materials.gunTan);
@@ -227,15 +342,68 @@
                 grp.add(stock);
             }
 
-            // 光學瞄具／準星細節
-            const opticGeo = new THREE.BoxGeometry(0.045, 0.042, weaponId === 'AX50' ? 0.24 : 0.08);
-            const optic = new THREE.Mesh(opticGeo, this._materials.gunMetal);
-            optic.position.set(0, 0.055, -0.02);
-            grp.add(optic);
+            // 可拆裝配件槽位掛點（不寫死在特定槍型上）
+            const mounts = LOBBY_3D_CONFIG.weaponMountOffsets[weaponId] || LOBBY_3D_CONFIG.weaponMountOffsets.M4A1;
+            const opticMount = new THREE.Group();
+            opticMount.name = 'OpticMount_' + weaponId;
+            opticMount.position.set(mounts.optic.x, mounts.optic.y, mounts.optic.z);
+            grp.add(opticMount);
 
-            // 微微抬高槍口呈現展示姿態
+            const laserMount = new THREE.Group();
+            laserMount.name = 'LaserMount_' + weaponId;
+            laserMount.position.set(mounts.laser.x, mounts.laser.y, mounts.laser.z);
+            grp.add(laserMount);
+
+            this._weaponAttachmentSlots.set(weaponId, {
+                opticMount: opticMount,
+                laserMount: laserMount
+            });
+
             grp.rotation.set(0.06, Math.PI * 0.5, 0);
             return grp;
+        }
+
+        _rebuildSlotVisual(weaponId, slotName, attachmentId) {
+            const slotInfo = this._weaponAttachmentSlots.get(weaponId);
+            if (!slotInfo) return;
+
+            const mount = slotName === 'optic' ? slotInfo.opticMount : slotInfo.laserMount;
+            if (!mount) return;
+
+            while (mount.children.length > 0) {
+                mount.remove(mount.children[0]);
+            }
+
+            const mesh = slotName === 'optic'
+                ? this._createOpticMesh(attachmentId)
+                : this._createLaserMesh(attachmentId);
+
+            if (mesh) {
+                mount.add(mesh);
+            }
+        }
+
+        setAttachments(nextAttachments) {
+            const current = nextAttachments || {};
+            if ('optic' in current) {
+                this.attachments.optic = current.optic;
+            }
+            if ('laser' in current) {
+                this.attachments.laser = current.laser;
+            }
+
+            this._weaponAttachmentSlots.forEach((_slot, weaponId) => {
+                this._rebuildSlotVisual(weaponId, 'optic', this.attachments.optic);
+                this._rebuildSlotVisual(weaponId, 'laser', this.attachments.laser);
+            });
+        }
+
+        setSlotAttachment(slotName, attachmentId) {
+            if (slotName !== 'optic' && slotName !== 'laser') return;
+            this.attachments[slotName] = attachmentId;
+            this._weaponAttachmentSlots.forEach((_slot, weaponId) => {
+                this._rebuildSlotVisual(weaponId, slotName, attachmentId);
+            });
         }
 
         _buildWeaponPreviews() {
@@ -265,6 +433,19 @@
                 );
             }
 
+            if (Events.STATE_CHANGED) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.STATE_CHANGED, (payload) => {
+                        if (!payload || typeof payload.path !== 'string') return;
+                        if (payload.path === 'gunsmith.optic') {
+                            this.setSlotAttachment('optic', payload.value);
+                        } else if (payload.path === 'gunsmith.laser') {
+                            this.setSlotAttachment('laser', payload.value);
+                        }
+                    })
+                );
+            }
+
             if (Events.GAME_START) {
                 this._unsubscribers.push(
                     EventBus.on(Events.GAME_START, () => {
@@ -285,9 +466,6 @@
             }
         }
 
-        /**
-         * 切換大廳展示台上的武器模型
-         */
         setShowcaseWeapon(weaponId) {
             const targetId = this._weaponPreviewMeshes.has(weaponId) ? weaponId : 'M4A1';
             this.activeShowcaseWeaponId = targetId;
@@ -299,9 +477,6 @@
             });
         }
 
-        /**
-         * 設定 3D 大廳是否顯示與啟用
-         */
         setActive(active) {
             this.active = Boolean(active);
             if (this.lobbyGroup) {
@@ -313,9 +488,6 @@
             return this.active;
         }
 
-        /**
-         * 每幀更新展示台旋轉與大廳攝影機環繞視角
-         */
         update(deltaTime) {
             if (!this.active || !this.lobbyGroup) {
                 return;
@@ -326,20 +498,23 @@
 
             if (this.turntableGroup) {
                 this.turntableGroup.rotation.y += LOBBY_3D_CONFIG.turntableSpinSpeed * dt;
-                this.turntableGroup.position.y = 0.96 + Math.sin(this._elapsed * 2.2) * 0.025;
+                this.turntableGroup.position.y = 0.98 + Math.sin(this._elapsed * 2.0) * 0.02;
             }
 
             if (this.camera) {
                 const pos = LOBBY_3D_CONFIG.stagePosition;
                 const off = LOBBY_3D_CONFIG.cameraOffset;
-                const orbitAngle = Math.sin(this._elapsed * LOBBY_3D_CONFIG.orbitBobSpeed) * 0.28;
+                const orbitAngle = Math.sin(this._elapsed * LOBBY_3D_CONFIG.orbitBobSpeed) * 0.25;
 
                 const camX = pos.x + off.x * Math.cos(orbitAngle) - off.z * Math.sin(orbitAngle);
                 const camZ = pos.z + off.x * Math.sin(orbitAngle) + off.z * Math.cos(orbitAngle);
-                const camY = pos.y + off.y + Math.sin(this._elapsed * 1.4) * 0.04;
+                const camY = pos.y + off.y + Math.sin(this._elapsed * 1.3) * 0.035;
 
                 this.camera.position.set(camX, camY, camZ);
-                this.camera.lookAt(pos.x, pos.y + 0.95, pos.z);
+                this.camera.lookAt(pos.x, pos.y + 0.96, pos.z);
+                if (typeof this.camera.updateMatrixWorld === 'function') {
+                    this.camera.updateMatrixWorld(true);
+                }
             }
         }
 
@@ -350,7 +525,9 @@
             this.lobbyGroup = null;
             this.turntableGroup = null;
             this.showcaseSpotLight = null;
+            this.rimLight = null;
             this._weaponPreviewMeshes.clear();
+            this._weaponAttachmentSlots.clear();
 
             if (this._materials) {
                 const keys = Object.keys(this._materials);
@@ -376,9 +553,6 @@
         }
     }
 
-    // ------------------------------------------------------------------------
-    // 3. 建立單例並註冊至全域命名空間
-    // ------------------------------------------------------------------------
     const uiLobby3dInstance = new UiLobby3d();
 
     const moduleExport = {
