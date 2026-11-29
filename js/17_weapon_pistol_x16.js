@@ -614,7 +614,7 @@
             this.slideGroup = null;
             this.magGroup = null;
 
-            this._basePos = { x: 0.175, y: -0.052, z: -0.375 };
+            this._basePos = { x: 0.195, y: -0.148, z: -0.365 };
             this._baseRot = { x: 0.04, y: -0.05, z: 0.18 };
             this._adsPos = { x: 0.0, y: -0.029, z: -0.258 };
             this._adsRot = { x: 0.0, y: 0.0, z: 0.0 };
@@ -825,19 +825,19 @@
             if (spr > 0.001) {
                 const waveMain = Math.sin(this._sprintCycle);
                 const waveArc = Math.sin(this._sprintCycle * 2.0);
-                const swayX = waveMain * 0.068;
-                const arcY = (1.0 - Math.abs(waveMain)) * 0.036 + waveArc * 0.008;
-                const swingPitch = waveMain * 0.22;
-                const swingYaw = waveMain * 0.34;
-                const swingRoll = -waveMain * 0.24;
+                const swayX = waveMain * 0.034;
+                const arcY = (1.0 - Math.abs(waveMain)) * 0.018 + waveArc * 0.004;
+                const swingPitch = waveMain * 0.11;
+                const swingYaw = waveMain * 0.17;
+                const swingRoll = -waveMain * 0.12;
 
-                posX += spr * (-0.025 + swayX);
-                posY += spr * (0.018 + arcY);
-                posZ += spr * (0.020 + Math.cos(this._sprintCycle) * 0.018);
+                posX += spr * (-0.0125 + swayX);
+                posY += spr * (0.009 + arcY);
+                posZ += spr * (0.010 + Math.cos(this._sprintCycle) * 0.009);
 
-                rotX += spr * (-0.18 + swingPitch);
-                rotY += spr * (0.36 + swingYaw);
-                rotZ += spr * (-0.14 + swingRoll);
+                rotX += spr * (-0.09 + swingPitch);
+                rotY += spr * (0.18 + swingYaw);
+                rotZ += spr * (-0.07 + swingRoll);
             }
 
             const recoilScale = lerp(1.0, 0.65, aim);
