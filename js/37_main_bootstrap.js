@@ -86,19 +86,6 @@
             return typeof rawPhase === 'string' ? rawPhase.toLowerCase() : 'lobby';
         }
 
-        _syncWeaponOpticsAndLaser(weaponId, isAiming) {
-            const targetId = weaponId || this._activeWeaponId || 'M4A1';
-            const opticsMod = TacticalWarfare.WeaponOpticsLaser;
-            if (!opticsMod) return;
-
-            if (typeof opticsMod.setWeapon === 'function') {
-                opticsMod.setWeapon(targetId);
-            }
-            if (typeof isAiming === 'boolean' && typeof opticsMod.setAiming === 'function') {
-                opticsMod.setAiming(isAiming);
-            }
-        }
-
         _syncLobbyShowcaseAttachments(force) {
             const lobby3d = TacticalWarfare.UiLobby3d;
             if (!lobby3d || typeof lobby3d.setAttachments !== 'function') {
@@ -130,8 +117,6 @@
                     lobby3d.setAttachments(patch);
                 }
             }
-
-            this._syncWeaponOpticsAndLaser(weaponId);
         }
 
         _getInputController() {
@@ -315,7 +300,9 @@
                 }
             }
 
-            this._syncWeaponOpticsAndLaser(targetId, false);
+            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                TacticalWarfare.WeaponOpticsLaser.setWeapon(targetId);
+            }
 
             if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
                 TacticalWarfare.UiLobby3d.setShowcaseWeapon(targetId);
@@ -466,7 +453,7 @@
                     camera: camera,
                     physics: TacticalWarfare.PhysicsCollision
                 });
-                this._syncWeaponOpticsAndLaser(this._activeWeaponId, false);
+                TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
             }
 
             const wM4 = (resolveNamespaceModule(['WeaponM4Urgi', 'WeaponM4A1', 'M4A1']) || {}).mod || null;
