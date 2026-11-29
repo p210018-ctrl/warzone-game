@@ -64,6 +64,8 @@
             this._spearPhase = 0;
             this._smoothSpeedRatio = 0;
             this._lastPrimaryAmmo = null;
+            this._tmpOrigin = null;
+            this._tmpForward = null;
         }
 
         _getInputController() {
@@ -226,6 +228,13 @@
                 handsCtrl.setActiveWeapon(targetId);
             }
 
+            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                TacticalWarfare.WeaponOpticsLaser.setWeapon(targetId);
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setAiming === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setAiming(false);
+                }
+            }
+
             const entries = this._getWeaponEntries();
             for (let i = 0; i < entries.length; i = i + 1) {
                 const entry = entries[i];
@@ -279,6 +288,11 @@
             const scene = resolvedView.scene;
             const camera = resolvedView.camera;
             const weaponCamera = resolvedView.weaponCamera;
+
+            if (global.THREE) {
+                this._tmpOrigin = new global.THREE.Vector3();
+                this._tmpForward = new global.THREE.Vector3(0, 0, -1);
+            }
 
             if (camera && typeof camera.fov === 'number' && this._baseFov === null) {
                 this._baseFov = camera.fov;
@@ -369,6 +383,19 @@
                         scene: scene,
                         visible: entry.id === this._activeWeaponId
                     });
+                }
+            }
+
+            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.init === 'function' && scene && (weaponCamera || camera)) {
+                TacticalWarfare.WeaponOpticsLaser.init({
+                    rendererCore: TacticalWarfare.RendererCore,
+                    worldScene: scene,
+                    weaponParent: weaponCamera || camera,
+                    camera: camera,
+                    physics: TacticalWarfare.PhysicsCollision
+                });
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
                 }
             }
 
@@ -816,6 +843,10 @@
             this._clearGrenades();
             this._setHandsVisible(false);
 
+            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setLaserEnabled === 'function') {
+                TacticalWarfare.WeaponOpticsLaser.setLaserEnabled(false);
+            }
+
             const inputCtrl = this._getInputController();
             if (inputCtrl) {
                 if (typeof inputCtrl.setEnabled === 'function') {
@@ -896,6 +927,9 @@
 
             if (isLobbyActive) {
                 this._setHandsVisible(false);
+                if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setLaserEnabled === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setLaserEnabled(false);
+                }
                 TacticalWarfare.UiLobby3d.update(dt);
             } else {
                 const inputCtrl = this._getInputController();
@@ -998,6 +1032,21 @@
                     }
                 }
 
+                if (TacticalWarfare.WeaponOpticsLaser) {
+                    if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function' && TacticalWarfare.WeaponOpticsLaser.activeWeaponId !== currentWeaponId) {
+                        TacticalWarfare.WeaponOpticsLaser.setWeapon(currentWeaponId);
+                    }
+                    if (typeof TacticalWarfare.WeaponOpticsLaser.setAiming === 'function') {
+                        TacticalWarfare.WeaponOpticsLaser.setAiming(isAiming);
+                    }
+                    if (typeof TacticalWarfare.WeaponOpticsLaser.update === 'function' && camera && this._tmpOrigin && this._tmpForward) {
+                        camera.updateMatrixWorld(true);
+                        camera.getWorldPosition(this._tmpOrigin);
+                        camera.getWorldDirection(this._tmpForward);
+                        TacticalWarfare.WeaponOpticsLaser.update(dt, this._tmpOrigin, this._tmpForward);
+                    }
+                }
+
                 const handsCtrl = this._ensureHandsController(resolvedView.scene, camera, resolvedView.weaponCamera);
                 if (handsCtrl) {
                     this._setHandsVisible(true);
@@ -1091,6 +1140,9 @@
         dispose() {
             this.stopLoop();
             this._clearGrenades();
+            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.dispose === 'function') {
+                TacticalWarfare.WeaponOpticsLaser.dispose();
+            }
             if (typeof TacticalWarfare.disposeTacticalHandsController === 'function') {
                 TacticalWarfare.disposeTacticalHandsController();
             }
