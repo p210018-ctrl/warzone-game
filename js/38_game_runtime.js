@@ -1,14 +1,3 @@
-/**
- * ============================================================================
- * 38_game_runtime.js
- * 戰術 FPS 引擎執行階段殼層、戰局操作覆蓋層與自動啟動協調器（Game Runtime）
- * ============================================================================
- * 職責：
- * 1. 建立並維護大廳啟動／戰局結算覆蓋層與快速操作列（開始作戰、切換槍械、設定面板、重返大廳）
- * 2. 監聽 GAME_START / GAME_OVER / GAME_RESET 事件自動切換覆蓋層與同步多點觸控輸入層
- * 3. 處理視窗失焦（blur / visibilitychange）自動暫停與頁面卸載（pagehide / beforeunload）資源清理
- * 4. 在文件載入完成後自動初始化並啟動 MainBootstrap，完成整套引擎的開箱執行
- */
 (function (global) {
     'use strict';
 
@@ -21,9 +10,26 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // ------------------------------------------------------------------------
-    // 1. GameRuntime 主類別
-    // ------------------------------------------------------------------------
+    const TACTICAL_THEME = Object.freeze({
+        panelBg: 'rgba(18, 20, 22, 0.90)',
+        panelBorder: 'rgba(130, 138, 132, 0.26)',
+        subBarBg: 'rgba(14, 16, 18, 0.82)',
+        textPrimary: '#e6e8e3',
+        textMuted: '#9ea39b',
+        deployBg: '#4f5d3a',
+        deployBorder: '#768858',
+        deployText: '#f4f6f0',
+        btnBg: '#232629',
+        btnBorder: 'rgba(155, 162, 154, 0.24)',
+        btnActiveBg: '#5c5236',
+        btnActiveBorder: '#c29b48',
+        btnActiveText: '#f7f3e8',
+        accentSand: '#c8a252',
+        accentOlive: '#6f874b',
+        dangerBorder: 'rgba(185, 74, 66, 0.48)',
+        dangerText: '#d9736c'
+    });
+
     class GameRuntime {
         constructor() {
             this.initialized = false;
@@ -33,6 +39,7 @@
             this._lobbyOverlay = null;
             this._gameOverOverlay = null;
             this._quickBar = null;
+            this._selectedWeaponId = 'M4A1';
 
             this._unsubscribers = [];
             this._domListeners = [];
@@ -47,14 +54,17 @@
             );
         }
 
-        /**
-         * 初始化執行階段殼層與主啟動器
-         */
         init(options) {
             const opts = options || {};
             const doc = global.document;
             this._container = opts.container || (doc ? doc.body : null);
             this.bootstrap = opts.bootstrap || TacticalWarfare.MainBootstrap || null;
+
+            if (GameState && typeof GameState.get === 'function') {
+                this._selectedWeaponId = GameState.get('weapon.currentId', null)
+                    || GameState.get('weapons.activeId', null)
+                    || 'M4A1';
+            }
 
             if (doc && this._container && !this._lobbyOverlay) {
                 this._buildOverlays(doc);
@@ -75,6 +85,8 @@
                 inputCtrl.init(opts.input || {});
             }
 
+            this._highlightWeaponButton(this._selectedWeaponId);
+
             const phase = GameState && typeof GameState.get === 'function'
                 ? GameState.get('phase', 'lobby')
                 : 'lobby';
@@ -84,7 +96,8 @@
         }
 
         _buildOverlays(doc) {
-            // 1. 大廳啟動覆蓋層
+            const t = TACTICAL_THEME;
+
             const lobby = doc.createElement('div');
             lobby.id = 'tw-lobby-overlay';
             lobby.style.cssText = [
@@ -96,25 +109,24 @@
                 'display:flex',
                 'flex-direction:column',
                 'align-items:center',
-                'gap:12px',
+                'gap:10px',
                 'pointer-events:none',
                 'font-family:system-ui,-apple-system,sans-serif',
-                'color:#f8fafc'
+                'color:' + t.textPrimary
             ].join(';');
 
             lobby.innerHTML = [
-                '<div style="pointer-events:auto;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;background:rgba(10,15,24,0.82);border:1px solid rgba(255,255,255,0.14);border-radius:10px;padding:12px 16px;backdrop-filter:blur(6px);">',
-                '<button type="button" data-rt="start" style="padding:9px 22px;border-radius:7px;border:none;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;letter-spacing:0.05em;">DEPLOY / 開始作戰</button>',
-                '<button type="button" data-rt="weapon" data-weapon="M4A1" style="padding:8px 12px;border-radius:7px;border:1px solid rgba(255,255,255,0.2);background:#1e293b;color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;">M4A1</button>',
-                '<button type="button" data-rt="weapon" data-weapon="MP5" style="padding:8px 12px;border-radius:7px;border:1px solid rgba(255,255,255,0.2);background:#1e293b;color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;">MP5</button>',
-                '<button type="button" data-rt="weapon" data-weapon="AX50" style="padding:8px 12px;border-radius:7px;border:1px solid rgba(255,255,255,0.2);background:#1e293b;color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;">AX-50</button>',
-                '<button type="button" data-rt="weapon" data-weapon="X16" style="padding:8px 12px;border-radius:7px;border:1px solid rgba(255,255,255,0.2);background:#1e293b;color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;">X16</button>',
-                '<button type="button" data-rt="settings" style="padding:8px 14px;border-radius:7px;border:1px solid rgba(255,255,255,0.25);background:transparent;color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;">設定</button>',
+                '<div style="pointer-events:auto;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;background:' + t.panelBg + ';border:1px solid ' + t.panelBorder + ';border-radius:4px;padding:10px 14px;backdrop-filter:blur(6px);">',
+                '<button type="button" data-rt="start" style="padding:9px 20px;border-radius:3px;border:1px solid ' + t.deployBorder + ';background:' + t.deployBg + ';color:' + t.deployText + ';font-size:13px;font-weight:700;cursor:pointer;letter-spacing:0.08em;">DEPLOY / 開始作戰</button>',
+                '<button type="button" data-rt="weapon" data-weapon="M4A1" style="padding:8px 12px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.btnBg + ';color:' + t.textPrimary + ';font-size:12px;font-weight:600;cursor:pointer;letter-spacing:0.04em;">M4A1</button>',
+                '<button type="button" data-rt="weapon" data-weapon="MP5" style="padding:8px 12px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.btnBg + ';color:' + t.textPrimary + ';font-size:12px;font-weight:600;cursor:pointer;letter-spacing:0.04em;">MP5</button>',
+                '<button type="button" data-rt="weapon" data-weapon="AX50" style="padding:8px 12px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.btnBg + ';color:' + t.textPrimary + ';font-size:12px;font-weight:600;cursor:pointer;letter-spacing:0.04em;">AX-50</button>',
+                '<button type="button" data-rt="weapon" data-weapon="X16" style="padding:8px 12px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.btnBg + ';color:' + t.textPrimary + ';font-size:12px;font-weight:600;cursor:pointer;letter-spacing:0.04em;">X16</button>',
+                '<button type="button" data-rt="settings" style="padding:8px 14px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:transparent;color:' + t.textMuted + ';font-size:12px;font-weight:600;cursor:pointer;">設定</button>',
                 '</div>',
-                '<div style="background:rgba(10,15,24,0.68);padding:5px 12px;border-radius:6px;font-size:11px;color:#cbd5e1;">WASD 移動 · Shift 衝刺 · C 滑鏟/蹲下 · Space 跳躍 · 左鍵射擊 · 右鍵開鏡 · R 換彈 · 1-4 切槍</div>'
+                '<div style="background:' + t.subBarBg + ';border:1px solid ' + t.panelBorder + ';padding:5px 12px;border-radius:3px;font-size:11px;color:' + t.textMuted + ';letter-spacing:0.02em;">WASD 移動 · Shift 衝刺 · C 滑鏟/蹲下 · Space 跳躍 · 左鍵射擊 · 右鍵開鏡 · R 換彈 · 1-4 切槍</div>'
             ].join('');
 
-            // 2. 戰局結束／陣亡覆蓋層
             const gameOver = doc.createElement('div');
             gameOver.id = 'tw-gameover-overlay';
             gameOver.style.cssText = [
@@ -124,29 +136,28 @@
                 'display:none',
                 'align-items:center',
                 'justify-content:center',
-                'background:rgba(15,6,6,0.72)',
+                'background:rgba(12, 10, 10, 0.78)',
                 'backdrop-filter:blur(4px)',
                 'font-family:system-ui,-apple-system,sans-serif',
-                'color:#f8fafc'
+                'color:' + t.textPrimary
             ].join(';');
 
             gameOver.innerHTML = [
-                '<div style="width:min(380px,90vw);background:#141821;border:1px solid rgba(248,113,113,0.4);border-radius:12px;padding:24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.65);">',
-                '<div style="font-size:12px;letter-spacing:0.14em;color:#f87171;font-weight:700;">COMBAT REPORT</div>',
-                '<h2 style="margin:6px 0 14px;font-size:22px;font-weight:800;">OPERATOR DOWN</h2>',
-                '<div style="display:flex;justify-content:space-around;background:rgba(255,255,255,0.04);border-radius:8px;padding:10px;margin-bottom:18px;font-size:13px;">',
-                '<div>SCORE<br><strong style="font-size:16px;color:#fbbf24;" data-rt="final-score">0</strong></div>',
-                '<div>KILLS<br><strong style="font-size:16px;color:#4ade80;" data-rt="final-kills">0</strong></div>',
-                '<div>WAVE<br><strong style="font-size:16px;color:#60a5fa;" data-rt="final-wave">1</strong></div>',
+                '<div style="width:min(380px,90vw);background:' + t.panelBg + ';border:1px solid ' + t.dangerBorder + ';border-radius:4px;padding:24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.68);">',
+                '<div style="font-size:11px;letter-spacing:0.16em;color:' + t.dangerText + ';font-weight:700;">COMBAT REPORT</div>',
+                '<h2 style="margin:6px 0 14px;font-size:21px;font-weight:800;letter-spacing:0.06em;">OPERATOR DOWN</h2>',
+                '<div style="display:flex;justify-content:space-around;background:' + t.subBarBg + ';border:1px solid ' + t.panelBorder + ';border-radius:3px;padding:10px;margin-bottom:18px;font-size:12px;color:' + t.textMuted + ';">',
+                '<div>SCORE<br><strong style="font-size:16px;color:' + t.accentSand + ';" data-rt="final-score">0</strong></div>',
+                '<div>KILLS<br><strong style="font-size:16px;color:' + t.accentOlive + ';" data-rt="final-kills">0</strong></div>',
+                '<div>WAVE<br><strong style="font-size:16px;color:' + t.textPrimary + ';" data-rt="final-wave">1</strong></div>',
                 '</div>',
                 '<div style="display:flex;justify-content:center;gap:12px;">',
-                '<button type="button" data-rt="retry" style="padding:9px 20px;border-radius:7px;border:none;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;">再次作戰</button>',
-                '<button type="button" data-rt="lobby" style="padding:9px 16px;border-radius:7px;border:1px solid rgba(255,255,255,0.22);background:transparent;color:#e2e8f0;font-weight:600;cursor:pointer;">返回大廳</button>',
+                '<button type="button" data-rt="retry" style="padding:9px 20px;border-radius:3px;border:1px solid ' + t.deployBorder + ';background:' + t.deployBg + ';color:' + t.deployText + ';font-weight:700;cursor:pointer;">再次作戰</button>',
+                '<button type="button" data-rt="lobby" style="padding:9px 16px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.btnBg + ';color:' + t.textPrimary + ';font-weight:600;cursor:pointer;">返回大廳</button>',
                 '</div>',
                 '</div>'
             ].join('');
 
-            // 3. 交戰中右上角微型操作按鈕（設定／返回大廳）
             const quickBar = doc.createElement('div');
             quickBar.id = 'tw-combat-quickbar';
             quickBar.style.cssText = [
@@ -160,8 +171,8 @@
             ].join(';');
 
             quickBar.innerHTML = [
-                '<button type="button" data-rt="settings" style="padding:4px 10px;border-radius:5px;border:1px solid rgba(255,255,255,0.2);background:rgba(15,23,42,0.75);color:#e2e8f0;font-size:11px;cursor:pointer;">設定</button>',
-                '<button type="button" data-rt="lobby" style="padding:4px 10px;border-radius:5px;border:1px solid rgba(255,255,255,0.2);background:rgba(15,23,42,0.75);color:#cbd5e1;font-size:11px;cursor:pointer;">大廳</button>'
+                '<button type="button" data-rt="settings" style="padding:4px 10px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.panelBg + ';color:' + t.textPrimary + ';font-size:11px;cursor:pointer;">設定</button>',
+                '<button type="button" data-rt="lobby" style="padding:4px 10px;border-radius:3px;border:1px solid ' + t.btnBorder + ';background:' + t.panelBg + ';color:' + t.textMuted + ';font-size:11px;cursor:pointer;">大廳</button>'
             ].join('');
 
             this._container.appendChild(lobby);
@@ -171,6 +182,19 @@
             this._lobbyOverlay = lobby;
             this._gameOverOverlay = gameOver;
             this._quickBar = quickBar;
+        }
+
+        _highlightWeaponButton(weaponId) {
+            if (!this._lobbyOverlay) return;
+            const buttons = this._lobbyOverlay.querySelectorAll('[data-rt="weapon"]');
+            const t = TACTICAL_THEME;
+            for (let i = 0; i < buttons.length; i = i + 1) {
+                const btn = buttons[i];
+                const isSelected = btn.dataset.weapon === weaponId;
+                btn.style.background = isSelected ? t.btnActiveBg : t.btnBg;
+                btn.style.borderColor = isSelected ? t.btnActiveBorder : t.btnBorder;
+                btn.style.color = isSelected ? t.btnActiveText : t.textPrimary;
+            }
         }
 
         _bindDomEvents(doc) {
@@ -235,6 +259,18 @@
 
         _bindBusEvents() {
             if (!EventBus || !Events) return;
+
+            if (Events.WEAPON_EQUIP) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.WEAPON_EQUIP, (payload) => {
+                        const wId = payload && (payload.weaponId || payload.id);
+                        if (wId) {
+                            this._selectedWeaponId = wId;
+                            this._highlightWeaponButton(wId);
+                        }
+                    })
+                );
+            }
 
             if (Events.GAME_START) {
                 this._unsubscribers.push(
@@ -311,13 +347,13 @@
                 this._gameOverOverlay.style.display = isGameOver ? 'flex' : 'none';
                 if (isGameOver) {
                     const raw = GameState && GameState.raw ? GameState.raw : {};
-                    const wave = raw.wave || {};
+                    const match = raw.match || raw.wave || {};
                     const sEl = this._gameOverOverlay.querySelector('[data-rt="final-score"]');
                     const kEl = this._gameOverOverlay.querySelector('[data-rt="final-kills"]');
                     const wEl = this._gameOverOverlay.querySelector('[data-rt="final-wave"]');
-                    if (sEl) sEl.textContent = String(Number(wave.score || 0));
-                    if (kEl) kEl.textContent = String(Number(wave.kills || 0));
-                    if (wEl) wEl.textContent = String(Number(wave.currentWave || 1));
+                    if (sEl) sEl.textContent = String(Number(match.score || 0));
+                    if (kEl) kEl.textContent = String(Number(match.kills || 0));
+                    if (wEl) wEl.textContent = String(Number(match.wave || match.currentWave || 1));
                 }
             }
 
@@ -366,7 +402,11 @@
         }
 
         equipWeapon(weaponId) {
+            this._selectedWeaponId = weaponId;
+            this._highlightWeaponButton(weaponId);
+
             if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('weapon', { currentId: weaponId }, true);
                 GameState.patch('weapons', { activeId: weaponId }, true);
             }
             if (EventBus && Events.WEAPON_EQUIP) {
@@ -413,9 +453,6 @@
         }
     }
 
-    // ------------------------------------------------------------------------
-    // 2. 建立單例、註冊命名空間與自動啟動
-    // ------------------------------------------------------------------------
     const gameRuntimeInstance = new GameRuntime();
 
     const moduleExport = {
@@ -430,14 +467,6 @@
         if (!gameRuntimeInstance.initialized && global.document && global.document.body) {
             try {
                 gameRuntimeInstance.init();
-                global.setTimeout(() => {
-                    const currentPhase = GameState && typeof GameState.get === 'function'
-                        ? GameState.get('phase', 'lobby')
-                        : 'lobby';
-                    if (currentPhase === 'lobby') {
-                        gameRuntimeInstance.startCombat(1);
-                    }
-                }, 0);
             } catch (err) {
                 if (global.console && typeof global.console.error === 'function') {
                     global.console.error('[38_game_runtime] 自動啟動失敗：', err);
