@@ -41,6 +41,21 @@
             opticLocalPos: { x: 0.0, y: 0.033, z: -0.12 },
             laserLocalPos: { x: 0.028, y: 0.012, z: -0.28 }
         },
+        MP5SD: {
+            weaponId: 'MP5SD',
+            opticName: 'Holo-1x Red Dot',
+            reticleType: 'holo',
+            hipFovOffset: 2,
+            adsFov: 55,
+            zoomFactor: 1.38,
+            laserEnabled: true,
+            laserColor: 0xff2a2a,
+            laserMaxRange: 60,
+            defaultOptic: 'red_dot',
+            defaultLaser: 'laser_box',
+            opticLocalPos: { x: 0.0, y: 0.033, z: -0.12 },
+            laserLocalPos: { x: 0.028, y: 0.012, z: -0.28 }
+        },
         AX50: {
             weaponId: 'AX50',
             opticName: 'High-Power Sniper Scope',
@@ -48,7 +63,7 @@
             hipFovOffset: 0,
             adsFov: 20,
             zoomFactor: 3.8,
-            laserEnabled: false,
+            laserEnabled: true,
             laserColor: 0xff2a2a,
             laserMaxRange: 140,
             defaultOptic: 'sniper_scope',
@@ -74,31 +89,46 @@
     });
 
     const ATTACHMENTS_CATALOG = Object.freeze({
+        none: {
+            id: 'none',
+            slot: 'any',
+            name: '無配件'
+        },
         red_dot: {
             id: 'red_dot',
             slot: 'optic',
             name: '紅點瞄準鏡',
             adsFov: 52,
-            zoomFactor: 1.45,
-            compatibleWeapons: ['M4A1', 'MP5']
-        },
-        laser_box: {
-            id: 'laser_box',
-            slot: 'laser',
-            name: '激光鐳射盒',
-            laserColor: 0xff2a2a,
-            laserMaxRange: 85,
-            compatibleWeapons: ['M4A1', 'MP5', 'X16']
+            zoomFactor: 1.45
         },
         sniper_scope: {
             id: 'sniper_scope',
             slot: 'optic',
             name: '狙擊槍倍鏡',
             adsFov: 20,
-            zoomFactor: 3.8,
-            compatibleWeapons: ['AX50']
+            zoomFactor: 3.8
+        },
+        laser_box: {
+            id: 'laser_box',
+            slot: 'laser',
+            name: '激光鐳射盒',
+            laserColor: 0xff2a2a,
+            laserMaxRange: 85
         }
     });
+
+    function normalizeAttachmentId(rawId) {
+        if (!rawId || rawId === 'none' || rawId === 'iron') {
+            return null;
+        }
+        if (rawId === 'reflex_green') {
+            return 'red_dot';
+        }
+        if (rawId === 'peq_red' || rawId === 'peq_green' || rawId === 'laser_green') {
+            return 'laser_box';
+        }
+        return rawId;
+    }
 
     function clamp(val, minVal, maxVal) {
         if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
@@ -711,6 +741,7 @@
             this._weaponLoadouts = {
                 M4A1: { optic: 'red_dot', laser: 'laser_box' },
                 MP5: { optic: 'red_dot', laser: 'laser_box' },
+                MP5SD: { optic: 'red_dot', laser: 'laser_box' },
                 AX50: { optic: 'sniper_scope', laser: null },
                 X16: { optic: null, laser: 'laser_box' }
             };
@@ -736,6 +767,20 @@
             this._unsubscribers = [];
         }
 
+        _syncLoadoutFromGameState(weaponId) {
+            if (!GameState || typeof GameState.getWeaponAttachments !== 'function') {
+                return;
+            }
+            const targetWeapon = weaponId || this.activeWeaponId || 'M4A1';
+            const stateAtt = GameState.getWeaponAttachments(targetWeapon);
+            if (!stateAtt) return;
+
+            this._weaponLoadouts[targetWeapon] = {
+                optic: normalizeAttachmentId(stateAtt.optic),
+                laser: normalizeAttachmentId(stateAtt.laser)
+            };
+        }
+
         init(options) {
             const THREE = global.THREE;
             if (!THREE) {
@@ -753,10 +798,14 @@
                 throw new Error('18_weapon_optics_laser.js 找不到有效的世界場景或武器相機');
             }
 
-            const savedFov = GameState && typeof GameState.get === 'function'
-                ? GameState.get('settings.baseFov', 75)
-                : 75;
-            this.baseFov = typeof savedFov === 'number' ? savedFov : 75;
+            if (GameState && typeof GameState.get === 'function') {
+                const savedFov = GameState.get('settings.baseFov', 75);
+                if (typeof savedFov === 'number') this.baseFov = savedFov;
+                const savedWeapon = GameState.get('weapon.currentId', null)
+                    || GameState.get('weapons.activeId', null)
+                    || this.activeWeaponId;
+                this.activeWeaponId = savedWeapon;
+            }
 
             this._rayOrigin = new THREE.Vector3();
             this._rayDir = new THREE.Vector3();
@@ -765,6 +814,7 @@
             this._buildOpticsModules();
             this._buildPeqModule();
             this._buildWorldLaserBeamAndSpot();
+            this._syncLoadoutFromGameState(this.activeWeaponId);
             this.setWeapon(this.activeWeaponId);
 
             if (!this.initialized) {
@@ -856,6 +906,37 @@
                 );
             }
 
+            if (Events.GUNSMITH_ATTACHMENT_CHANGE) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.GUNSMITH_ATTACHMENT_CHANGE, (payload) => {
+                        if (!payload) return;
+                        const wId = payload.weaponId || this.activeWeaponId;
+                        if (payload.slot === 'optic' || payload.slot === 'laser') {
+                            this.setSlotAttachment(wId, payload.slot, payload.attachmentId);
+                        } else if (payload.attachmentId !== undefined) {
+                            this.setAttachment(wId, payload.attachmentId);
+                        }
+                    })
+                );
+            }
+
+            if (Events.STATE_CHANGED) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.STATE_CHANGED, (payload) => {
+                        if (!payload || typeof payload.path !== 'string') return;
+                        if (payload.path === 'gunsmith.optic') {
+                            this.setSlotAttachment(payload.weaponId || this.activeWeaponId, 'optic', payload.value);
+                        } else if (payload.path === 'gunsmith.laser') {
+                            this.setSlotAttachment(payload.weaponId || this.activeWeaponId, 'laser', payload.value);
+                        } else if (payload.path === 'weapon.currentId' || payload.path === 'weapons.activeId') {
+                            if (payload.value) {
+                                this.setWeapon(payload.value);
+                            }
+                        }
+                    })
+                );
+            }
+
             if (Events.WEAPON_AIM_CHANGE) {
                 this._unsubscribers.push(
                     EventBus.on(Events.WEAPON_AIM_CHANGE, (payload) => {
@@ -885,8 +966,8 @@
                 laser: preset.defaultLaser || null
             };
 
-            const activeOpticId = loadout.optic;
-            const activeLaserId = loadout.laser;
+            const activeOpticId = normalizeAttachmentId(loadout.optic);
+            const activeLaserId = normalizeAttachmentId(loadout.laser);
 
             if (this.opticMountGroup) {
                 this.opticMountGroup.position.set(
@@ -940,8 +1021,26 @@
         setWeapon(weaponId) {
             const preset = OPTICS_PRESETS[weaponId] || OPTICS_PRESETS.M4A1;
             this.activeWeaponId = preset.weaponId;
+            this._syncLoadoutFromGameState(preset.weaponId);
             this._syncWeaponAttachmentMeshes();
             this._applyTargetFov();
+        }
+
+        setSlotAttachment(weaponId, slotName, attachmentId) {
+            if (slotName !== 'optic' && slotName !== 'laser') {
+                return false;
+            }
+            const targetWeapon = (OPTICS_PRESETS[weaponId] || OPTICS_PRESETS[this.activeWeaponId] || OPTICS_PRESETS.M4A1).weaponId;
+            if (!this._weaponLoadouts[targetWeapon]) {
+                this._weaponLoadouts[targetWeapon] = { optic: null, laser: null };
+            }
+            this._weaponLoadouts[targetWeapon][slotName] = normalizeAttachmentId(attachmentId);
+
+            if (targetWeapon === this.activeWeaponId) {
+                this._syncWeaponAttachmentMeshes();
+                this._applyTargetFov();
+            }
+            return true;
         }
 
         setAttachment(weaponId, attachmentId) {
@@ -950,15 +1049,13 @@
                 this._weaponLoadouts[targetWeapon] = { optic: null, laser: null };
             }
 
-            if (!attachmentId) {
+            const normalized = normalizeAttachmentId(attachmentId);
+            if (!normalized) {
                 this._weaponLoadouts[targetWeapon].optic = null;
                 this._weaponLoadouts[targetWeapon].laser = null;
             } else {
-                const item = ATTACHMENTS_CATALOG[attachmentId];
+                const item = ATTACHMENTS_CATALOG[normalized];
                 if (!item) return false;
-                if (Array.isArray(item.compatibleWeapons) && item.compatibleWeapons.indexOf(targetWeapon) === -1) {
-                    return false;
-                }
                 if (item.slot === 'optic') {
                     this._weaponLoadouts[targetWeapon].optic = item.id;
                 } else if (item.slot === 'laser') {
@@ -1000,7 +1097,7 @@
                 adsFov = 20;
                 zoomFactor = 3.8;
                 opticName = ATTACHMENTS_CATALOG.sniper_scope.name;
-            } else if (loadout.optic === null && basePreset.weaponId !== 'X16') {
+            } else if (!loadout.optic && basePreset.weaponId !== 'X16') {
                 adsFov = 60;
                 zoomFactor = 1.25;
                 opticName = 'Iron Sights';
