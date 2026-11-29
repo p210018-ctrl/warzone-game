@@ -127,8 +127,8 @@
         X16: Object.freeze({
             moduleKeys: ['WeaponPistolX16', 'WeaponX16', 'X16'],
             defaultReloadDuration: 1.25,
-            rightGripLocal: Object.freeze({ x: 0.016, y: -0.088, z: 0.022 }),
-            leftHandguardLocal: Object.freeze({ x: -0.020, y: -0.078, z: -0.024 }),
+            rightGripLocal: Object.freeze({ x: 0.016, y: -0.080, z: 0.022 }),
+            leftHandguardLocal: Object.freeze({ x: -0.020, y: -0.070, z: -0.024 }),
             magWellLocal: Object.freeze({ x: 0.002, y: -0.104, z: 0.016 }),
             magDropLocal: Object.freeze({ x: -0.036, y: -0.172, z: 0.042 }),
             reloadLeftLocal: Object.freeze({ x: -0.048, y: -0.124, z: 0.028 }),
