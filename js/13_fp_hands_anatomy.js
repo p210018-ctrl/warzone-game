@@ -126,14 +126,14 @@
         }),
         X16: Object.freeze({
             moduleKeys: ['WeaponPistolX16', 'WeaponX16', 'X16'],
-            defaultReloadDuration: 1.15,
-            rightGripLocal: Object.freeze({ x: 0.022, y: -0.125, z: 0.014 }),
-            leftHandguardLocal: Object.freeze({ x: -0.020, y: -0.092, z: -0.120 }),
-            magWellLocal: Object.freeze({ x: 0.004, y: -0.118, z: -0.018 }),
-            magDropLocal: Object.freeze({ x: -0.040, y: -0.192, z: -0.014 }),
-            reloadLeftLocal: Object.freeze({ x: -0.052, y: -0.136, z: -0.056 }),
-            rightElbowBend: 1.12,
-            leftElbowBend: 1.08,
+            defaultReloadDuration: 1.25,
+            rightGripLocal: Object.freeze({ x: 0.014, y: -0.052, z: 0.022 }),
+            leftHandguardLocal: Object.freeze({ x: -0.018, y: -0.044, z: -0.024 }),
+            magWellLocal: Object.freeze({ x: 0.002, y: -0.088, z: 0.016 }),
+            magDropLocal: Object.freeze({ x: -0.036, y: -0.172, z: 0.042 }),
+            reloadLeftLocal: Object.freeze({ x: -0.048, y: -0.124, z: 0.028 }),
+            rightElbowBend: 1.14,
+            leftElbowBend: 1.12,
             sprintPose: Object.freeze({
                 posX: -0.145,
                 posY: -0.195,
@@ -1015,18 +1015,21 @@
         };
     }
 
-    function computeReloadPhases(prog) {
+    function computeReloadPhases(prog, isPistol) {
         const p = clampNum(prog, 0, 1);
         const releaseTap = pulseWindow(0.00, 0.08, 0.17, p);
-        const magDrop = pulseWindow(0.10, 0.22, 0.37, p);
-        const magFetch = pulseWindow(0.29, 0.44, 0.61, p);
-        const magSeat = pulseWindow(0.53, 0.71, 0.85, p);
-        const regrip = pulseWindow(0.77, 0.88, 1.00, p);
+        const magDrop = pulseWindow(0.10, 0.24, 0.40, p);
+        const magFetch = pulseWindow(0.32, 0.48, 0.65, p);
+        const magSeat = pulseWindow(0.56, 0.75, 0.88, p);
+        const regrip = pulseWindow(0.80, 0.90, 1.00, p);
         const activeMask = snapStep(0.00, 0.035, p) * (1.0 - snapStep(0.90, 1.00, p));
+        const pistolCant = isPistol
+            ? smoothstep(0.02, 0.22, p) * (1.0 - smoothstep(0.76, 0.98, p))
+            : 0.0;
 
         const snapBurst =
-            pulseWindow(0.16, 0.23, 0.32, p) * 0.90 +
-            pulseWindow(0.64, 0.72, 0.82, p) * 1.35;
+            pulseWindow(0.16, 0.24, 0.34, p) * (isPistol ? 1.15 : 0.90) +
+            pulseWindow(0.66, 0.75, 0.85, p) * (isPistol ? 1.50 : 1.35);
 
         return {
             prog: p,
@@ -1036,6 +1039,7 @@
             magSeat: magSeat,
             regrip: regrip,
             activeMask: activeMask,
+            pistolCant: pistolCant,
             snapBurst: snapBurst
         };
     }
@@ -1058,7 +1062,7 @@
         };
     }
 
-    function applyArmLimbAngles(handObj, sideSign, elbowBend, isReloading, aimBlend, sprintBlend, reloadPhases, shake) {
+    function applyArmLimbAngles(handObj, sideSign, elbowBend, isReloading, aimBlend, sprintBlend, reloadPhases, shake, isPistol) {
         if (!handObj || !handObj.forearmPivot || !handObj.elbowPivot || !handObj.upperArmPivot) return;
 
         const aim = clampNum(typeof aimBlend === 'number' ? aimBlend : 0.0, 0.0, 1.0);
@@ -1071,6 +1075,7 @@
             magSeat: 0,
             regrip: 0,
             activeMask: 0,
+            pistolCant: 0,
             snapBurst: 0
         };
         const sh = shake || { x: 0, y: 0, z: 0, rotZ: 0 };
@@ -1078,23 +1083,27 @@
         const straightFactor = lerpNum(0.24, 0.18, aim);
 
         if (sideSign < 0) {
+            const pistolLeftLift = isPistol ? (rp.pistolCant * 0.24 + rp.magDrop * 0.14 - rp.magSeat * 0.10) : 0;
             const fX = lerpNum(0.56, 0.42, aim)
                 + spr * 0.14
                 + rp.releaseTap * 0.07
-                + rp.magDrop * 0.25
-                - rp.magFetch * 0.09
-                - rp.magSeat * 0.14
+                + rp.magDrop * 0.26
+                - rp.magFetch * 0.10
+                - rp.magSeat * 0.15
+                - pistolLeftLift
                 + sh.rotZ * 0.9;
             const fY = lerpNum(-0.68, -0.54, aim)
                 - spr * 0.10
-                + rp.magDrop * 0.24
-                - rp.magFetch * 0.18
-                - rp.magSeat * 0.10;
+                + rp.magDrop * 0.26
+                - rp.magFetch * 0.20
+                - rp.magSeat * 0.12
+                + (isPistol ? rp.pistolCant * 0.22 : 0);
             const fZ = lerpNum(-0.28, -0.20, aim)
                 - spr * 0.08
-                - rp.magDrop * 0.14
-                + rp.magFetch * 0.10
-                + rp.magSeat * 0.10
+                - rp.magDrop * 0.16
+                + rp.magFetch * 0.12
+                + rp.magSeat * 0.12
+                + (isPistol ? rp.pistolCant * 0.34 : 0)
                 + sh.rotZ * 1.0;
 
             const eX = lerpNum(0.10 * straightFactor, 0.06 * straightFactor, aim)
@@ -1118,15 +1127,19 @@
             handObj.elbowPivot.rotation.set(eX, eY, eZ);
             handObj.upperArmPivot.rotation.set(uX, uY, uZ);
         } else {
+            const pistolRightLift = isPistol ? (rp.pistolCant * 0.28 + rp.magSeat * 0.12) : 0;
             const fX = lerpNum(0.46, 0.34, aim)
                 + spr * 0.22
-                + rp.magDrop * 0.09
-                - rp.magSeat * 0.13;
+                + rp.magDrop * 0.10
+                - rp.magSeat * 0.14
+                - pistolRightLift;
             const fY = lerpNum(0.16, 0.10, aim)
                 + spr * 0.24
-                + rp.magFetch * 0.07;
+                + rp.magFetch * 0.08
+                - (isPistol ? rp.pistolCant * 0.18 : 0);
             const fZ = lerpNum(0.14, 0.09, aim)
-                - spr * 0.14;
+                - spr * 0.14
+                - (isPistol ? rp.pistolCant * 0.36 : 0);
 
             const eX = lerpNum(0.07 * straightFactor, 0.04 * straightFactor, aim)
                 + spr * 0.12
@@ -1163,7 +1176,7 @@
         }
     }
 
-    function applyIndividualFingerPose(handObj, sideSign, triggerPull, isReloading, reloadPhases) {
+    function applyIndividualFingerPose(handObj, sideSign, triggerPull, isReloading, reloadPhases, isPistol) {
         if (!handObj) return;
         const rp = isReloading && reloadPhases ? reloadPhases : {
             prog: 0,
@@ -1173,12 +1186,14 @@
             magSeat: 0,
             regrip: 0,
             activeMask: 0,
+            pistolCant: 0,
             snapBurst: 0
         };
 
         if (sideSign < 0) {
+            const pistolSupportExtend = isPistol ? (1.0 - rp.activeMask) * 0.24 : 0.0;
             const idxCurl = clampNum(
-                1.62
+                (1.62 - pistolSupportExtend)
                 - rp.releaseTap * 0.58
                 - rp.magDrop * 0.72
                 + rp.magFetch * 0.58
@@ -1189,7 +1204,7 @@
             );
 
             const midCurl = clampNum(
-                1.68
+                (1.68 - pistolSupportExtend * 0.85)
                 - rp.releaseTap * 0.26
                 - rp.magDrop * 0.58
                 + rp.magFetch * 0.64
@@ -1200,7 +1215,7 @@
             );
 
             const ringCurl = clampNum(
-                1.72
+                (1.72 - pistolSupportExtend * 0.65)
                 - rp.magDrop * 0.44
                 + rp.magFetch * 0.72
                 + rp.magSeat * 0.36
@@ -1210,7 +1225,7 @@
             );
 
             const pinkyCurl = clampNum(
-                1.76
+                (1.76 - pistolSupportExtend * 0.50)
                 - rp.magDrop * 0.34
                 + rp.magFetch * 0.78
                 + rp.magSeat * 0.38
@@ -1220,13 +1235,13 @@
             );
 
             const thumbCurl = clampNum(
-                0.44
+                (0.44 - pistolSupportExtend * 0.45)
                 - rp.releaseTap * 0.30
                 + rp.magDrop * 0.30
                 - rp.magFetch * 0.36
                 + rp.magSeat * 0.36
                 + rp.regrip * 0.14,
-                0.14,
+                0.12,
                 1.12
             );
 
@@ -1270,7 +1285,7 @@
                 thumbCurl * 0.68,
                 thumbCurl * 0.56,
                 0.16 + rp.magSeat * 0.24,
-                0.36 - rp.releaseTap * 0.22 + rp.magSeat * 0.12,
+                0.36 - rp.releaseTap * 0.22 + rp.magSeat * 0.12 + (isPistol ? 0.12 : 0.0),
                 0.18 + rp.magDrop * 0.18
             );
         } else {
@@ -1283,13 +1298,14 @@
             const midCurl = clampNum(gripBase + rp.magSeat * 0.20 - rp.magDrop * 0.08, 0.60, 1.85);
             const ringCurl = clampNum(gripBase + 0.04 + rp.magSeat * 0.22 - rp.magDrop * 0.10, 0.60, 1.90);
             const pinkyCurl = clampNum(gripBase + 0.08 + rp.magSeat * 0.24 - rp.magDrop * 0.12, 0.60, 1.92);
-            const thumbCurl = clampNum(0.86 + rp.magDrop * 0.14 - rp.magFetch * 0.12, 0.40, 1.45);
+            const thumbForward = isPistol ? 0.24 : 0.0;
+            const thumbCurl = clampNum(0.86 - thumbForward + rp.magDrop * 0.14 - rp.magFetch * 0.12, 0.34, 1.45);
 
             curlFinger(handObj.indexChain, idxPull * 0.78, idxPull * 0.96, idxPull * 0.76, -0.06, 0.0);
             curlFinger(handObj.middleChain, midCurl * 0.84, midCurl * 0.96, midCurl * 0.80, -0.04, 0.0);
             curlFinger(handObj.ringChain, ringCurl * 0.88, ringCurl * 0.98, ringCurl * 0.84, -0.02, 0.0);
             curlFinger(handObj.pinkyChain, pinkyCurl * 0.90, pinkyCurl * 1.00, pinkyCurl * 0.86, 0.0, 0.0);
-            curlFinger(handObj.thumbChain, thumbCurl * 0.76, thumbCurl * 0.70, 0.26, -0.34, 0.0);
+            curlFinger(handObj.thumbChain, thumbCurl * 0.72, thumbCurl * 0.64, 0.22, -0.34 - thumbForward * 0.5, 0.0);
         }
     }
 
@@ -1614,6 +1630,7 @@
                 const isBobOnly = isCtx && ('x' in ctxOrScene && 'y' in ctxOrScene);
                 const resolved = resolveActiveWeapon((isCtx && !isBobOnly && ctxOrScene.weaponId) || this.activeWeaponCode);
                 this.activeWeaponCode = resolved.id;
+                const isPistol = this.activeWeaponCode === 'X16';
                 const weaponMod = resolved.mod;
                 const weaponObj = resolved.obj3d;
                 const spec = WEAPON_GRIP_SPECS[this.activeWeaponCode] || WEAPON_GRIP_SPECS.M4A1;
@@ -1694,7 +1711,7 @@
                 let reloadPhases = null;
                 if (this.isReloadingActive) {
                     const prog = clampNum(this.reloadElapsedSeconds / Math.max(0.1, this.reloadTotalDuration), 0, 1);
-                    reloadPhases = computeReloadPhases(prog);
+                    reloadPhases = computeReloadPhases(prog, isPistol);
                 }
 
                 const crispShake = computeCrispShake(
@@ -1713,8 +1730,8 @@
                     let rz = lerpNum(spec.rightGripLocal.z, spec.rightGripLocal.z + 0.008, aim) + crispShake.z * 0.75;
 
                     if (this.isReloadingActive && reloadPhases) {
-                        rx += reloadPhases.activeMask * 0.009 - reloadPhases.magSeat * 0.007;
-                        ry += reloadPhases.activeMask * 0.016 + reloadPhases.magSeat * 0.014;
+                        rx += reloadPhases.activeMask * (isPistol ? 0.014 : 0.009) - reloadPhases.magSeat * 0.007;
+                        ry += reloadPhases.activeMask * (isPistol ? 0.022 : 0.016) + reloadPhases.magSeat * 0.014;
                         rz += reloadPhases.activeMask * 0.011;
                     }
 
@@ -1735,17 +1752,17 @@
                         const dropY = spec.magDropLocal.y;
                         const dropZ = spec.magDropLocal.z;
 
-                        const fetchX = spec.reloadLeftLocal.x - 0.020;
-                        const fetchY = spec.reloadLeftLocal.y - 0.034;
-                        const fetchZ = spec.reloadLeftLocal.z + 0.020;
+                        const fetchX = spec.reloadLeftLocal.x - (isPistol ? 0.032 : 0.020);
+                        const fetchY = spec.reloadLeftLocal.y - (isPistol ? 0.044 : 0.034);
+                        const fetchZ = spec.reloadLeftLocal.z + (isPistol ? 0.036 : 0.020);
 
                         const enterMix = snapStep(0.00, 0.05, reloadPhases.prog) * (1.0 - snapStep(0.86, 1.00, reloadPhases.prog));
                         let targetX = lerpNum(lx, wellX, enterMix);
                         let targetY = lerpNum(ly, wellY, enterMix);
                         let targetZ = lerpNum(lz, wellZ, enterMix);
 
-                        targetX = lerpNum(targetX, wellX - 0.009, reloadPhases.releaseTap);
-                        targetY = lerpNum(targetY, wellY - 0.018, reloadPhases.releaseTap);
+                        targetX = lerpNum(targetX, wellX - 0.012, reloadPhases.releaseTap);
+                        targetY = lerpNum(targetY, wellY - 0.020, reloadPhases.releaseTap);
 
                         targetX = lerpNum(targetX, dropX, reloadPhases.magDrop);
                         targetY = lerpNum(targetY, dropY, reloadPhases.magDrop);
@@ -1756,7 +1773,7 @@
                         targetZ = lerpNum(targetZ, fetchZ, reloadPhases.magFetch);
 
                         targetX = lerpNum(targetX, wellX, reloadPhases.magSeat);
-                        targetY = lerpNum(targetY, wellY + 0.012, reloadPhases.magSeat);
+                        targetY = lerpNum(targetY, wellY + 0.014, reloadPhases.magSeat);
                         targetZ = lerpNum(targetZ, wellZ, reloadPhases.magSeat);
 
                         lx = targetX + crispShake.x;
@@ -1775,28 +1792,30 @@
                     if (weaponObj.quaternion) {
                         rightHand.wristAnchor.quaternion.copy(weaponObj.quaternion);
                     }
+                    const pistolRightCantZ = isPistol && reloadPhases ? reloadPhases.pistolCant * 0.34 : 0.0;
                     rightHand.palmPosePivot.rotation.set(
-                        spr * 0.14,
+                        spr * 0.14 - (isPistol && reloadPhases ? reloadPhases.pistolCant * 0.18 : 0.0),
                         spr * 0.22,
-                        Math.PI * 0.5 + this.triggerPullAmount * 0.08 + crispShake.rotZ * 0.7 - spr * 0.16
+                        Math.PI * 0.5 + this.triggerPullAmount * 0.08 + crispShake.rotZ * 0.7 - spr * 0.16 - pistolRightCantZ
                     );
 
                     leftHand.wristAnchor.quaternion.identity();
                     if (weaponObj.quaternion) {
                         leftHand.wristAnchor.quaternion.copy(weaponObj.quaternion);
                     }
-                    const baseLX = lerpNum(0.42, 0.28, aim);
-                    const baseLY = lerpNum(-0.56, -0.44, aim);
-                    const baseLZ = lerpNum(-0.24, -0.18, aim);
+                    const baseLX = lerpNum(isPistol ? 0.34 : 0.42, isPistol ? 0.24 : 0.28, aim);
+                    const baseLY = lerpNum(isPistol ? -0.46 : -0.56, isPistol ? -0.36 : -0.44, aim);
+                    const baseLZ = lerpNum(isPistol ? -0.18 : -0.24, isPistol ? -0.14 : -0.18, aim);
 
+                    const pistolLeftCantZ = isPistol && reloadPhases ? reloadPhases.pistolCant * 0.38 : 0.0;
                     const relLX = reloadPhases
-                        ? baseLX + reloadPhases.releaseTap * 0.11 + reloadPhases.magDrop * 0.30 - reloadPhases.magFetch * 0.18 + reloadPhases.magSeat * 0.16
+                        ? baseLX + reloadPhases.releaseTap * 0.11 + reloadPhases.magDrop * 0.32 - reloadPhases.magFetch * 0.20 + reloadPhases.magSeat * 0.16
                         : baseLX;
                     const relLY = reloadPhases
-                        ? baseLY + reloadPhases.releaseTap * 0.09 + reloadPhases.magDrop * 0.32 + reloadPhases.magFetch * 0.40 - reloadPhases.magSeat * 0.14
+                        ? baseLY + reloadPhases.releaseTap * 0.09 + reloadPhases.magDrop * 0.34 + reloadPhases.magFetch * 0.42 - reloadPhases.magSeat * 0.14
                         : baseLY;
                     const relLZ = reloadPhases
-                        ? baseLZ - reloadPhases.magDrop * 0.22 + reloadPhases.magFetch * 0.24 - reloadPhases.magSeat * 0.16
+                        ? baseLZ - reloadPhases.magDrop * 0.22 + reloadPhases.magFetch * 0.24 - reloadPhases.magSeat * 0.16 + pistolLeftCantZ
                         : baseLZ;
 
                     leftHand.palmPosePivot.rotation.set(relLX, relLY, relLZ + crispShake.rotZ);
@@ -1807,11 +1826,11 @@
                     leftHand.palmPosePivot.rotation.set(0.42, -0.56, -0.24);
                 }
 
-                applyArmLimbAngles(rightHand, 1, spec.rightElbowBend, this.isReloadingActive, aim, spr, reloadPhases, crispShake);
-                applyArmLimbAngles(leftHand, -1, spec.leftElbowBend, this.isReloadingActive, aim, spr, reloadPhases, crispShake);
+                applyArmLimbAngles(rightHand, 1, spec.rightElbowBend, this.isReloadingActive, aim, spr, reloadPhases, crispShake, isPistol);
+                applyArmLimbAngles(leftHand, -1, spec.leftElbowBend, this.isReloadingActive, aim, spr, reloadPhases, crispShake, isPistol);
 
-                applyIndividualFingerPose(rightHand, 1, this.triggerPullAmount, this.isReloadingActive, reloadPhases);
-                applyIndividualFingerPose(leftHand, -1, 0.0, this.isReloadingActive, reloadPhases);
+                applyIndividualFingerPose(rightHand, 1, this.triggerPullAmount, this.isReloadingActive, reloadPhases, isPistol);
+                applyIndividualFingerPose(leftHand, -1, 0.0, this.isReloadingActive, reloadPhases, isPistol);
 
                 this._rightPos.x = Number(rightHand.wristAnchor.position.x.toFixed(3));
                 this._rightPos.y = Number(rightHand.wristAnchor.position.y.toFixed(3));
