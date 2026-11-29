@@ -20,19 +20,19 @@
         id: 'AX50',
         displayName: 'AX-50 Marksman',
         hipPosition: { x: 0.275, y: -0.205, z: -0.43 },
-        adsPosition: { x: 0.145, y: -0.155, z: -0.45 },
+        adsPosition: { x: 0.0, y: -0.074, z: -0.42 },
         sprintPosition: { x: 0.305, y: -0.235, z: -0.42 },
         muzzleLocalOffset: { x: 0.0, y: 0.024, z: -0.96 },
         ejectionPortOffset: { x: 0.024, y: 0.022, z: -0.055 },
         boltKnobRestLocal: { x: 0.042, y: 0.018, z: -0.025 },
-        recoilKickZ: 0.118,
-        recoilKickY: 0.042,
-        recoilPitch: 0.168,
-        recoilYaw: 0.036,
-        recoilRoll: 0.068,
+        recoilKickZ: 0.195,
+        recoilKickY: 0.072,
+        recoilPitch: 0.285,
+        recoilYaw: 0.068,
+        recoilRoll: 0.125,
         boltCycleDuration: 0.88,
-        postShotTremorDuration: 0.52,
-        postReloadTremorDuration: 0.44
+        postShotTremorDuration: 0.65,
+        postReloadTremorDuration: 0.48
     });
 
     function clamp(val, minVal, maxVal) {
@@ -283,10 +283,10 @@
             this._reloadShoulderSeated = true;
             this._postReloadTremorTimer = AX50_SPECS.postReloadTremorDuration;
             this._tremorClock = 0;
-            this._recoilPosZ = clamp(this._recoilPosZ + 0.034, 0, 0.16);
-            this._recoilPosY = clamp(this._recoilPosY - 0.012, -0.025, 0.068);
-            this._recoilRotX = clamp(this._recoilRotX + 0.026, -0.05, 0.26);
-            this._recoilRotZ = clamp(this._recoilRotZ + (Math.random() - 0.5) * 0.036, -0.135, 0.135);
+            this._recoilPosZ = clamp(this._recoilPosZ + 0.048, 0, 0.26);
+            this._recoilPosY = clamp(this._recoilPosY - 0.018, -0.04, 0.12);
+            this._recoilRotX = clamp(this._recoilRotX + 0.042, -0.06, 0.42);
+            this._recoilRotZ = clamp(this._recoilRotZ + (Math.random() - 0.5) * 0.055, -0.22, 0.22);
         }
 
         _computeSprintAndSway(dt, bobX, bobY) {
@@ -320,7 +320,7 @@
 
             const spear = moveWeight > 0.01 ? spearCycleWave(this._swayClock) : 0;
             const gentleWave = Math.sin(this._swayClock) * 0.75 + Math.sin(this._swayClock * 0.5 + bobX * 18.0) * 0.25;
-            const aimFactor = this._isAiming ? 0.18 : 1.0;
+            const aimFactor = this._isAiming ? 0.14 : 1.0;
             const actionFactor = (this._isReloading || this._boltCycling) ? 0.25 : 1.0;
             const scale = moveWeight * aimFactor * actionFactor;
             const sprintThrust = sprintActive ? spear : 0;
@@ -1301,19 +1301,19 @@
         }
 
         triggerFireKick() {
-            const biasX = (Math.random() - 0.5) * 0.022;
-            const biasY = (Math.random() - 0.3) * 0.018;
+            const biasX = (Math.random() - 0.5) * 0.042;
+            const biasY = (Math.random() - 0.25) * 0.032;
             const yaw = (Math.random() - 0.5) * 2 * AX50_SPECS.recoilYaw;
             const roll = (Math.random() - 0.5) * 2 * AX50_SPECS.recoilRoll;
 
-            this._recoilPosZ = clamp(this._recoilPosZ + AX50_SPECS.recoilKickZ * (0.85 + Math.random() * 0.35), 0, 0.16);
-            this._recoilPosY = clamp(this._recoilPosY + AX50_SPECS.recoilKickY + biasY, -0.01, 0.068);
-            this._recoilPosX = clamp(this._recoilPosX + biasX, -0.032, 0.032);
-            this._recoilRotX = clamp(this._recoilRotX + AX50_SPECS.recoilPitch * (0.85 + Math.random() * 0.35), 0, 0.26);
-            this._recoilRotY = clamp(this._recoilRotY + yaw, -0.085, 0.085);
-            this._recoilRotZ = clamp(this._recoilRotZ + roll, -0.135, 0.135);
+            this._recoilPosZ = clamp(this._recoilPosZ + AX50_SPECS.recoilKickZ * (0.9 + Math.random() * 0.35), 0, 0.28);
+            this._recoilPosY = clamp(this._recoilPosY + AX50_SPECS.recoilKickY + biasY, -0.02, 0.135);
+            this._recoilPosX = clamp(this._recoilPosX + biasX, -0.065, 0.065);
+            this._recoilRotX = clamp(this._recoilRotX + AX50_SPECS.recoilPitch * (0.9 + Math.random() * 0.35), 0, 0.44);
+            this._recoilRotY = clamp(this._recoilRotY + yaw, -0.145, 0.145);
+            this._recoilRotZ = clamp(this._recoilRotZ + roll, -0.235, 0.235);
 
-            this._jitterTimer = 0.14;
+            this._jitterTimer = 0.18;
             this._postShotTremorTimer = AX50_SPECS.postShotTremorDuration;
             this._tremorClock = 0;
 
@@ -1596,8 +1596,9 @@
                 targetRotZ = -0.07;
             } else if (this._isAiming && !this._isReloading) {
                 targetPos = AX50_SPECS.adsPosition;
-                targetRotY = -0.05;
-                targetRotZ = 0.04;
+                targetRotX = 0.0;
+                targetRotY = 0.0;
+                targetRotZ = 0.0;
             }
 
             const bobX = bobOffset && typeof bobOffset.x === 'number' ? bobOffset.x : 0;
@@ -1612,7 +1613,7 @@
             this.rootGroup.rotation.y = lerp(this.rootGroup.rotation.y, targetRotY + swayRotY + moveSway.rotY, snapAlpha);
             this.rootGroup.rotation.z = lerp(this.rootGroup.rotation.z, targetRotZ + swayRotZ + moveSway.rotZ, snapAlpha);
 
-            const recoilDecay = Math.exp(-15 * dt);
+            const recoilDecay = Math.exp(-12.5 * dt);
             this._recoilPosZ *= recoilDecay;
             this._recoilPosY *= recoilDecay;
             this._recoilPosX *= recoilDecay;
@@ -1628,40 +1629,40 @@
 
             if (this._jitterTimer > 0) {
                 this._jitterTimer = Math.max(0, this._jitterTimer - dt);
-                const strength = this._jitterTimer / 0.14;
-                shakeX += (Math.random() - 0.5) * 0.011 * strength;
-                shakeY += (Math.random() - 0.5) * 0.011 * strength;
-                shakeRotX += (Math.random() - 0.5) * 0.034 * strength;
-                shakeRotY += (Math.random() - 0.5) * 0.024 * strength;
-                shakeRotZ += (Math.random() - 0.5) * 0.044 * strength;
+                const strength = this._jitterTimer / 0.18;
+                shakeX += (Math.random() - 0.5) * 0.020 * strength;
+                shakeY += (Math.random() - 0.5) * 0.020 * strength;
+                shakeRotX += (Math.random() - 0.5) * 0.062 * strength;
+                shakeRotY += (Math.random() - 0.5) * 0.045 * strength;
+                shakeRotZ += (Math.random() - 0.5) * 0.078 * strength;
             }
 
             if (this._postShotTremorTimer > 0) {
                 this._postShotTremorTimer = Math.max(0, this._postShotTremorTimer - dt);
-                this._tremorClock += dt * 46.0;
+                this._tremorClock += dt * 48.0;
                 const ratio = this._postShotTremorTimer / AX50_SPECS.postShotTremorDuration;
                 const env = ratio * ratio;
                 const waveA = Math.sin(this._tremorClock);
                 const waveB = Math.cos(this._tremorClock * 1.63 + 0.7);
-                shakeX += waveB * 0.0055 * env + (Math.random() - 0.5) * 0.0022 * env;
-                shakeY += waveA * 0.0062 * env + (Math.random() - 0.5) * 0.0022 * env;
-                shakeRotX += waveA * 0.014 * env;
-                shakeRotY += waveB * 0.012 * env;
-                shakeRotZ += (waveA * 0.7 + waveB * 0.3) * 0.024 * env;
+                shakeX += waveB * 0.0095 * env + (Math.random() - 0.5) * 0.0038 * env;
+                shakeY += waveA * 0.011 * env + (Math.random() - 0.5) * 0.0038 * env;
+                shakeRotX += waveA * 0.025 * env;
+                shakeRotY += waveB * 0.021 * env;
+                shakeRotZ += (waveA * 0.7 + waveB * 0.3) * 0.042 * env;
             }
 
             if (this._postReloadTremorTimer > 0) {
                 this._postReloadTremorTimer = Math.max(0, this._postReloadTremorTimer - dt);
-                this._tremorClock += dt * 42.0;
+                this._tremorClock += dt * 44.0;
                 const ratio = this._postReloadTremorTimer / AX50_SPECS.postReloadTremorDuration;
                 const env = ratio * ratio;
                 const waveA = Math.sin(this._tremorClock);
                 const waveB = Math.cos(this._tremorClock * 1.54 + 0.4);
-                shakeX += waveB * 0.0048 * env + (Math.random() - 0.5) * 0.0018 * env;
-                shakeY += waveA * 0.0054 * env + (Math.random() - 0.5) * 0.0018 * env;
-                shakeRotX += waveA * 0.012 * env;
-                shakeRotY += waveB * 0.010 * env;
-                shakeRotZ += (waveA * 0.65 + waveB * 0.35) * 0.021 * env;
+                shakeX += waveB * 0.0068 * env + (Math.random() - 0.5) * 0.0024 * env;
+                shakeY += waveA * 0.0075 * env + (Math.random() - 0.5) * 0.0024 * env;
+                shakeRotX += waveA * 0.016 * env;
+                shakeRotY += waveB * 0.014 * env;
+                shakeRotZ += (waveA * 0.65 + waveB * 0.35) * 0.028 * env;
             }
 
             if (this.weaponBodyGroup) {
