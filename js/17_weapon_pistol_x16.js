@@ -593,7 +593,7 @@
             this.isAiming = false;
             this.isSprinting = false;
             this._isReloading = false;
-            this._reloadDuration = 1.26;
+            this._reloadDuration = 1.28;
             this._reloadTimer = 0;
             this._reloadProgress = 0;
 
@@ -614,8 +614,8 @@
             this.slideGroup = null;
             this.magGroup = null;
 
-            this._basePos = { x: 0.148, y: -0.096, z: -0.352 };
-            this._baseRot = { x: 0.022, y: -0.024, z: -0.014 };
+            this._basePos = { x: 0.175, y: -0.052, z: -0.375 };
+            this._baseRot = { x: 0.04, y: -0.05, z: -0.03 };
             this._adsPos = { x: 0.0, y: -0.029, z: -0.258 };
             this._adsRot = { x: 0.0, y: 0.0, z: 0.0 };
 
@@ -645,7 +645,7 @@
                     if (!id || String(id).toUpperCase().indexOf('X16') !== -1 || String(id).toUpperCase().indexOf('PISTOL') !== -1) {
                         const dur = payload && typeof payload.duration === 'number' && payload.duration > 0.2
                             ? payload.duration
-                            : 1.26;
+                            : 1.28;
                         this.setReloading(true, dur);
                     }
                 })
@@ -796,10 +796,10 @@
             this._aimBlend = lerp(this._aimBlend, aimTarget, clamp(1.0 - Math.exp(-20.0 * dt), 0, 1));
 
             const sprintTarget = (this.isSprinting && !this._isReloading && this._aimBlend < 0.35) ? 1.0 : 0.0;
-            this._sprintBlend = lerp(this._sprintBlend, sprintTarget, clamp(1.0 - Math.exp(-11.0 * dt), 0, 1));
+            this._sprintBlend = lerp(this._sprintBlend, sprintTarget, clamp(1.0 - Math.exp(-5.5 * dt), 0, 1));
 
-            if (this._sprintBlend > 0.01) {
-                this._sprintCycle += dt * (11.5 + this._sprintBlend * 2.5);
+            if (this._sprintBlend > 0.005) {
+                this._sprintCycle += dt * 4.4;
             }
 
             this._recoilKick = lerp(this._recoilKick, 0, clamp(1.0 - Math.exp(-18.0 * dt), 0, 1));
@@ -823,20 +823,21 @@
             let rotZ = lerp(this._baseRot.z, this._adsRot.z, aim);
 
             if (spr > 0.001) {
-                const sc = this._sprintCycle;
-                const swayX = Math.sin(sc * 0.5) * 0.042;
-                const bobUp = Math.abs(Math.cos(sc)) * 0.026;
-                const swingPitch = Math.sin(sc) * 0.16;
-                const swingYaw = Math.sin(sc * 0.5) * 0.24;
-                const swingRoll = -Math.sin(sc * 0.5) * 0.20;
+                const waveMain = Math.sin(this._sprintCycle);
+                const waveArc = Math.sin(this._sprintCycle * 2.0);
+                const swayX = waveMain * 0.068;
+                const arcY = (1.0 - Math.abs(waveMain)) * 0.036 + waveArc * 0.008;
+                const swingPitch = waveMain * 0.22;
+                const swingYaw = waveMain * 0.34;
+                const swingRoll = -waveMain * 0.24;
 
-                posX += spr * (-0.062 + swayX);
-                posY += spr * (-0.018 + bobUp);
-                posZ += spr * (0.042 + Math.cos(sc) * 0.014);
+                posX += spr * (-0.025 + swayX);
+                posY += spr * (0.018 + arcY);
+                posZ += spr * (0.020 + Math.cos(this._sprintCycle) * 0.018);
 
-                rotX += spr * (-0.28 + swingPitch);
-                rotY += spr * (0.48 + swingYaw);
-                rotZ += spr * (-0.24 + swingRoll);
+                rotX += spr * (-0.18 + swingPitch);
+                rotY += spr * (0.36 + swingYaw);
+                rotZ += spr * (-0.14 + swingRoll);
             }
 
             const recoilScale = lerp(1.0, 0.65, aim);
@@ -861,13 +862,13 @@
                 const insertPulse = pulse(0.50, 0.70, 0.86, p);
                 const rackPulse = pulse(0.78, 0.87, 0.96, p);
 
-                posX = lerp(posX, 0.132, highHoldEnv) - ejectPulse * 0.014 + insertPulse * 0.012;
-                posY = lerp(posY, -0.028, highHoldEnv) + ejectPulse * 0.018 - insertPulse * 0.010;
-                posZ = lerp(posZ, -0.325, highHoldEnv);
+                posX = lerp(posX, 0.142, highHoldEnv) - ejectPulse * 0.010 + insertPulse * 0.008;
+                posY = lerp(posY, 0.008, highHoldEnv) + ejectPulse * 0.014 - insertPulse * 0.008;
+                posZ = lerp(posZ, -0.340, highHoldEnv);
 
-                rotX = lerp(rotX, 0.44, highHoldEnv) - ejectPulse * 0.08 + insertPulse * 0.06;
-                rotY = lerp(rotY, -0.36, highHoldEnv) - ejectPulse * 0.10;
-                rotZ = lerp(rotZ, 0.34, highHoldEnv) + ejectPulse * 0.12 - insertPulse * 0.08;
+                rotX = lerp(rotX, 0.56, highHoldEnv) - ejectPulse * 0.06 + insertPulse * 0.05;
+                rotY = lerp(rotY, 0.42, highHoldEnv) + ejectPulse * 0.08;
+                rotZ = lerp(rotZ, -0.34, highHoldEnv) - ejectPulse * 0.08 + insertPulse * 0.06;
 
                 magOffsetY = -ejectPulse * 0.125 + insertPulse * 0.010;
                 magOffsetZ = ejectPulse * 0.048;
