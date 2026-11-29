@@ -218,7 +218,7 @@
             }
 
             if (GameState && typeof GameState.patch === 'function') {
-                GameState.patch('weapons', { activeId: targetId, isAiming: false, fastDraw: fastDraw }, true);
+                GameState.patch('weapons', { activeId: targetId, isAiming: false, fastDraw: fastDraw, isReloading: false, reloadProgress: 0 }, true);
             }
 
             const handsCtrl = TacticalWarfare.FpHandsAnatomy || TacticalWarfare.fpHandsAnatomy || null;
@@ -951,15 +951,17 @@
                     TacticalWarfare.FpReloadInspect &&
                     (TacticalWarfare.FpReloadInspect.isReloading || TacticalWarfare.FpReloadInspect.active)
                 );
-                const isReloading = Boolean(
-                    inspectReloading ||
-                    (GameState && typeof GameState.get === 'function' && (GameState.get('weapons.isReloading', false) || GameState.get('isReloading', false)))
+                const stateReloading = Boolean(
+                    GameState && typeof GameState.get === 'function' && (GameState.get('weapons.isReloading', false) || GameState.get('isReloading', false))
                 );
+                const isReloading = Boolean(inspectReloading || stateReloading);
 
                 if (GameState && typeof GameState.patch === 'function') {
                     const patchObj = { isReloading: isReloading };
                     if (inspectReloading && typeof TacticalWarfare.FpReloadInspect.progress === 'number') {
                         patchObj.reloadProgress = clamp(TacticalWarfare.FpReloadInspect.progress, 0, 1);
+                    } else if (!isReloading) {
+                        patchObj.reloadProgress = 0;
                     }
                     GameState.patch('weapons', patchObj, true);
                 }
