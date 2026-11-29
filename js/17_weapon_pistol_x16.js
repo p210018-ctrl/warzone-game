@@ -603,6 +603,8 @@
             this._recoilRoll = 0;
             this._slideBlowback = 0;
             this._aimBlend = 0;
+            this._walkBlend = 0;
+            this._walkCycle = 0;
             this._sprintBlend = 0;
             this._sprintCycle = 0;
             this._elapsed = 0;
@@ -763,12 +765,21 @@
             const dt = clamp(typeof deltaSeconds === 'number' ? deltaSeconds : 0.016, 0.0001, 0.1);
             this._elapsed += dt;
 
+            let gsMoving = null;
+            let gsSpeedRatio = null;
+
             if (GameState && typeof GameState.get === 'function') {
                 const gsAim = GameState.get('weapons.isAiming', null);
                 if (typeof gsAim === 'boolean') this.isAiming = gsAim;
 
                 const gsSprint = GameState.get('player.isSprinting', null);
                 if (typeof gsSprint === 'boolean') this.isSprinting = gsSprint;
+
+                const movingVal = GameState.get('player.isMoving', null);
+                if (typeof movingVal === 'boolean') gsMoving = movingVal;
+
+                const speedVal = GameState.get('player.speedRatio', null);
+                if (typeof speedVal === 'number' && !Number.isNaN(speedVal)) gsSpeedRatio = clamp(speedVal, 0, 1.5);
 
                 const gsReload = GameState.get('weapons.isReloading', null);
                 if (typeof gsReload === 'boolean' && gsReload !== this._isReloading) {
@@ -792,11 +803,29 @@
                 }
             }
 
+            const bobX = bobArg && typeof bobArg.x === 'number' ? bobArg.x : 0;
+            const bobY = bobArg && typeof bobArg.y === 'number' ? bobArg.y : 0;
+            const bobMag = Math.hypot(bobX, bobY);
+
+            const inferredMoving = (typeof gsMoving === 'boolean' ? gsMoving : false)
+                || (typeof gsSpeedRatio === 'number' ? gsSpeedRatio > 0.05 : false)
+                || (bobMag > 0.00012);
+
             const aimTarget = (this.isAiming && !this._isReloading) ? 1.0 : 0.0;
             this._aimBlend = lerp(this._aimBlend, aimTarget, clamp(1.0 - Math.exp(-20.0 * dt), 0, 1));
 
-            const sprintTarget = (this.isSprinting && !this._isReloading && this._aimBlend < 0.35) ? 1.0 : 0.0;
+            const sprintTarget = (this.isSprinting && inferredMoving && !this._isReloading && this._aimBlend < 0.35) ? 1.0 : 0.0;
             this._sprintBlend = lerp(this._sprintBlend, sprintTarget, clamp(1.0 - Math.exp(-5.5 * dt), 0, 1));
+
+            const walkTarget = (inferredMoving && !this.isSprinting && !this._isReloading) ? 1.0 : 0.0;
+            this._walkBlend = lerp(this._walkBlend, walkTarget, clamp(1.0 - Math.exp(-10.0 * dt), 0, 1));
+
+            if (this._walkBlend > 0.005) {
+                const speedFactor = typeof gsSpeedRatio === 'number' && gsSpeedRatio > 0.05
+                    ? clamp(gsSpeedRatio, 0.45, 1.15)
+                    : clamp(0.65 + bobMag * 18.0, 0.65, 1.05);
+                this._walkCycle += dt * 7.8 * speedFactor;
+            }
 
             if (this._sprintBlend > 0.005) {
                 this._sprintCycle += dt * 4.4;
@@ -808,19 +837,32 @@
             this._recoilRoll = lerp(this._recoilRoll, 0, clamp(1.0 - Math.exp(-16.0 * dt), 0, 1));
             this._slideBlowback = lerp(this._slideBlowback, 0, clamp(1.0 - Math.exp(-36.0 * dt), 0, 1));
 
-            const bobX = bobArg && typeof bobArg.x === 'number' ? bobArg.x : 0;
-            const bobY = bobArg && typeof bobArg.y === 'number' ? bobArg.y : 0;
-
             const aim = this._aimBlend;
+            const walk = this._walkBlend * (1.0 - aim * 0.78);
             const spr = this._sprintBlend;
 
+            const idleBreathY = Math.sin(this._elapsed * 2.1) * 0.0014 * (1.0 - aim * 0.75);
+            const idleBreathRoll = Math.cos(this._elapsed * 1.6) * 0.004 * (1.0 - aim * 0.75);
+
             let posX = lerp(this._basePos.x, this._adsPos.x, aim) + bobX * (1.0 - aim * 0.85);
-            let posY = lerp(this._basePos.y, this._adsPos.y, aim) + bobY * (1.0 - aim * 0.85);
+            let posY = lerp(this._basePos.y, this._adsPos.y, aim) + bobY * (1.0 - aim * 0.85) + idleBreathY;
             let posZ = lerp(this._basePos.z, this._adsPos.z, aim);
 
             let rotX = lerp(this._baseRot.x, this._adsRot.x, aim);
             let rotY = lerp(this._baseRot.y, this._adsRot.y, aim);
-            let rotZ = lerp(this._baseRot.z, this._adsRot.z, aim);
+            let rotZ = lerp(this._baseRot.z, this._adsRot.z, aim) + idleBreathRoll;
+
+            if (walk > 0.001) {
+                const stepSin = Math.sin(this._walkCycle);
+                const stepDouble = Math.sin(this._walkCycle * 2.0);
+                posX += walk * (stepSin * 0.0055);
+                posY += walk * (Math.abs(stepSin) * 0.0045 + stepDouble * 0.0012);
+                posZ += walk * (stepDouble * 0.0025);
+
+                rotX += walk * (stepDouble * 0.014);
+                rotY += walk * (stepSin * 0.018);
+                rotZ += walk * (-stepSin * 0.022);
+            }
 
             if (spr > 0.001) {
                 const waveMain = Math.sin(this._sprintCycle);
