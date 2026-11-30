@@ -45,6 +45,19 @@
         return null;
     }
 
+    function isSniperScopeActive(opticsMod, weaponId, isAiming) {
+        if (!isAiming || weaponId !== 'AX50' || !opticsMod) return false;
+        if (typeof opticsMod._isSniperScopeEquipped === 'function') {
+            return Boolean(opticsMod._isSniperScopeEquipped());
+        }
+        const opticId = String(opticsMod.opticId || '').toLowerCase();
+        return opticId.indexOf('sniper') !== -1
+            || opticId.indexOf('scope') !== -1
+            || opticId.indexOf('8x') !== -1
+            || opticId.indexOf('6x') !== -1
+            || opticId.indexOf('5-25') !== -1;
+    }
+
     class MainBootstrap {
         constructor() {
             this.initialized = false;
@@ -508,8 +521,13 @@
                 }
             }
 
-            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
-                TacticalWarfare.WeaponOpticsLaser.setWeapon(targetId);
+            if (TacticalWarfare.WeaponOpticsLaser) {
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setAiming === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setAiming(false);
+                }
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setWeapon(targetId);
+                }
             }
 
             if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
@@ -902,6 +920,9 @@
                 this._unsubscribers.push(
                     EventBus.on(Events.GUNSMITH_ATTACHMENT_CHANGE, () => {
                         this._syncLobbyShowcaseAttachments(true);
+                        if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                            TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
+                        }
                     })
                 );
             }
@@ -912,6 +933,9 @@
                         if (!payload || typeof payload.path !== 'string') return;
                         if (payload.path.indexOf('gunsmith.') === 0) {
                             this._syncLobbyShowcaseAttachments(true);
+                            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                                TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
+                            }
                         } else if (payload.path === 'weapon.currentId' || payload.path === 'weapons.activeId') {
                             if (payload.value && payload.value !== this._activeWeaponId) {
                                 this._applyActiveWeaponVisibility(payload.value);
@@ -1212,6 +1236,15 @@
                 }
             }
 
+            if (TacticalWarfare.WeaponOpticsLaser) {
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setAiming === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setAiming(false);
+                }
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
+                }
+            }
+
             const inputCtrl = this._getInputController();
             if (inputCtrl) {
                 if (typeof inputCtrl.setEnabled === 'function') {
@@ -1346,9 +1379,12 @@
                     TacticalWarfare.CameraRigShake.syncMovementActionShakes(moveRes);
                 }
 
+                const opticsMod = TacticalWarfare.WeaponOpticsLaser || null;
+                const sniperScopeZoomActive = isSniperScopeActive(opticsMod, currentWeaponId, isAiming);
+
                 const resolvedView = this._resolveSceneAndCamera();
                 const camera = resolvedView.camera;
-                if (camera && typeof camera.fov === 'number') {
+                if (camera && typeof camera.fov === 'number' && !sniperScopeZoomActive) {
                     if (this._baseFov === null) {
                         this._baseFov = camera.fov;
                     }
@@ -1417,7 +1453,7 @@
                     }
                 }
 
-                if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.update === 'function') {
+                if (opticsMod && typeof opticsMod.update === 'function') {
                     const eyePos = (moveRes && moveRes.eyePosition)
                         || (camera && camera.position)
                         || { x: 0, y: 1.68, z: 0 };
@@ -1427,8 +1463,13 @@
                         camera.getWorldDirection(tmpDir);
                         viewDir = { x: tmpDir.x, y: tmpDir.y, z: tmpDir.z };
                     }
-                    TacticalWarfare.WeaponOpticsLaser.setAiming(isAiming);
-                    TacticalWarfare.WeaponOpticsLaser.update(dt, eyePos, viewDir);
+                    if (typeof opticsMod.setWeapon === 'function' && opticsMod.activeWeaponId !== currentWeaponId) {
+                        opticsMod.setWeapon(currentWeaponId);
+                    }
+                    if (typeof opticsMod.setAiming === 'function') {
+                        opticsMod.setAiming(isAiming);
+                    }
+                    opticsMod.update(dt, eyePos, viewDir);
                 }
 
                 const handsCtrl = this._ensureHandsController(resolvedView.scene, camera, resolvedView.weaponCamera);
