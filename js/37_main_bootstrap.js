@@ -1049,7 +1049,9 @@
                 EventBus.emit(Events.EXPLOSION, { position: pos, radius: blastRadius });
             }
 
-            if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.addShake === 'function') {
+            if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.triggerActionShake === 'function') {
+                TacticalWarfare.CameraRigShake.triggerActionShake('explosion', 0.85);
+            } else if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.addShake === 'function') {
                 TacticalWarfare.CameraRigShake.addShake(0.45);
             }
 
@@ -1326,6 +1328,10 @@
                     ? TacticalWarfare.PlayerMovement.update(dt)
                     : null;
 
+                if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.syncMovementActionShakes === 'function') {
+                    TacticalWarfare.CameraRigShake.syncMovementActionShakes(moveRes);
+                }
+
                 const resolvedView = this._resolveSceneAndCamera();
                 const camera = resolvedView.camera;
                 if (camera && typeof camera.fov === 'number') {
@@ -1476,6 +1482,10 @@
 
                 if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.update === 'function') {
                     TacticalWarfare.AudioFoleyEnv.update(dt, moveRes);
+                }
+
+                if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.update === 'function') {
+                    TacticalWarfare.CameraRigShake.update(dt);
                 }
             }
 
