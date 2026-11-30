@@ -15,38 +15,49 @@
 
     const MOUNT_CONFIGS = Object.freeze({
         M4A1: {
-            opticPos: { x: 0.0, y: 0.044, z: -0.055 },
-            opticScale: 1.0,
-            sightCenterLocal: { x: 0.0, y: 0.021, z: -0.004 },
+            opticPos: { x: 0.0, y: 0.043, z: -0.052 },
+            opticScale: 0.96,
+            sightCenterLocal: { x: 0.0, y: 0.025, z: -0.006 },
+            adsOffset: { x: 0.0, y: -0.002, z: -0.045 },
             laserPos: { x: 0.032, y: 0.012, z: -0.345 },
             laserScale: 1.0,
-            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
+            fovFactor: 0.78
         },
         MP5: {
-            opticPos: { x: 0.0, y: 0.038, z: -0.095 },
-            opticScale: 0.90,
-            sightCenterLocal: { x: 0.0, y: 0.021, z: -0.004 },
+            opticPos: { x: 0.0, y: 0.037, z: -0.088 },
+            opticScale: 0.88,
+            sightCenterLocal: { x: 0.0, y: 0.025, z: -0.006 },
+            adsOffset: { x: 0.0, y: -0.001, z: -0.040 },
             laserPos: { x: 0.026, y: 0.012, z: -0.265 },
             laserScale: 0.88,
-            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
+            fovFactor: 0.80
         },
         AX50: {
-            opticPos: { x: 0.0, y: 0.049, z: -0.145 },
-            opticScale: 1.06,
-            sightCenterLocal: { x: 0.0, y: 0.024, z: 0.0 },
+            opticPos: { x: 0.0, y: 0.047, z: -0.115 },
+            opticScale: 1.0,
+            sightCenterLocal: { x: 0.0, y: 0.024, z: 0.012 },
+            adsOffset: { x: 0.0, y: 0.0, z: -0.055 },
             laserPos: { x: 0.030, y: 0.012, z: -0.455 },
             laserScale: 0.96,
-            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
+            fovFactor: 0.36
         },
         X16: {
             opticPos: { x: 0.0, y: 0.0235, z: -0.072 },
             opticScale: 0.54,
-            sightCenterLocal: { x: 0.0, y: 0.021, z: -0.004 },
+            sightCenterLocal: { x: 0.0, y: 0.025, z: -0.006 },
+            adsOffset: { x: 0.0, y: 0.0, z: -0.025 },
             laserPos: { x: 0.0165, y: -0.005, z: -0.118 },
             laserScale: 0.46,
-            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
+            fovFactor: 0.84
         }
     });
+
+    const IRON_SIGHT_NAME_PATTERN = /(iron|sight|front.?post|rear.?aperture|diopter|hood|notch|blade)/i;
+    const PROTECTED_NAME_PATTERN = /(optic|holo|scope|laser|peq|reticle|glass|rail|receiver|barrel|bolt|stock|grip|mag)/i;
 
     function clamp(val, minVal, maxVal) {
         if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
@@ -251,6 +262,10 @@
             this._laserDotFlareMat = null;
             this._laserDotLight = null;
 
+            this._hiddenIronSights = [];
+            this._restRootPos = null;
+            this._restRootTargetId = null;
+
             this._geometries = [];
             this._materials = [];
             this._textures = [];
@@ -258,7 +273,6 @@
 
             this._scopeOverlayEl = null;
             this._baseFov = null;
-            this._aimOffsetLocal = null;
             this._tmpOrigin = null;
             this._tmpDir = null;
             this._tmpHit = null;
@@ -297,7 +311,7 @@
                 this._baseFov = this.camera.fov;
             }
 
-            this._aimOffsetLocal = new THREE.Vector3();
+            this._restRootPos = new THREE.Vector3();
             this._tmpOrigin = new THREE.Vector3();
             this._tmpDir = new THREE.Vector3();
             this._tmpHit = new THREE.Vector3();
@@ -318,6 +332,58 @@
             }
 
             return this;
+        }
+
+        _restoreHiddenIronSights() {
+            for (let i = 0; i < this._hiddenIronSights.length; i++) {
+                const entry = this._hiddenIronSights[i];
+                if (entry && entry.obj) {
+                    entry.obj.visible = entry.prevVisible;
+                }
+            }
+            this._hiddenIronSights = [];
+        }
+
+        _syncIronSightsVisibility(wMod, hideForOptic) {
+            if (!hideForOptic) {
+                this._restoreHiddenIronSights();
+                return;
+            }
+
+            const roots = [];
+            if (wMod) {
+                if (wMod.weaponBodyGroup && roots.indexOf(wMod.weaponBodyGroup) === -1) {
+                    roots.push(wMod.weaponBodyGroup);
+                }
+                if (wMod.rootGroup && roots.indexOf(wMod.rootGroup) === -1) {
+                    roots.push(wMod.rootGroup);
+                }
+            }
+
+            const alreadyTracked = new Set(this._hiddenIronSights.map((x) => x.obj));
+
+            for (let r = 0; r < roots.length; r++) {
+                roots[r].traverse((child) => {
+                    if (!child || !child.name) return;
+                    if (child === this._opticGroup || child === this._laserGroup) return;
+                    if (
+                        (this._opticGroup && this._opticGroup.children.indexOf(child) !== -1) ||
+                        (this._laserGroup && this._laserGroup.children.indexOf(child) !== -1)
+                    ) {
+                        return;
+                    }
+                    if (PROTECTED_NAME_PATTERN.test(child.name)) return;
+                    if (!IRON_SIGHT_NAME_PATTERN.test(child.name)) return;
+                    if (alreadyTracked.has(child)) return;
+
+                    this._hiddenIronSights.push({
+                        obj: child,
+                        prevVisible: child.visible
+                    });
+                    alreadyTracked.add(child);
+                    child.visible = false;
+                });
+            }
         }
 
         _buildOpticAssemblies(THREE) {
@@ -647,7 +713,7 @@
 
             const sightCenterAnchor = new THREE.Object3D();
             sightCenterAnchor.name = 'OpticOpticalAxisCenterAnchor';
-            sightCenterAnchor.position.set(0, 0.024, -0.004);
+            sightCenterAnchor.position.set(0, 0.025, -0.006);
             opticGroup.add(sightCenterAnchor);
             this._sightCenterAnchor = sightCenterAnchor;
 
@@ -979,7 +1045,7 @@
 
                 if (this._sightCenterAnchor) {
                     if (isSniper) {
-                        this._sightCenterAnchor.position.set(0, 0.024, 0.032);
+                        this._sightCenterAnchor.position.set(0, 0.024, 0.012);
                     } else {
                         this._sightCenterAnchor.position.set(
                             cfg.sightCenterLocal.x,
@@ -989,10 +1055,13 @@
                     }
                 }
 
+                this._syncIronSightsVisibility(wMod, hasOptic);
+
                 this._laserGroup.position.set(cfg.laserPos.x, cfg.laserPos.y, cfg.laserPos.z);
                 this._laserGroup.rotation.set(cfg.laserRot.x, cfg.laserRot.y, cfg.laserRot.z);
                 this._laserGroup.scale.setScalar(cfg.laserScale);
             } else {
+                this._restoreHiddenIronSights();
                 if (this._opticGroup.parent) this._opticGroup.parent.remove(this._opticGroup);
                 if (this._laserGroup.parent) this._laserGroup.parent.remove(this._laserGroup);
                 this._opticGroup.visible = false;
@@ -1019,9 +1088,28 @@
                 return;
             }
 
-            const specs = wMod.constructor && wMod.constructor.name === 'WeaponM4Urgi'
-                ? global.TacticalWarfare && global.TacticalWarfare.M4_URGI_SPECS
-                : null;
+            const targetId = this.activeWeaponId + ':' + (wMod.rootGroup.uuid || '');
+            if (this._restRootTargetId !== targetId && this._restRootPos) {
+                this._restRootPos.copy(wMod.rootGroup.position);
+                this._restRootTargetId = targetId;
+            }
+
+            if (!this.isAiming && this._wasAiming && this._restRootPos) {
+                const releaseAlpha = clamp(1 - Math.exp(-22 * dt), 0, 1);
+                wMod.rootGroup.position.x = lerp(wMod.rootGroup.position.x, this._restRootPos.x, releaseAlpha);
+                wMod.rootGroup.position.y = lerp(wMod.rootGroup.position.y, this._restRootPos.y, releaseAlpha);
+                wMod.rootGroup.position.z = lerp(wMod.rootGroup.position.z, this._restRootPos.z, releaseAlpha);
+                this._wasAiming = this.isAiming;
+                return;
+            }
+
+            if (!this.isAiming || !this._restRootPos) {
+                this._wasAiming = this.isAiming;
+                return;
+            }
+
+            const cfg = MOUNT_CONFIGS[this.activeWeaponId] || MOUNT_CONFIGS.M4A1;
+            const adsOff = cfg.adsOffset || { x: 0, y: 0, z: -0.04 };
 
             wMod.rootGroup.updateMatrixWorld(true);
             this._sightCenterAnchor.getWorldPosition(this._tmpOrigin);
@@ -1031,23 +1119,24 @@
                 parentObj.worldToLocal(this._tmpOrigin);
             }
 
-            if (this.isAiming) {
-                const aimZ = specs && specs.adsPosition ? specs.adsPosition.z : -0.295;
-                const deltaX = -this._tmpOrigin.x;
-                const deltaY = -this._tmpOrigin.y;
-                const deltaZ = aimZ - this._tmpOrigin.z;
+            const desiredX = this._restRootPos.x - this._tmpOrigin.x + adsOff.x;
+            const desiredY = this._restRootPos.y - this._tmpOrigin.y + adsOff.y;
+            const desiredZ = Math.min(this._restRootPos.z, this._restRootPos.z - this._tmpOrigin.z + adsOff.z);
 
-                const alpha = clamp(1 - Math.exp(-26 * dt), 0, 1);
-                wMod.rootGroup.position.x = lerp(wMod.rootGroup.position.x, wMod.rootGroup.position.x + deltaX, alpha);
-                wMod.rootGroup.position.y = lerp(wMod.rootGroup.position.y, wMod.rootGroup.position.y + deltaY, alpha);
-                wMod.rootGroup.position.z = lerp(wMod.rootGroup.position.z, wMod.rootGroup.position.z + deltaZ, alpha);
-            }
+            const alpha = clamp(1 - Math.exp(-20 * dt), 0, 1);
+            wMod.rootGroup.position.x = lerp(wMod.rootGroup.position.x, desiredX, alpha);
+            wMod.rootGroup.position.y = lerp(wMod.rootGroup.position.y, desiredY, alpha);
+            wMod.rootGroup.position.z = lerp(wMod.rootGroup.position.z, desiredZ, alpha);
 
             this._wasAiming = this.isAiming;
         }
 
         _updateScopeReticleAndFov(dt) {
-            const isSniper = this.activeWeaponId === 'AX50' && this._isSniperScopeEquipped();
+            const phase = GameState && typeof GameState.get === 'function'
+                ? String(GameState.get('phase', 'lobby')).toLowerCase()
+                : 'lobby';
+            const inCombat = phase === 'combat';
+            const isSniper = inCombat && this.activeWeaponId === 'AX50' && this._isSniperScopeEquipped();
             const showReticleOverlay = Boolean(this.isAiming && isSniper);
 
             if (this._scopeOverlayEl) {
@@ -1058,11 +1147,15 @@
                 if (this._baseFov === null) {
                     this._baseFov = this.camera.fov;
                 }
-                const targetFov = showReticleOverlay
-                    ? Math.max(12, this._baseFov * 0.24)
-                    : (this.isAiming ? this._baseFov * 0.74 : this._baseFov);
+                const cfg = MOUNT_CONFIGS[this.activeWeaponId] || MOUNT_CONFIGS.M4A1;
+                const factor = typeof cfg.fovFactor === 'number' ? cfg.fovFactor : 0.78;
+                const minFov = isSniper ? 24 : 38;
 
-                const nextFov = lerp(this.camera.fov, targetFov, clamp(1 - Math.exp(-18 * dt), 0, 1));
+                const targetFov = (inCombat && this.isAiming)
+                    ? Math.max(minFov, this._baseFov * factor)
+                    : this._baseFov;
+
+                const nextFov = lerp(this.camera.fov, targetFov, clamp(1 - Math.exp(-16 * dt), 0, 1));
                 if (Math.abs(nextFov - this.camera.fov) > 0.01) {
                     this.camera.fov = nextFov;
                     if (typeof this.camera.updateProjectionMatrix === 'function') {
@@ -1150,6 +1243,7 @@
         setWeapon(weaponId) {
             if (!weaponId) return;
             this.activeWeaponId = String(weaponId);
+            this._restRootTargetId = null;
             this._syncAttachmentsFromState();
             this._reparentToActiveWeapon();
         }
@@ -1212,6 +1306,9 @@
         }
 
         clear() {
+            this._restoreHiddenIronSights();
+            this._restRootTargetId = null;
+
             if (this._opticGroup && this._opticGroup.parent) {
                 this._opticGroup.parent.remove(this._opticGroup);
             }
