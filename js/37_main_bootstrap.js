@@ -815,10 +815,6 @@
                 TacticalWarfare.UiHudCustomizer.init(opts.hudCustom || {});
             }
 
-            if (TacticalWarfare.CustomUiSystem && typeof TacticalWarfare.CustomUiSystem.init === 'function') {
-                TacticalWarfare.CustomUiSystem.init();
-            }
-
             if (TacticalWarfare.UiSettingsModal && typeof TacticalWarfare.UiSettingsModal.init === 'function') {
                 TacticalWarfare.UiSettingsModal.init(opts.settingsModal || {});
             }
@@ -1279,6 +1275,10 @@
             const dt = clamp(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
             const phase = this._getCurrentPhase();
             const isFiringRange = this._isFiringRangeMode();
+
+            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.applyElementLayouts === 'function') {
+                TacticalWarfare.UiHudCustomizer.applyElementLayouts();
+            }
 
             const isLobbyActive = phase === 'lobby' &&
                 TacticalWarfare.UiLobby3d &&
