@@ -899,6 +899,29 @@
         _bindEvents() {
             if (!EventBus || !Events) return;
 
+            const fireEvents = [
+                Events.WEAPON_FIRE,
+                Events.WEAPON_SHOOT,
+                Events.FIRE_WEAPON,
+                Events.BALLISTICS_FIRE,
+                Events.SHOT_FIRED,
+                'weapon:fire',
+                'weapon:shoot',
+                'fire:weapon'
+            ].filter(Boolean);
+
+            for (let i = 0; i < fireEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(fireEvents[i], (payload) => {
+                        const optMod = TacticalWarfare.WeaponOpticsLaser;
+                        if (optMod && typeof optMod._triggerFireRecoilPulse === 'function') {
+                            const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
+                            optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
+                        }
+                    })
+                );
+            }
+
             if (Events.GAME_OVER) {
                 this._unsubscribers.push(
                     EventBus.on(Events.GAME_OVER, () => {
