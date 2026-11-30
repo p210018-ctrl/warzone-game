@@ -13,10 +13,10 @@
         X16: ['WeaponPistolX16', 'WeaponX16', 'X16']
     });
 
-    // 紅點鏡再增高，配合骨架式嫁接橋撐起鏡筒高度
+    // 貼合槍身導軌高度，配合內部骨架式嫁接橋撐起紅點鏡而不飄空
     const MOUNT_CONFIGS = Object.freeze({
         M4A1: {
-            opticPos: { x: 0.0, y: 0.058, z: -0.042 },
+            opticPos: { x: 0.0, y: 0.036, z: -0.042 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 1.0,
             laserPos: { x: 0.032, y: 0.014, z: -0.345 },
@@ -25,7 +25,7 @@
             fovFactor: 0.80
         },
         MP5: {
-            opticPos: { x: 0.0, y: 0.052, z: -0.068 },
+            opticPos: { x: 0.0, y: 0.034, z: -0.068 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 0.94,
             laserPos: { x: 0.026, y: 0.013, z: -0.265 },
@@ -34,7 +34,7 @@
             fovFactor: 0.82
         },
         AX50: {
-            opticPos: { x: 0.0, y: 0.046, z: -0.088 },
+            opticPos: { x: 0.0, y: 0.040, z: -0.088 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 1.0,
             laserPos: { x: 0.030, y: 0.014, z: -0.455 },
@@ -43,7 +43,7 @@
             fovFactor: 0.92
         },
         X16: {
-            opticPos: { x: 0.0, y: 0.034, z: -0.068 },
+            opticPos: { x: 0.0, y: 0.024, z: -0.068 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 0.62,
             laserPos: { x: 0.0165, y: -0.004, z: -0.118 },
@@ -270,6 +270,7 @@
 
             this._opticGroup = null;
             this._redDotAssembly = null;
+            this._redDotCenterY = 0.025;
             this._sniperScopeAssembly = null;
             this._sniperOcularAnchor = null;
             this._redDotReticleMesh = null;
@@ -320,6 +321,8 @@
             this._tmpScopeQuat = null;
             this._tmpEuler = null;
             this._tmpPrevEuler = null;
+            this._tmpAnchorWorld = null;
+            this._tmpProj = null;
         }
 
         _trackGeo(geo) {
@@ -361,6 +364,8 @@
             this._tmpScopeQuat = new THREE.Quaternion();
             this._tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
             this._tmpPrevEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+            this._tmpAnchorWorld = new THREE.Vector3();
+            this._tmpProj = new THREE.Vector3();
             this._lastCamPos = new THREE.Vector3();
             this._lastCamQuat = new THREE.Quaternion();
             this._hasCamPrev = false;
@@ -576,112 +581,108 @@
             opticGroup.name = 'WeaponOpticPrecisionGroup';
             opticGroup.visible = false;
 
-            // 骨架式高座嫁接橋 + 增高圓筒紅點鏡
+            // 骨架式高座嫁接橋 + 緊貼座頂的圓筒紅點鏡（底部 y=0 貼合導軌，不飄空）
             const redDotAssembly = new THREE.Group();
             redDotAssembly.name = 'SkeletonRiserRedDotAssembly';
 
-            // 嫁接橋高度與鏡筒中心（大幅增高，下方留出明顯骨架鏤空窗）
-            const riserTopY = 0.026;
-            const dotCenterY = 0.041;
+            const riserTopY = 0.014;
+            const dotCenterY = riserTopY + 0.0125;
+            this._redDotCenterY = dotCenterY;
 
-            // 1) 骨架底部導軌夾座（前後兩段夾腳，中間留空）
-            for (const fz of [-0.024, 0.024]) {
+            // 1) 前後骨架夾腳（底部 y=0 直接貼合導軌）
+            for (const fz of [-0.023, 0.023]) {
                 const footClamp = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.033, 0.005, 0.016)),
+                    this._trackGeo(new THREE.BoxGeometry(0.032, 0.004, 0.014)),
                     hoodMat
                 );
                 footClamp.name = 'SkeletonFootClamp';
-                footClamp.position.set(0, 0.0025, fz);
+                footClamp.position.set(0, 0.002, fz);
                 redDotAssembly.add(footClamp);
             }
 
-            // 快拆撥桿與橫向鎖栓
-            for (const lx of [-0.0175, 0.0175]) {
+            // 快拆鎖扣與橫向螺絲
+            for (const lx of [-0.017, 0.017]) {
                 const qdLever = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.007, 0.020)),
+                    this._trackGeo(new THREE.BoxGeometry(0.0034, 0.006, 0.018)),
                     hardwareMat
                 );
-                qdLever.position.set(lx, 0.0055, 0.006);
+                qdLever.position.set(lx, 0.0045, 0.005);
                 redDotAssembly.add(qdLever);
 
                 const crossPin = new THREE.Mesh(
-                    this._trackGeo(new THREE.CylinderGeometry(0.0021, 0.0021, 0.005, 12)).rotateZ(Math.PI / 2),
+                    this._trackGeo(new THREE.CylinderGeometry(0.0019, 0.0019, 0.0045, 12)).rotateZ(Math.PI / 2),
                     hardwareMat
                 );
-                crossPin.position.set(lx, 0.014, -0.024);
+                crossPin.position.set(lx, 0.008, -0.023);
                 redDotAssembly.add(crossPin);
             }
 
-            // 2) 骨架式側樑與斜撐（左右各：前柱、後柱、頂橫樑、中段斜撐，形成骨架 truss）
-            for (const sx of [-0.0135, 0.0135]) {
-                // 前立柱
+            // 2) 左右骨架立柱、頂樑與斜撐（鏤空骨架結構）
+            for (const sx of [-0.013, 0.013]) {
                 const frontStrut = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0044, 0.021, 0.007)),
+                    this._trackGeo(new THREE.BoxGeometry(0.004, riserTopY, 0.006)),
                     skeletonMat
                 );
                 frontStrut.name = 'SkeletonFrontStrut';
-                frontStrut.position.set(sx, 0.0155, -0.025);
+                frontStrut.position.set(sx, riserTopY * 0.5, -0.024);
                 redDotAssembly.add(frontStrut);
 
-                // 後立柱
                 const rearStrut = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0044, 0.021, 0.007)),
+                    this._trackGeo(new THREE.BoxGeometry(0.004, riserTopY, 0.006)),
                     skeletonMat
                 );
                 rearStrut.name = 'SkeletonRearStrut';
-                rearStrut.position.set(sx, 0.0155, 0.025);
+                rearStrut.position.set(sx, riserTopY * 0.5, 0.024);
                 redDotAssembly.add(rearStrut);
 
-                // 頂部骨架橫樑（只走上方邊緣，下方鏤空）
                 const topRailBeam = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0044, 0.0042, 0.058)),
+                    this._trackGeo(new THREE.BoxGeometry(0.004, 0.0035, 0.055)),
                     skeletonMat
                 );
                 topRailBeam.name = 'SkeletonTopBeam';
-                topRailBeam.position.set(sx, riserTopY - 0.002, 0);
+                topRailBeam.position.set(sx, riserTopY - 0.00175, 0);
                 redDotAssembly.add(topRailBeam);
 
-                // 骨架斜撐筋（從前下斜向後上，典型的 Skeletonized Mount 造型）
                 const diagBrace = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.0036, 0.054)),
+                    this._trackGeo(new THREE.BoxGeometry(0.0034, 0.0032, 0.050)),
                     skeletonMat
                 );
                 diagBrace.name = 'SkeletonDiagonalBrace';
-                diagBrace.position.set(sx, 0.015, 0);
-                diagBrace.rotation.x = -0.36;
+                diagBrace.position.set(sx, riserTopY * 0.52, 0);
+                diagBrace.rotation.x = -0.26;
                 redDotAssembly.add(diagBrace);
             }
 
-            // 骨架頂板（前後兩塊小平台接住紅點底座，中段開窗）
-            for (const pz of [-0.021, 0.021]) {
+            // 前後骨架承托台
+            for (const pz of [-0.019, 0.019]) {
                 const topPad = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.030, 0.004, 0.016)),
+                    this._trackGeo(new THREE.BoxGeometry(0.028, 0.0035, 0.014)),
                     hoodMat
                 );
                 topPad.position.set(0, riserTopY, pz);
                 redDotAssembly.add(topPad);
             }
 
-            // 3) 圓筒紅點鏡本體（架在增高的骨架座上）
-            for (const sz of [-0.013, 0.013]) {
+            // 3) 圓筒紅點鏡本體（緊貼骨架座）
+            for (const sz of [-0.012, 0.012]) {
                 const cradle = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.018, 0.012, 0.012)),
+                    this._trackGeo(new THREE.BoxGeometry(0.017, 0.009, 0.011)),
                     hoodMat
                 );
-                cradle.position.set(0, riserTopY + 0.005, sz);
+                cradle.position.set(0, riserTopY + 0.0035, sz);
                 redDotAssembly.add(cradle);
             }
 
             const dotBodyTube = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0155, 0.0155, 0.056, 28, 1, true)).rotateX(Math.PI / 2),
+                this._trackGeo(new THREE.CylinderGeometry(0.0135, 0.0135, 0.052, 28, 1, true)).rotateX(Math.PI / 2),
                 hoodMat
             );
             dotBodyTube.position.set(0, dotCenterY, 0);
             redDotAssembly.add(dotBodyTube);
 
-            for (const fz of [-0.028, 0.028]) {
+            for (const fz of [-0.026, 0.026]) {
                 const rim = new THREE.Mesh(
-                    this._trackGeo(new THREE.TorusGeometry(0.0152, 0.0014, 12, 28)),
+                    this._trackGeo(new THREE.TorusGeometry(0.0132, 0.0013, 12, 28)),
                     hardwareMat
                 );
                 rim.position.set(0, dotCenterY, fz);
@@ -689,31 +690,31 @@
             }
 
             const dotWindCap = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.006, 18)).rotateZ(Math.PI / 2),
+                this._trackGeo(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0055, 18)).rotateZ(Math.PI / 2),
                 hardwareMat
             );
-            dotWindCap.position.set(0.0185, dotCenterY, 0.0);
+            dotWindCap.position.set(0.016, dotCenterY, 0.0);
             redDotAssembly.add(dotWindCap);
 
             const dotElevCap = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.006, 18)),
+                this._trackGeo(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0055, 18)),
                 hardwareMat
             );
-            dotElevCap.position.set(0.0, dotCenterY + 0.0185, 0.0);
+            dotElevCap.position.set(0.0, dotCenterY + 0.016, 0.0);
             redDotAssembly.add(dotElevCap);
 
             const dotGlass = new THREE.Mesh(
-                this._trackGeo(new THREE.CircleGeometry(0.0138, 24)),
+                this._trackGeo(new THREE.CircleGeometry(0.012, 24)),
                 redDotGlassMat
             );
             dotGlass.name = 'RedDotCoatedLens';
-            dotGlass.position.set(0, dotCenterY, 0.0265);
+            dotGlass.position.set(0, dotCenterY, 0.0245);
             dotGlass.renderOrder = 10;
             redDotAssembly.add(dotGlass);
             this._redDotGlassMesh = dotGlass;
 
             const dotReticle = new THREE.Mesh(
-                this._trackGeo(new THREE.PlaneGeometry(0.019, 0.019)),
+                this._trackGeo(new THREE.PlaneGeometry(0.017, 0.017)),
                 redDotMat
             );
             dotReticle.name = 'RedDotCrispReticle';
@@ -908,7 +909,7 @@
 
             const ocularAnchor = new THREE.Object3D();
             ocularAnchor.name = 'SniperScopeOpticalAxisAnchor';
-            ocularAnchor.position.set(0, scopeAxisY, 0.116);
+            ocularAnchor.position.set(0, scopeAxisY, 0.112);
             sniperAssembly.add(ocularAnchor);
             this._sniperOcularAnchor = ocularAnchor;
 
@@ -1159,7 +1160,7 @@
             }
 
             el.innerHTML = [
-                '<div id="tw-sniper-scope-window" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:42vmin;height:42vmin;border-radius:50%;border:6px solid rgba(18,22,26,0.95);box-shadow:0 0 0 2px rgba(95,190,170,0.32),inset 0 0 24px rgba(0,0,0,0.75),0 8px 28px rgba(0,0,0,0.45);overflow:hidden;background:rgba(10,20,18,0.12);">',
+                '<div id="tw-sniper-scope-window" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:28vmin;height:28vmin;border-radius:50%;border:5px solid rgba(18,22,26,0.95);box-shadow:0 0 0 2px rgba(95,190,170,0.32),inset 0 0 20px rgba(0,0,0,0.75),0 6px 20px rgba(0,0,0,0.45);overflow:hidden;background:rgba(10,20,18,0.12);">',
                 '<img id="tw-sniper-zoom-feed" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1;filter:contrast(1.06) saturate(1.06);" />',
                 '<svg viewBox="0 0 400 400" style="position:relative;z-index:2;width:100%;height:100%;">',
                 '<circle cx="200" cy="200" r="196" fill="none" stroke="rgba(12,16,20,0.78)" stroke-width="6"/>',
@@ -1188,59 +1189,63 @@
             this._firePhase = 0;
         }
 
-        // 結合開槍脈衝、武器後座力／相機變化量，驅動狙擊鏡框與鏡內畫面同步震動
-        _sampleRecoilAndShake(dt) {
+        // 投影 3D 狙擊鏡目鏡錨點到螢幕座標，並疊加後座力／震動偏移
+        _positionScopeWindowOnOcular(dt) {
+            if (!this._scopeWindowBoxEl) return;
+
             this._firePhase += dt * 42.0;
             if (this._firePulse > 0) {
                 this._firePulse = Math.max(0, this._firePulse - dt * 6.8);
             }
 
-            let kickX = 0;
-            let kickY = 0;
-
+            let shakeX = 0;
+            let shakeY = 0;
             if (this._firePulse > 0.001) {
                 const env = this._firePulse;
-                kickX += Math.sin(this._firePhase * 1.45) * 18.0 * env;
-                kickY += (-Math.abs(Math.sin(this._firePhase * 0.9)) * 22.0 + Math.cos(this._firePhase * 2.1) * 8.0) * env;
+                shakeX = Math.sin(this._firePhase * 1.45) * 14.0 * env;
+                shakeY = (-Math.abs(Math.sin(this._firePhase * 0.9)) * 18.0 + Math.cos(this._firePhase * 2.1) * 6.0) * env;
             }
 
             const wMod = resolveWeaponModule(this.activeWeaponId);
             if (wMod) {
                 const wGroup = wMod.weaponBodyGroup || wMod.rootGroup;
                 if (wGroup && wGroup.position) {
-                    const rz = typeof wGroup.position.z === 'number' ? wGroup.position.z : 0;
-                    const ry = typeof wGroup.position.y === 'number' ? wGroup.position.y : 0;
-                    kickY += clamp(rz * 120 + ry * 120, -24, 24);
+                    shakeY += clamp((wGroup.position.z || 0) * 110 + (wGroup.position.y || 0) * 110, -20, 20);
                 }
                 if (wGroup && wGroup.rotation) {
-                    kickY += clamp((wGroup.rotation.x || 0) * 65, -22, 22);
-                    kickX += clamp(-(wGroup.rotation.y || 0) * 65, -22, 22);
+                    shakeY += clamp((wGroup.rotation.x || 0) * 55, -18, 18);
+                    shakeX += clamp(-(wGroup.rotation.y || 0) * 55, -18, 18);
                 }
             }
 
-            this.camera.getWorldPosition(this._tmpScopePos);
-            this.camera.getWorldQuaternion(this._tmpScopeQuat);
+            const followT = clamp(1 - Math.exp(-42 * dt), 0, 1);
+            this._shakeOffsetX = lerp(this._shakeOffsetX, clamp(shakeX, -28, 28), followT);
+            this._shakeOffsetY = lerp(this._shakeOffsetY, clamp(shakeY, -28, 28), followT);
 
-            if (this._hasCamPrev) {
-                this._tmpEuler.setFromQuaternion(this._tmpScopeQuat, 'YXZ');
-                this._tmpPrevEuler.setFromQuaternion(this._lastCamQuat, 'YXZ');
-                const dyaw = this._tmpEuler.y - this._tmpPrevEuler.y;
-                const dpitch = this._tmpEuler.x - this._tmpPrevEuler.x;
-                const dposY = this._tmpScopePos.y - this._lastCamPos.y;
+            const vw = typeof global.innerWidth === 'number' && global.innerWidth > 0 ? global.innerWidth : 1280;
+            const vh = typeof global.innerHeight === 'number' && global.innerHeight > 0 ? global.innerHeight : 720;
 
-                kickX += clamp(-dyaw * 420, -28, 28);
-                kickY += clamp((dpitch * 420) - (dposY * 260), -28, 28);
-            } else {
-                this._hasCamPrev = true;
+            let screenX = vw * 0.5;
+            let screenY = vh * 0.5;
+
+            const projCam = this.weaponParent || this.camera;
+            if (this._sniperOcularAnchor && projCam && typeof projCam.updateMatrixWorld === 'function') {
+                this._sniperOcularAnchor.updateMatrixWorld(true);
+                projCam.updateMatrixWorld(true);
+                this._sniperOcularAnchor.getWorldPosition(this._tmpAnchorWorld);
+                this._tmpProj.copy(this._tmpAnchorWorld).project(projCam);
+
+                if (Number.isFinite(this._tmpProj.x) && Number.isFinite(this._tmpProj.y)) {
+                    const px = (this._tmpProj.x * 0.5 + 0.5) * vw;
+                    const py = (-this._tmpProj.y * 0.5 + 0.5) * vh;
+                    screenX = clamp(px, vw * 0.15, vw * 0.85);
+                    screenY = clamp(py, vh * 0.15, vh * 0.85);
+                }
             }
-            this._lastCamPos.copy(this._tmpScopePos);
-            this._lastCamQuat.copy(this._tmpScopeQuat);
 
-            const targetX = clamp(kickX, -38, 38);
-            const targetY = clamp(kickY, -38, 38);
-            const followT = clamp(1 - Math.exp(-45 * dt), 0, 1);
-            this._shakeOffsetX = lerp(this._shakeOffsetX, targetX, followT);
-            this._shakeOffsetY = lerp(this._shakeOffsetY, targetY, followT);
+            this._scopeWindowBoxEl.style.left = (screenX + this._shakeOffsetX).toFixed(1) + 'px';
+            this._scopeWindowBoxEl.style.top = (screenY + this._shakeOffsetY).toFixed(1) + 'px';
+            this._scopeWindowBoxEl.style.transform = 'translate(-50%, -50%)';
         }
 
         _renderOpticalMagnification(isSniperZoom, dt) {
@@ -1259,6 +1264,8 @@
                 this._scopeZoomImgEl.style.display = 'block';
             }
 
+            this._positionScopeWindowOnOcular(dt);
+
             const THREE = global.THREE;
             if (!THREE || !this.scene || !this.camera || !this.renderer || !this._scopeZoomCamera || !this._scopeRenderTarget) {
                 return;
@@ -1269,17 +1276,13 @@
             }
 
             this.camera.updateMatrixWorld(true);
-            this._sampleRecoilAndShake(dt);
-
-            if (this._scopeWindowBoxEl) {
-                this._scopeWindowBoxEl.style.transform =
-                    'translate(calc(-50% + ' + this._shakeOffsetX.toFixed(1) + 'px), calc(-50% + ' + this._shakeOffsetY.toFixed(1) + 'px))';
-            }
+            this.camera.getWorldPosition(this._tmpScopePos);
+            this.camera.getWorldQuaternion(this._tmpScopeQuat);
 
             this._scopeZoomCamera.position.copy(this._tmpScopePos);
             this._scopeZoomCamera.quaternion.copy(this._tmpScopeQuat);
-            this._scopeZoomCamera.rotateY(this._shakeOffsetX * 0.00055);
-            this._scopeZoomCamera.rotateX(-this._shakeOffsetY * 0.00055);
+            this._scopeZoomCamera.rotateY(this._shakeOffsetX * 0.0005);
+            this._scopeZoomCamera.rotateX(-this._shakeOffsetY * 0.0005);
             this._scopeZoomCamera.fov = 11.5;
             this._scopeZoomCamera.aspect = 1;
             this._scopeZoomCamera.updateProjectionMatrix();
@@ -1457,7 +1460,7 @@
                 this._redDotReticleMesh.scale.setScalar(pulse);
                 if (this.camera && this.camera.rotation) {
                     this._redDotReticleMesh.position.x = clamp(-this.camera.rotation.y * 0.0035, -0.0035, 0.0035);
-                    this._redDotReticleMesh.position.y = 0.041 + clamp(this.camera.rotation.x * 0.0035, -0.003, 0.003);
+                    this._redDotReticleMesh.position.y = this._redDotCenterY + clamp(this.camera.rotation.x * 0.0035, -0.003, 0.003);
                 }
             }
         }
