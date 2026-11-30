@@ -100,7 +100,7 @@
             if (opticsMod && typeof opticsMod.getAttachments === 'function') {
                 return opticsMod.getAttachments(wId);
             }
-            return { optic: 'red_dot', laser: 'laser_box' };
+            return { optic: null, laser: null };
         }
 
         _syncStateFromStore() {
@@ -162,7 +162,7 @@
             lobby.style.cssText = [
                 'position:fixed',
                 'inset:0',
-                'z-index:700',
+                'z-index:900',
                 'display:flex',
                 'flex-direction:column',
                 'justify-content:space-between',
@@ -210,7 +210,7 @@
             gameOver.style.cssText = [
                 'position:fixed',
                 'inset:0',
-                'z-index:760',
+                'z-index:960',
                 'display:none',
                 'align-items:center',
                 'justify-content:center',
@@ -242,7 +242,7 @@
                 'position:fixed',
                 'top:16px',
                 'right:185px',
-                'z-index:650',
+                'z-index:850',
                 'display:none',
                 'gap:8px',
                 'font-family:system-ui,-apple-system,sans-serif'
@@ -411,6 +411,22 @@
         }
 
         _bindDomEvents(doc) {
+            const handleCaptureDeployClick = (ev) => {
+                const target = ev.target;
+                if (!target) return;
+                if (this._lobbyOverlay && this._lobbyOverlay.contains(target)) return;
+                if (this._gameOverOverlay && this._gameOverOverlay.contains(target)) return;
+                const btn = target.closest ? target.closest('button, [role="button"]') : null;
+                if (!btn) return;
+                const txt = (btn.textContent || '').trim();
+                if (txt.indexOf('投入戰場') !== -1 || txt.indexOf('DEPLOY') !== -1) {
+                    ev.preventDefault();
+                    ev.stopImmediatePropagation();
+                    this._activeTab = 'home';
+                    this.returnToLobby();
+                }
+            };
+
             const handleActionClick = (ev) => {
                 const btn = ev.target && ev.target.closest ? ev.target.closest('[data-rt]') : null;
                 if (!btn) return;
@@ -422,7 +438,7 @@
                 } else if (action === 'range') {
                     this._isRangeMode = true;
                     this.selectMap('firing_range', true);
-                    this.startCombat(1);
+                    this.startCombat(1, { isFiringRange: true, mapId: 'firing_range' });
                 } else if (action === 'lobby') {
                     this._isRangeMode = false;
                     this.returnToLobby();
@@ -472,17 +488,19 @@
                 this.dispose();
             };
 
+            doc.addEventListener('click', handleCaptureDeployClick, true);
             doc.addEventListener('click', handleActionClick);
             doc.addEventListener('visibilitychange', handleVisibilityChange);
             global.addEventListener('blur', handleWindowBlur);
             global.addEventListener('focus', handleWindowFocus);
             global.addEventListener('pagehide', handlePageHide);
 
-            this._domListeners.push({ target: doc, name: 'click', fn: handleActionClick });
-            this._domListeners.push({ target: doc, name: 'visibilitychange', fn: handleVisibilityChange });
-            this._domListeners.push({ target: global, name: 'blur', fn: handleWindowBlur });
-            this._domListeners.push({ target: global, name: 'focus', fn: handleWindowFocus });
-            this._domListeners.push({ target: global, name: 'pagehide', fn: handlePageHide });
+            this._domListeners.push({ target: doc, name: 'click', fn: handleCaptureDeployClick, capture: true });
+            this._domListeners.push({ target: doc, name: 'click', fn: handleActionClick, capture: false });
+            this._domListeners.push({ target: doc, name: 'visibilitychange', fn: handleVisibilityChange, capture: false });
+            this._domListeners.push({ target: global, name: 'blur', fn: handleWindowBlur, capture: false });
+            this._domListeners.push({ target: global, name: 'focus', fn: handleWindowFocus, capture: false });
+            this._domListeners.push({ target: global, name: 'pagehide', fn: handlePageHide, capture: false });
         }
 
         _bindBusEvents() {
@@ -599,7 +617,12 @@
             this._syncInputController(isCombat);
         }
 
-        startCombat(waveNumber) {
+        startCombat(waveNumber, opts) {
+            const cfg = Object.assign({
+                isFiringRange: this._isRangeMode,
+                mapId: this._selectedMapId
+            }, opts || {});
+
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch({ phase: 'combat' }, true);
             }
@@ -611,7 +634,7 @@
                 this.bootstrap.setPaused(false);
             }
             if (this.bootstrap && typeof this.bootstrap.startCombat === 'function') {
-                this.bootstrap.startCombat(waveNumber || 1);
+                this.bootstrap.startCombat(waveNumber || 1, cfg);
             }
 
             this._syncOverlayForPhase('combat');
@@ -719,7 +742,7 @@
             for (let i = 0; i < this._domListeners.length; i = i + 1) {
                 const item = this._domListeners[i];
                 if (item && item.target && item.fn) {
-                    item.target.removeEventListener(item.name, item.fn);
+                    item.target.removeEventListener(item.name, item.fn, Boolean(item.capture));
                 }
             }
             this._domListeners = [];
