@@ -394,13 +394,17 @@
 
         _syncPlayerMovementState(moveRes, isSprinting, bobArg, dt) {
             const stepDt = clamp(typeof dt === 'number' ? dt : 0.016, 0.0001, 0.1);
+            const isProne = Boolean(moveRes && moveRes.isProne);
+            const isDiving = Boolean(moveRes && moveRes.isDiving);
+            const isCrouching = Boolean(moveRes && moveRes.isCrouching);
+            const isSliding = Boolean(moveRes && moveRes.isSliding);
 
             let rawSpeed = 0;
             if (moveRes && typeof moveRes.speedRatio === 'number' && !Number.isNaN(moveRes.speedRatio)) {
                 rawSpeed = clamp(moveRes.speedRatio, 0, 1.5);
             } else if (moveRes && moveRes.velocity && typeof moveRes.velocity.x === 'number' && typeof moveRes.velocity.z === 'number') {
                 const horizSpeed = Math.hypot(moveRes.velocity.x, moveRes.velocity.z);
-                rawSpeed = clamp(horizSpeed / (isSprinting ? 7.5 : 4.8), 0, 1.5);
+                rawSpeed = clamp(horizSpeed / (isSprinting ? 9.6 : 6.2), 0, 1.5);
             } else if (bobArg) {
                 const bobMag = Math.hypot(bobArg.x || 0, bobArg.y || 0);
                 if (bobMag > 0.00015) {
@@ -408,16 +412,16 @@
                 }
             }
 
-            if (rawSpeed <= 0.02 && ((moveRes && moveRes.isMoving) || isSprinting)) {
-                rawSpeed = isSprinting ? 1.15 : 0.72;
+            if (rawSpeed <= 0.02 && ((moveRes && moveRes.isMoving) || isSprinting || isDiving)) {
+                rawSpeed = isDiving ? 1.25 : (isSprinting ? 1.15 : 0.72);
             }
 
             this._smoothSpeedRatio = lerp(this._smoothSpeedRatio, rawSpeed, clamp(1 - Math.exp(-6.5 * stepDt), 0, 1));
             const speedRatio = this._smoothSpeedRatio > 0.01 ? this._smoothSpeedRatio : 0;
-            const isMoving = Boolean((moveRes && moveRes.isMoving) || speedRatio > 0.05);
-            const sprintActive = Boolean(isSprinting && isMoving);
+            const isMoving = Boolean((moveRes && moveRes.isMoving) || speedRatio > 0.05 || isDiving);
+            const sprintActive = Boolean(isSprinting && isMoving && !isProne && !isDiving);
 
-            const freqHz = sprintActive ? 1.15 : 0.95;
+            const freqHz = sprintActive ? 1.15 : (isProne ? 0.65 : 0.95);
             this._spearPhase += stepDt * freqHz * Math.PI * 2.0;
             const spearThrust = isMoving ? spearCycleWave(this._spearPhase) : 0;
 
@@ -426,6 +430,10 @@
                     speedRatio: speedRatio,
                     isMoving: isMoving,
                     isSprinting: sprintActive,
+                    isCrouching: isCrouching,
+                    isProne: isProne,
+                    isSliding: isSliding,
+                    isDiving: isDiving,
                     spearThrust: Number(spearThrust.toFixed(4))
                 }, true);
             }
@@ -434,6 +442,10 @@
                 speedRatio: speedRatio,
                 isMoving: isMoving,
                 isSprinting: sprintActive,
+                isCrouching: isCrouching,
+                isProne: isProne,
+                isSliding: isSliding,
+                isDiving: isDiving,
                 spearThrust: spearThrust
             };
         }
@@ -1413,6 +1425,10 @@
                         spearThrust: syncedMove.spearThrust,
                         isAiming: isAiming,
                         isSprinting: syncedMove.isSprinting,
+                        isCrouching: syncedMove.isCrouching,
+                        isProne: syncedMove.isProne,
+                        isSliding: syncedMove.isSliding,
+                        isDiving: syncedMove.isDiving,
                         isReloading: isReloading,
                         weaponId: currentWeaponId
                     };
@@ -1433,6 +1449,8 @@
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
+                    isProne: syncedMove.isProne,
+                    isDiving: syncedMove.isDiving,
                     alive: true
                 };
 
