@@ -1,13 +1,8 @@
 /**
  * ============================================================================
  * 32_ui_hud_customizer.js
- * 戰術 HUD 版面、準星樣式與雷達自訂配置管理器（UI HUD Customizer）
+ * 戰術 HUD 版面、準星樣式、雷達與自定義 UI 拖曳配置管理器
  * ============================================================================
- * 職責：
- * 1. 管理準星顏色、線條粗細、間隙、動態散布縮放與雷達／HUD 各區塊顯示參數
- * 2. 支援 localStorage 儲存、讀取與一鍵還原預設配置
- * 3. 在設定變更時更新 GameState 並廣播 HUD_CONFIG_CHANGED 事件通知 HUD 渲染模組
- * 4. 提供查詢與批次套用介面，方便設定面板或測試腳本直接調整 HUD 風格
  */
 (function (global) {
     'use strict';
@@ -21,10 +16,8 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // ------------------------------------------------------------------------
-    // 1. HUD 自訂預設參數與儲存鍵值
-    // ------------------------------------------------------------------------
     const HUD_STORAGE_KEY = 'TacticalWarfare.hudCustomizer.v1';
+    const CUSTOM_UI_STYLE_ID = 'tw-hud-customizer-drag-styles';
 
     const DEFAULT_HUD_CONFIG = Object.freeze({
         crosshair: Object.freeze({
@@ -50,7 +43,8 @@
             tacticalHintsVisible: true,
             hudScale: 1.0,
             hudOpacity: 0.92
-        })
+        }),
+        customElements: Object.freeze({})
     });
 
     function clamp(val, minVal, maxVal) {
@@ -63,48 +57,94 @@
         return val;
     }
 
+    function cloneElementMap(srcMap) {
+        const out = {};
+        if (!srcMap || typeof srcMap !== 'object') {
+            return out;
+        }
+        const keys = Object.keys(srcMap);
+        for (let i = 0; i < keys.length; i = i + 1) {
+            const k = keys[i];
+            const item = srcMap[k];
+            if (!item || typeof item !== 'object') continue;
+            out[k] = {
+                left: typeof item.left === 'number' && Number.isFinite(item.left) ? item.left : null,
+                top: typeof item.top === 'number' && Number.isFinite(item.top) ? item.top : null,
+                scale: clamp(Number(item.scale) || 1.0, 0.5, 2.0),
+                hidden: Boolean(item.hidden)
+            };
+        }
+        return out;
+    }
+
     function cloneConfig(src) {
+        const s = src || DEFAULT_HUD_CONFIG;
+        const ch = s.crosshair || DEFAULT_HUD_CONFIG.crosshair;
+        const rd = s.radar || DEFAULT_HUD_CONFIG.radar;
+        const pn = s.panels || DEFAULT_HUD_CONFIG.panels;
+
         return {
             crosshair: {
-                enabled: Boolean(src.crosshair.enabled),
-                color: String(src.crosshair.color || '#38ef7d'),
-                size: clamp(Number(src.crosshair.size) || 10, 4, 28),
-                thickness: clamp(Number(src.crosshair.thickness) || 2, 1, 6),
-                gap: clamp(Number(src.crosshair.gap) || 6, 0, 24),
-                opacity: clamp(Number(src.crosshair.opacity) ?? 0.92, 0.1, 1.0),
-                dynamicSpread: Boolean(src.crosshair.dynamicSpread)
+                enabled: Boolean(ch.enabled),
+                color: String(ch.color || '#38ef7d'),
+                size: clamp(Number(ch.size) || 10, 4, 28),
+                thickness: clamp(Number(ch.thickness) || 2, 1, 6),
+                gap: clamp(Number(ch.gap) || 6, 0, 24),
+                opacity: clamp(Number(ch.opacity) ?? 0.92, 0.1, 1.0),
+                dynamicSpread: Boolean(ch.dynamicSpread)
             },
             radar: {
-                enabled: Boolean(src.radar.enabled),
-                scale: clamp(Number(src.radar.scale) || 1.0, 0.6, 1.6),
-                range: clamp(Number(src.radar.range) || 42, 18, 90),
-                opacity: clamp(Number(src.radar.opacity) ?? 0.85, 0.15, 1.0),
-                rotateWithPlayer: Boolean(src.radar.rotateWithPlayer)
+                enabled: Boolean(rd.enabled),
+                scale: clamp(Number(rd.scale) || 1.0, 0.6, 1.6),
+                range: clamp(Number(rd.range) || 42, 18, 90),
+                opacity: clamp(Number(rd.opacity) ?? 0.85, 0.15, 1.0),
+                rotateWithPlayer: Boolean(rd.rotateWithPlayer)
             },
             panels: {
-                healthArmorVisible: Boolean(src.panels.healthArmorVisible),
-                ammoWeaponVisible: Boolean(src.panels.ammoWeaponVisible),
-                waveScoreVisible: Boolean(src.panels.waveScoreVisible),
-                tacticalHintsVisible: Boolean(src.panels.tacticalHintsVisible),
-                hudScale: clamp(Number(src.panels.hudScale) || 1.0, 0.7, 1.4),
-                hudOpacity: clamp(Number(src.panels.hudOpacity) ?? 0.92, 0.2, 1.0)
-            }
+                healthArmorVisible: Boolean(pn.healthArmorVisible),
+                ammoWeaponVisible: Boolean(pn.ammoWeaponVisible),
+                waveScoreVisible: Boolean(pn.waveScoreVisible),
+                tacticalHintsVisible: Boolean(pn.tacticalHintsVisible),
+                hudScale: clamp(Number(pn.hudScale) || 1.0, 0.7, 1.4),
+                hudOpacity: clamp(Number(pn.hudOpacity) ?? 0.92, 0.2, 1.0)
+            },
+            customElements: cloneElementMap(s.customElements)
         };
     }
 
-    // ------------------------------------------------------------------------
-    // 2. UiHudCustomizer 主類別
-    // ------------------------------------------------------------------------
+    function injectCustomizerStyles() {
+        const doc = global.document;
+        if (!doc || doc.getElementById(CUSTOM_UI_STYLE_ID)) {
+            return;
+        }
+        const style = doc.createElement('style');
+        style.id = CUSTOM_UI_STYLE_ID;
+        style.textContent = [
+            '.tw-hud-edit-mode [data-custom-ui] {',
+            '    outline: 1.5px dashed rgba(56, 189, 248, 0.9);',
+            '    outline-offset: 2px;',
+            '    cursor: grab;',
+            '    touch-action: none;',
+            '}',
+            '.tw-hud-edit-mode [data-custom-ui]:active {',
+            '    cursor: grabbing;',
+            '}'
+        ].join('\n');
+        doc.head.appendChild(style);
+    }
+
     class UiHudCustomizer {
         constructor() {
             this.initialized = false;
+            this.editMode = false;
             this.config = cloneConfig(DEFAULT_HUD_CONFIG);
             this._unsubscribers = [];
+            this._draggingEl = null;
+            this._dragKey = null;
+            this._dragOffset = { x: 0, y: 0 };
+            this._boundHandlers = {};
         }
 
-        /**
-         * 初始化 HUD 自訂管理器並載入已儲存設定
-         */
         init(options) {
             const opts = options || {};
             this.config = cloneConfig(DEFAULT_HUD_CONFIG);
@@ -117,6 +157,9 @@
                 this.applyPatch(opts.patch, false);
             }
 
+            injectCustomizerStyles();
+            this._bindDragEvents();
+            this.applyElementLayouts();
             this._syncToStateAndBus(false);
 
             if (!this.initialized) {
@@ -141,18 +184,163 @@
             }
         }
 
-        /**
-         * 取得目前 HUD 自訂設定副本
-         */
+        _bindDragEvents() {
+            const doc = global.document;
+            if (!doc || this._boundHandlers.pointerDown) {
+                return;
+            }
+
+            this._boundHandlers.pointerDown = (e) => {
+                if (!this.editMode) return;
+                const target = e.target && e.target.closest ? e.target.closest('[data-custom-ui]') : null;
+                if (!target) return;
+                const key = target.getAttribute('data-custom-ui');
+                if (!key) return;
+
+                const rect = target.getBoundingClientRect();
+                this._draggingEl = target;
+                this._dragKey = key;
+                this._dragOffset.x = e.clientX - rect.left;
+                this._dragOffset.y = e.clientY - rect.top;
+                e.preventDefault();
+            };
+
+            this._boundHandlers.pointerMove = (e) => {
+                if (!this.editMode || !this._draggingEl || !this._dragKey) return;
+                const maxW = global.innerWidth || 1280;
+                const maxH = global.innerHeight || 720;
+                const left = clamp(e.clientX - this._dragOffset.x, 0, Math.max(0, maxW - 48));
+                const top = clamp(e.clientY - this._dragOffset.y, 0, Math.max(0, maxH - 36));
+
+                const prev = this.config.customElements[this._dragKey] || {
+                    scale: 1.0,
+                    hidden: false
+                };
+                this.config.customElements[this._dragKey] = {
+                    left: left,
+                    top: top,
+                    scale: prev.scale,
+                    hidden: prev.hidden
+                };
+                this._applySingleElementLayout(this._draggingEl, this.config.customElements[this._dragKey]);
+            };
+
+            this._boundHandlers.pointerUp = () => {
+                if (this._draggingEl) {
+                    this._draggingEl = null;
+                    this._dragKey = null;
+                    this.saveToStorage();
+                    this._syncToStateAndBus(true);
+                }
+            };
+
+            doc.addEventListener('pointerdown', this._boundHandlers.pointerDown);
+            doc.addEventListener('pointermove', this._boundHandlers.pointerMove);
+            doc.addEventListener('pointerup', this._boundHandlers.pointerUp);
+        }
+
+        setEditMode(active) {
+            this.editMode = Boolean(active);
+            const doc = global.document;
+            if (doc && doc.body) {
+                doc.body.classList.toggle('tw-hud-edit-mode', this.editMode);
+            }
+            if (!this.editMode) {
+                this._draggingEl = null;
+                this._dragKey = null;
+            }
+            return this.editMode;
+        }
+
+        toggleEditMode() {
+            return this.setEditMode(!this.editMode);
+        }
+
+        setElementLayout(key, patch, persist) {
+            if (!key || typeof key !== 'string') return;
+            const cur = this.config.customElements[key] || {
+                left: null,
+                top: null,
+                scale: 1.0,
+                hidden: false
+            };
+            const p = patch || {};
+            this.config.customElements[key] = {
+                left: typeof p.left === 'number' ? p.left : cur.left,
+                top: typeof p.top === 'number' ? p.top : cur.top,
+                scale: typeof p.scale === 'number' ? clamp(p.scale, 0.5, 2.0) : cur.scale,
+                hidden: typeof p.hidden === 'boolean' ? Boolean(p.hidden) : cur.hidden
+            };
+            if (persist !== false) {
+                this.saveToStorage();
+            }
+            this.applyElementLayouts();
+            this._syncToStateAndBus(true);
+        }
+
+        _applySingleElementLayout(el, cfg) {
+            if (!el || !cfg) return;
+            if (typeof cfg.left === 'number' && typeof cfg.top === 'number') {
+                el.style.left = cfg.left + 'px';
+                el.style.top = cfg.top + 'px';
+                el.style.right = 'auto';
+                el.style.bottom = 'auto';
+            }
+            el.style.display = cfg.hidden ? 'none' : '';
+            const sc = typeof cfg.scale === 'number' ? cfg.scale : 1.0;
+            el.style.transform = sc !== 1.0 ? 'scale(' + sc + ')' : '';
+        }
+
+        applyElementLayouts() {
+            const doc = global.document;
+            if (!doc) return;
+            const els = doc.querySelectorAll('[data-custom-ui]');
+            for (let i = 0; i < els.length; i = i + 1) {
+                const el = els[i];
+                const key = el.getAttribute('data-custom-ui');
+                if (key && this.config.customElements[key]) {
+                    this._applySingleElementLayout(el, this.config.customElements[key]);
+                }
+            }
+        }
+
+        triggerAction(actionName) {
+            const ctrl = TacticalWarfare.MultiTouchController || TacticalWarfare.InputController || null;
+            if (!ctrl) return false;
+            if (!ctrl.pressedQueue) ctrl.pressedQueue = {};
+            if (!ctrl.actions) ctrl.actions = {};
+
+            if (actionName === 'jump') {
+                ctrl.pressedQueue.jump = true;
+            } else if (actionName === 'crouchToggle' || actionName === 'crouch') {
+                ctrl.pressedQueue.crouchToggle = true;
+            } else if (actionName === 'proneToggle' || actionName === 'prone') {
+                ctrl.pressedQueue.proneToggle = true;
+                if (typeof ctrl.setProneToggled === 'function') {
+                    ctrl.setProneToggled(!ctrl.actions.prone);
+                } else {
+                    ctrl.actions.prone = !ctrl.actions.prone;
+                }
+            } else if (actionName === 'dive') {
+                ctrl.pressedQueue.dive = true;
+            } else {
+                return false;
+            }
+
+            if (EventBus) {
+                EventBus.emit(Events.INPUT_ACTION || 'input:action', {
+                    action: actionName,
+                    value: true,
+                    source: 'hud_customizer'
+                });
+            }
+            return true;
+        }
+
         getConfig() {
             return cloneConfig(this.config);
         }
 
-        /**
-         * 部分更新準星、雷達或面板設定
-         * @param {Object} partial - { crosshair?: {}, radar?: {}, panels?: {} }
-         * @param {boolean} persist - 是否寫入 localStorage（預設 true）
-         */
         applyPatch(partial, persist) {
             if (!partial || typeof partial !== 'object') {
                 return this.getConfig();
@@ -167,6 +355,17 @@
             if (partial.panels && typeof partial.panels === 'object') {
                 Object.assign(this.config.panels, partial.panels);
             }
+            if (partial.customElements && typeof partial.customElements === 'object') {
+                const keys = Object.keys(partial.customElements);
+                for (let i = 0; i < keys.length; i = i + 1) {
+                    const k = keys[i];
+                    this.config.customElements[k] = Object.assign(
+                        {},
+                        this.config.customElements[k] || { scale: 1.0, hidden: false },
+                        partial.customElements[k] || {}
+                    );
+                }
+            }
 
             this.config = cloneConfig(this.config);
 
@@ -174,17 +373,28 @@
                 this.saveToStorage();
             }
 
+            this.applyElementLayouts();
             this._syncToStateAndBus(true);
             return this.getConfig();
         }
 
-        /**
-         * 還原為預設 HUD 配置
-         */
         resetToDefault(persist) {
             this.config = cloneConfig(DEFAULT_HUD_CONFIG);
             if (persist !== false) {
                 this.saveToStorage();
+            }
+            const doc = global.document;
+            if (doc) {
+                const els = doc.querySelectorAll('[data-custom-ui]');
+                for (let i = 0; i < els.length; i = i + 1) {
+                    const el = els[i];
+                    el.style.left = '';
+                    el.style.top = '';
+                    el.style.right = '';
+                    el.style.bottom = '';
+                    el.style.transform = '';
+                    el.style.display = '';
+                }
             }
             this._syncToStateAndBus(true);
             return this.getConfig();
@@ -216,7 +426,8 @@
                     this.config = cloneConfig({
                         crosshair: Object.assign({}, DEFAULT_HUD_CONFIG.crosshair, parsed.crosshair || {}),
                         radar: Object.assign({}, DEFAULT_HUD_CONFIG.radar, parsed.radar || {}),
-                        panels: Object.assign({}, DEFAULT_HUD_CONFIG.panels, parsed.panels || {})
+                        panels: Object.assign({}, DEFAULT_HUD_CONFIG.panels, parsed.panels || {}),
+                        customElements: Object.assign({}, DEFAULT_HUD_CONFIG.customElements, parsed.customElements || {})
                     });
                     return true;
                 }
@@ -240,6 +451,13 @@
         }
 
         dispose() {
+            this.setEditMode(false);
+            const doc = global.document;
+            if (doc && this._boundHandlers.pointerDown) {
+                doc.removeEventListener('pointerdown', this._boundHandlers.pointerDown);
+                doc.removeEventListener('pointermove', this._boundHandlers.pointerMove);
+                doc.removeEventListener('pointerup', this._boundHandlers.pointerUp);
+            }
             for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
                 if (typeof this._unsubscribers[i] === 'function') {
                     this._unsubscribers[i]();
@@ -250,9 +468,6 @@
         }
     }
 
-    // ------------------------------------------------------------------------
-    // 3. 建立單例並註冊至全域命名空間
-    // ------------------------------------------------------------------------
     const uiHudCustomizerInstance = new UiHudCustomizer();
 
     const moduleExport = {
