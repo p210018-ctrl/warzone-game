@@ -48,6 +48,9 @@
     });
 
     function clamp(val, minVal, maxVal) {
+        if (typeof val !== 'number' || Number.isNaN(val)) {
+            return minVal;
+        }
         if (val < minVal) {
             return minVal;
         }
@@ -121,10 +124,14 @@
         style.id = CUSTOM_UI_STYLE_ID;
         style.textContent = [
             '.tw-hud-edit-mode [data-custom-ui] {',
-            '    outline: 1.5px dashed rgba(56, 189, 248, 0.9);',
+            '    outline: 1.5px dashed rgba(56, 189, 248, 0.92);',
             '    outline-offset: 2px;',
             '    cursor: grab;',
             '    touch-action: none;',
+            '    pointer-events: auto !important;',
+            '}',
+            '.tw-hud-edit-mode [data-custom-ui]:hover {',
+            '    outline-color: rgba(250, 204, 21, 0.95);',
             '}',
             '.tw-hud-edit-mode [data-custom-ui]:active {',
             '    cursor: grabbing;',
@@ -203,22 +210,26 @@
                 this._dragOffset.x = e.clientX - rect.left;
                 this._dragOffset.y = e.clientY - rect.top;
                 e.preventDefault();
+                e.stopPropagation();
             };
 
             this._boundHandlers.pointerMove = (e) => {
                 if (!this.editMode || !this._draggingEl || !this._dragKey) return;
                 const maxW = global.innerWidth || 1280;
                 const maxH = global.innerHeight || 720;
-                const left = clamp(e.clientX - this._dragOffset.x, 0, Math.max(0, maxW - 48));
-                const top = clamp(e.clientY - this._dragOffset.y, 0, Math.max(0, maxH - 36));
+                const rect = this._draggingEl.getBoundingClientRect();
+                const elW = rect.width || 48;
+                const elH = rect.height || 36;
+                const left = clamp(e.clientX - this._dragOffset.x, 0, Math.max(0, maxW - elW));
+                const top = clamp(e.clientY - this._dragOffset.y, 0, Math.max(0, maxH - elH));
 
                 const prev = this.config.customElements[this._dragKey] || {
                     scale: 1.0,
                     hidden: false
                 };
                 this.config.customElements[this._dragKey] = {
-                    left: left,
-                    top: top,
+                    left: Math.round(left),
+                    top: Math.round(top),
                     scale: prev.scale,
                     hidden: prev.hidden
                 };
@@ -234,9 +245,9 @@
                 }
             };
 
-            doc.addEventListener('pointerdown', this._boundHandlers.pointerDown);
-            doc.addEventListener('pointermove', this._boundHandlers.pointerMove);
-            doc.addEventListener('pointerup', this._boundHandlers.pointerUp);
+            doc.addEventListener('pointerdown', this._boundHandlers.pointerDown, true);
+            doc.addEventListener('pointermove', this._boundHandlers.pointerMove, true);
+            doc.addEventListener('pointerup', this._boundHandlers.pointerUp, true);
         }
 
         setEditMode(active) {
@@ -249,7 +260,12 @@
                 this._draggingEl = null;
                 this._dragKey = null;
             }
+            this._syncToStateAndBus(true);
             return this.editMode;
+        }
+
+        isEditMode() {
+            return Boolean(this.editMode);
         }
 
         toggleEditMode() {
@@ -266,8 +282,8 @@
             };
             const p = patch || {};
             this.config.customElements[key] = {
-                left: typeof p.left === 'number' ? p.left : cur.left,
-                top: typeof p.top === 'number' ? p.top : cur.top,
+                left: typeof p.left === 'number' && Number.isFinite(p.left) ? p.left : cur.left,
+                top: typeof p.top === 'number' && Number.isFinite(p.top) ? p.top : cur.top,
                 scale: typeof p.scale === 'number' ? clamp(p.scale, 0.5, 2.0) : cur.scale,
                 hidden: typeof p.hidden === 'boolean' ? Boolean(p.hidden) : cur.hidden
             };
@@ -288,6 +304,7 @@
             }
             el.style.display = cfg.hidden ? 'none' : '';
             const sc = typeof cfg.scale === 'number' ? cfg.scale : 1.0;
+            el.style.transformOrigin = 'top left';
             el.style.transform = sc !== 1.0 ? 'scale(' + sc + ')' : '';
         }
 
@@ -393,6 +410,7 @@
                     el.style.right = '';
                     el.style.bottom = '';
                     el.style.transform = '';
+                    el.style.transformOrigin = '';
                     el.style.display = '';
                 }
             }
@@ -442,6 +460,7 @@
 
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('hudCustom', snapshot, true);
+                GameState.patch('hudEditMode', this.editMode, true);
             }
 
             if (emitEvent && EventBus) {
@@ -454,9 +473,9 @@
             this.setEditMode(false);
             const doc = global.document;
             if (doc && this._boundHandlers.pointerDown) {
-                doc.removeEventListener('pointerdown', this._boundHandlers.pointerDown);
-                doc.removeEventListener('pointermove', this._boundHandlers.pointerMove);
-                doc.removeEventListener('pointerup', this._boundHandlers.pointerUp);
+                doc.removeEventListener('pointerdown', this._boundHandlers.pointerDown, true);
+                doc.removeEventListener('pointermove', this._boundHandlers.pointerMove, true);
+                doc.removeEventListener('pointerup', this._boundHandlers.pointerUp, true);
             }
             for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
                 if (typeof this._unsubscribers[i] === 'function') {
