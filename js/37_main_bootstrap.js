@@ -1181,9 +1181,19 @@
             if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.setVisible === 'function') {
                 TacticalWarfare.UiCombatHud.setVisible(true);
             }
+
+            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.applyElementLayouts === 'function') {
+                TacticalWarfare.UiHudCustomizer.applyElementLayouts();
+            }
         }
 
         returnToLobby() {
+            if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.setUiEditMode === 'function') {
+                TacticalWarfare.UiCombatHud.setUiEditMode(false);
+            } else if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.setEditMode === 'function') {
+                TacticalWarfare.UiHudCustomizer.setEditMode(false);
+            }
+
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('match', { isFiringRange: false }, true);
             }
