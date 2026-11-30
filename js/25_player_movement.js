@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 25_player_movement.js
- * 第一人稱戰術移動、衝刺滑鏟、跳躍重力與碰撞滑行控制器
+ * 第一人稱戰術移動、衝刺滑鏟、趴下、飛撲、跳躍重力與碰撞滑行控制器
  * ============================================================================
  */
 (function (global) {
@@ -20,16 +20,26 @@
         walkSpeed: 6.2,
         sprintSpeed: 9.6,
         crouchSpeed: 3.3,
+        proneSpeed: 1.85,
         adsSpeedScale: 0.68,
         slideInitialSpeed: 12.2,
         slideDuration: 0.62,
         slideCooldown: 0.85,
+        diveInitialSpeed: 13.8,
+        diveUpVelocity: 4.8,
+        diveMaxDuration: 0.95,
+        diveCooldown: 1.15,
         jumpVelocity: 7.4,
         gravity: 20.5,
         playerRadius: 0.45,
+        standHeight: 1.75,
+        crouchHeight: 1.12,
+        proneHeight: 0.52,
         eyeHeightStand: 1.68,
         eyeHeightCrouch: 1.02,
         eyeHeightSlide: 0.62,
+        eyeHeightProne: 0.44,
+        eyeHeightDive: 0.72,
         arenaHalfExtent: 36.0,
         spawnPosition: Object.freeze({ x: 0, y: 0, z: 24 })
     });
@@ -61,12 +71,15 @@
 
             this.yaw = 0;
             this.pitch = 0;
+            this.roll = 0;
             this.currentEyeHeight = MOVEMENT_CONFIG.eyeHeightStand;
 
             this.isGrounded = true;
             this.isSprinting = false;
             this.isCrouching = false;
+            this.isProne = false;
             this.isSliding = false;
+            this.isDiving = false;
             this.isAiming = false;
             this.stamina = 100;
 
@@ -74,7 +87,15 @@
             this._slideCooldownTimer = 0;
             this._slideDirX = 0;
             this._slideDirZ = -1;
+
+            this._diveTimer = 0;
+            this._diveCooldownTimer = 0;
+            this._diveDirX = 0;
+            this._diveDirZ = -1;
+            this._diveElapsed = 0;
+
             this._crouchPressedPrev = false;
+            this._pronePressedPrev = false;
 
             this._unsubscribers = [];
         }
@@ -161,16 +182,24 @@
 
             this.yaw = 0;
             this.pitch = 0;
+            this.roll = 0;
             this.currentEyeHeight = MOVEMENT_CONFIG.eyeHeightStand;
 
             this.isGrounded = true;
             this.isSprinting = false;
             this.isCrouching = false;
+            this.isProne = false;
             this.isSliding = false;
+            this.isDiving = false;
             this.stamina = 100;
+
             this._slideTimer = 0;
             this._slideCooldownTimer = 0;
+            this._diveTimer = 0;
+            this._diveCooldownTimer = 0;
+            this._diveElapsed = 0;
             this._crouchPressedPrev = false;
+            this._pronePressedPrev = false;
 
             const ctrl = this.inputSystem || TacticalWarfare.MultiTouchController;
             if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
@@ -203,6 +232,20 @@
             this.velocity.z += (dz / dist) * push;
             this.velocity.y = Math.max(this.velocity.y, 4.2 * falloff);
             this.isGrounded = false;
+            this.isProne = false;
+            this.isDiving = false;
+        }
+
+        _consumePress(ctrl, key) {
+            if (!ctrl) return false;
+            if (typeof ctrl.consumeActionPress === 'function') {
+                if (ctrl.consumeActionPress(key)) return true;
+            }
+            if (ctrl.pressedQueue && ctrl.pressedQueue[key]) {
+                ctrl.pressedQueue[key] = false;
+                return true;
+            }
+            return false;
         }
 
         _readInputSnapshot(overrideInput) {
@@ -219,18 +262,27 @@
                     ctrl.lookDelta.dy = 0;
 
                     const jumpTriggered = Boolean(
-                        (ctrl.pressedQueue && ctrl.pressedQueue.jump) || ctrl.actions.jump
+                        this._consumePress(ctrl, 'jump') || ctrl.actions.jump
                     );
-                    if (ctrl.pressedQueue) {
-                        ctrl.pressedQueue.jump = false;
-                    }
 
-                    const crouchToggleTriggered = typeof ctrl.consumeActionPress === 'function'
-                        ? Boolean(ctrl.consumeActionPress('crouchToggle'))
-                        : Boolean(ctrl.pressedQueue && ctrl.pressedQueue.crouchToggle);
-                    if (ctrl.pressedQueue) {
-                        ctrl.pressedQueue.crouchToggle = false;
-                    }
+                    const crouchToggleTriggered = Boolean(
+                        this._consumePress(ctrl, 'crouchToggle') || this._consumePress(ctrl, 'crouch')
+                    );
+
+                    const proneToggleTriggered = Boolean(
+                        this._consumePress(ctrl, 'proneToggle') || this._consumePress(ctrl, 'prone')
+                    );
+
+                    const diveTriggered = Boolean(
+                        this._consumePress(ctrl, 'dive') || this._consumePress(ctrl, 'dolphinDive')
+                    );
+
+                    const crouchHeld = Boolean(ctrl.actions.crouch);
+                    const proneHeld = Boolean(ctrl.actions.prone);
+                    const diveHeld = Boolean(ctrl.actions.dive);
+
+                    const crouchEdge = crouchHeld && !this._crouchPressedPrev;
+                    const proneEdge = proneHeld && !this._pronePressedPrev;
 
                     return {
                         moveX: typeof ctrl.moveVector.x === 'number' ? ctrl.moveVector.x : 0,
@@ -238,9 +290,11 @@
                         lookDeltaX: dx,
                         lookDeltaY: dy,
                         sprint: Boolean(ctrl.actions.sprint),
-                        crouch: Boolean(ctrl.actions.crouch),
-                        crouchToggleTriggered: crouchToggleTriggered,
-                        jump: jumpTriggered
+                        crouch: crouchHeld,
+                        crouchToggleTriggered: crouchToggleTriggered || crouchEdge,
+                        prone: proneHeld,
+                        proneToggleTriggered: proneToggleTriggered || proneEdge,
+                        dive: diveTriggered || diveHeld
                     };
                 }
 
@@ -257,8 +311,47 @@
                 sprint: false,
                 crouch: false,
                 crouchToggleTriggered: false,
-                jump: false
+                prone: false,
+                proneToggleTriggered: false,
+                dive: false
             };
+        }
+
+        _getColliderHeight() {
+            if (this.isProne) return MOVEMENT_CONFIG.proneHeight;
+            if (this.isDiving || this.isSliding || this.isCrouching) return MOVEMENT_CONFIG.crouchHeight;
+            return MOVEMENT_CONFIG.standHeight;
+        }
+
+        _getStepHeight() {
+            if (this.isProne || this.isDiving) return 0.16;
+            if (this.isSliding || this.isCrouching) return 0.22;
+            return 0.32;
+        }
+
+        _startDive(dirX, dirZ) {
+            this.isDiving = true;
+            this.isSliding = false;
+            this.isCrouching = false;
+            this.isProne = false;
+            this.isSprinting = false;
+            this.isGrounded = false;
+
+            this._diveTimer = MOVEMENT_CONFIG.diveMaxDuration;
+            this._diveCooldownTimer = MOVEMENT_CONFIG.diveCooldown;
+            this._diveElapsed = 0;
+            this._diveDirX = dirX;
+            this._diveDirZ = dirZ;
+
+            this.velocity.x = dirX * MOVEMENT_CONFIG.diveInitialSpeed;
+            this.velocity.z = dirZ * MOVEMENT_CONFIG.diveInitialSpeed;
+            this.velocity.y = MOVEMENT_CONFIG.diveUpVelocity;
+            this.stamina = Math.max(0, this.stamina - 18);
+
+            const ctrl = this.inputSystem || TacticalWarfare.MultiTouchController;
+            if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                ctrl.setCrouchToggled(false);
+            }
         }
 
         update(deltaTime, overrideInput) {
@@ -297,16 +390,70 @@
                 wishZ /= wishLen;
             }
 
+            const moveDirX = wishLen > 0.05 ? wishX / wishLen : forwardX;
+            const moveDirZ = wishLen > 0.05 ? wishZ / wishLen : forwardZ;
+
             if (this._slideCooldownTimer > 0) {
                 this._slideCooldownTimer = Math.max(0, this._slideCooldownTimer - dt);
+            }
+            if (this._diveCooldownTimer > 0) {
+                this._diveCooldownTimer = Math.max(0, this._diveCooldownTimer - dt);
             }
 
             const ctrl = this.inputSystem || TacticalWarfare.MultiTouchController;
             const crouchJustPressed = Boolean(inp.crouchToggleTriggered);
-            this._crouchPressedPrev = Boolean(inp.crouch);
+            const proneJustPressed = Boolean(inp.proneToggleTriggered);
+            const diveRequested = Boolean(inp.dive);
 
+            this._crouchPressedPrev = Boolean(inp.crouch);
+            this._pronePressedPrev = Boolean(inp.prone);
+
+            // 1. 飛撲觸發（衝刺或移動中觸發飛撲，落地後自動趴下）
+            if (
+                diveRequested &&
+                !this.isDiving &&
+                this._diveCooldownTimer <= 0 &&
+                this.stamina >= 12 &&
+                (this.isSprinting || wishLen > 0.25)
+            ) {
+                this._startDive(moveDirX, moveDirZ);
+            }
+
+            // 2. 趴下切換
+            if (proneJustPressed) {
+                if (this.isProne) {
+                    this.isProne = false;
+                    this.isCrouching = true;
+                    if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                        ctrl.setCrouchToggled(true);
+                    }
+                } else {
+                    this.isProne = true;
+                    this.isCrouching = false;
+                    this.isSliding = false;
+                    this.isDiving = false;
+                    this.isSprinting = false;
+                    if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                        ctrl.setCrouchToggled(false);
+                    }
+                }
+            }
+
+            // 3. 蹲下／滑鏟切換
             if (crouchJustPressed) {
-                if (this.isCrouching || this.isSliding) {
+                if (this.isProne) {
+                    this.isProne = false;
+                    this.isCrouching = true;
+                    if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                        ctrl.setCrouchToggled(true);
+                    }
+                } else if (this.isDiving) {
+                    this.isDiving = false;
+                    this.isCrouching = true;
+                    if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                        ctrl.setCrouchToggled(true);
+                    }
+                } else if (this.isCrouching || this.isSliding) {
                     this.isCrouching = false;
                     this.isSliding = false;
                     if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
@@ -332,11 +479,32 @@
                 }
             }
 
+            // 4. 跳躍／起身
+            if (Boolean(inp.jump)) {
+                if (this.isProne) {
+                    this.isProne = false;
+                    this.isCrouching = true;
+                    if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                        ctrl.setCrouchToggled(true);
+                    }
+                } else if (this.isGrounded && !this.isSliding && !this.isDiving) {
+                    if (this.isCrouching && ctrl && typeof ctrl.setCrouchToggled === 'function') {
+                        ctrl.setCrouchToggled(false);
+                    }
+                    this.isCrouching = false;
+                    this.isGrounded = false;
+                    this.velocity.y = MOVEMENT_CONFIG.jumpVelocity;
+                }
+            }
+
+            // 5. 衝刺與體力更新
             const wantsSprint =
                 Boolean(inp.sprint) &&
                 moveForward > 0.15 &&
                 !this.isCrouching &&
+                !this.isProne &&
                 !this.isSliding &&
+                !this.isDiving &&
                 !this.isAiming &&
                 this.stamina > 3;
 
@@ -345,10 +513,25 @@
                 this.stamina = Math.max(0, this.stamina - 22 * dt);
             } else {
                 this.isSprinting = false;
-                this.stamina = Math.min(100, this.stamina + 16 * dt);
+                if (!this.isDiving) {
+                    this.stamina = Math.min(100, this.stamina + 16 * dt);
+                }
             }
 
-            if (this.isSliding) {
+            // 6. 移動速度與狀態推進
+            if (this.isDiving) {
+                this._diveTimer -= dt;
+                this._diveElapsed += dt;
+                const diveDecay = clamp(this._diveTimer / MOVEMENT_CONFIG.diveMaxDuration, 0.25, 1);
+                const diveHorizSpeed = MOVEMENT_CONFIG.diveInitialSpeed * diveDecay;
+                this.velocity.x = this._diveDirX * diveHorizSpeed;
+                this.velocity.z = this._diveDirZ * diveHorizSpeed;
+
+                if (this._diveTimer <= 0) {
+                    this.isDiving = false;
+                    this.isProne = true;
+                }
+            } else if (this.isSliding) {
                 this._slideTimer -= dt;
                 const slideRatio = clamp(this._slideTimer / MOVEMENT_CONFIG.slideDuration, 0, 1);
                 const slideSpeed = lerp(MOVEMENT_CONFIG.walkSpeed, MOVEMENT_CONFIG.slideInitialSpeed, slideRatio);
@@ -365,6 +548,8 @@
                 let targetSpeed = MOVEMENT_CONFIG.walkSpeed;
                 if (this.isSprinting) {
                     targetSpeed = MOVEMENT_CONFIG.sprintSpeed;
+                } else if (this.isProne) {
+                    targetSpeed = MOVEMENT_CONFIG.proneSpeed;
                 } else if (this.isCrouching) {
                     targetSpeed = MOVEMENT_CONFIG.crouchSpeed;
                 }
@@ -374,66 +559,103 @@
 
                 const targetVx = wishX * targetSpeed;
                 const targetVz = wishZ * targetSpeed;
-                const accel = this.isGrounded ? 14 : 5;
+                const accel = this.isGrounded ? (this.isProne ? 10 : 14) : 5;
                 const blend = 1 - Math.exp(-accel * dt);
                 this.velocity.x = lerp(this.velocity.x, targetVx, blend);
                 this.velocity.z = lerp(this.velocity.z, targetVz, blend);
             }
 
-            if (Boolean(inp.jump) && this.isGrounded && !this.isSliding) {
-                if (this.isCrouching && ctrl && typeof ctrl.setCrouchToggled === 'function') {
-                    ctrl.setCrouchToggled(false);
+            const wasDiving = this.isDiving;
+            const colliderHeight = this._getColliderHeight();
+            const stepHeight = this._getStepHeight();
+
+            // 7. 物理碰撞移動（優先走 05_physics_collision.js 的 moveCharacter）
+            if (this.physics && typeof this.physics.moveCharacter === 'function') {
+                const physRes = this.physics.moveCharacter(this, {
+                    dt: dt,
+                    radius: MOVEMENT_CONFIG.playerRadius,
+                    height: colliderHeight,
+                    stepHeight: stepHeight
+                });
+                if (physRes && physRes.landed && wasDiving) {
+                    this.isDiving = false;
+                    this.isProne = true;
+                    this.velocity.x *= 0.35;
+                    this.velocity.z *= 0.35;
                 }
-                this.isCrouching = false;
-                this.isGrounded = false;
-                this.velocity.y = MOVEMENT_CONFIG.jumpVelocity;
-            }
+            } else {
+                if (!this.isGrounded) {
+                    this.velocity.y -= MOVEMENT_CONFIG.gravity * dt;
+                }
 
-            if (!this.isGrounded) {
-                this.velocity.y -= MOVEMENT_CONFIG.gravity * dt;
-            }
+                let nextX = this.position.x + this.velocity.x * dt;
+                let nextZ = this.position.z + this.velocity.z * dt;
 
-            let nextX = this.position.x + this.velocity.x * dt;
-            let nextZ = this.position.z + this.velocity.z * dt;
+                const maxBound = MOVEMENT_CONFIG.arenaHalfExtent;
+                nextX = clamp(nextX, -maxBound, maxBound);
+                nextZ = clamp(nextZ, -maxBound, maxBound);
 
-            const maxBound = MOVEMENT_CONFIG.arenaHalfExtent;
-            nextX = clamp(nextX, -maxBound, maxBound);
-            nextZ = clamp(nextZ, -maxBound, maxBound);
+                if (this.physics && typeof this.physics.resolveCircleSlide === 'function') {
+                    const resolved = this.physics.resolveCircleSlide(
+                        nextX,
+                        nextZ,
+                        this.position.y,
+                        MOVEMENT_CONFIG.playerRadius
+                    );
+                    if (resolved) {
+                        nextX = resolved.x;
+                        nextZ = resolved.z;
+                    }
+                }
 
-            if (this.physics && typeof this.physics.resolveCircleSlide === 'function') {
-                const resolved = this.physics.resolveCircleSlide(
-                    nextX,
-                    nextZ,
-                    this.position.y,
-                    MOVEMENT_CONFIG.playerRadius
-                );
-                if (resolved) {
-                    nextX = resolved.x;
-                    nextZ = resolved.z;
+                this.position.x = nextX;
+                this.position.z = nextZ;
+
+                const groundY = this._getGroundY(this.position.x, this.position.z, this.position.y);
+                this.position.y += this.velocity.y * dt;
+
+                if (this.position.y <= groundY) {
+                    this.position.y = groundY;
+                    this.velocity.y = 0;
+                    this.isGrounded = true;
+                    if (wasDiving) {
+                        this.isDiving = false;
+                        this.isProne = true;
+                        this.velocity.x *= 0.35;
+                        this.velocity.z *= 0.35;
+                    }
+                } else if (this.position.y > groundY + 0.05) {
+                    this.isGrounded = false;
                 }
             }
 
-            this.position.x = nextX;
-            this.position.z = nextZ;
-
-            const groundY = this._getGroundY(this.position.x, this.position.z, this.position.y);
-            this.position.y += this.velocity.y * dt;
-
-            if (this.position.y <= groundY) {
-                this.position.y = groundY;
-                this.velocity.y = 0;
-                this.isGrounded = true;
-            } else if (this.position.y > groundY + 0.05) {
-                this.isGrounded = false;
+            if (this.isGrounded && this.isDiving && this._diveElapsed > 0.18) {
+                this.isDiving = false;
+                this.isProne = true;
             }
 
+            // 8. 視角高度與飛撲／趴下姿態傾斜
             let targetEye = MOVEMENT_CONFIG.eyeHeightStand;
-            if (this.isSliding) {
+            let targetRoll = 0;
+            let pitchOffset = 0;
+
+            if (this.isDiving) {
+                targetEye = MOVEMENT_CONFIG.eyeHeightDive;
+                pitchOffset = -0.22;
+                targetRoll = Math.sin(this._diveElapsed * 10) * 0.14;
+            } else if (this.isProne) {
+                targetEye = MOVEMENT_CONFIG.eyeHeightProne;
+                pitchOffset = -0.05;
+                targetRoll = 0;
+            } else if (this.isSliding) {
                 targetEye = MOVEMENT_CONFIG.eyeHeightSlide;
+                targetRoll = -0.08;
             } else if (this.isCrouching) {
                 targetEye = MOVEMENT_CONFIG.eyeHeightCrouch;
             }
+
             this.currentEyeHeight = lerp(this.currentEyeHeight, targetEye, 1 - Math.exp(-14 * dt));
+            this.roll = lerp(this.roll, targetRoll, 1 - Math.exp(-12 * dt));
 
             if (this.camera) {
                 this.camera.position.set(
@@ -443,7 +665,8 @@
                 );
                 this.camera.rotation.order = 'YXZ';
                 this.camera.rotation.y = this.yaw;
-                this.camera.rotation.x = this.pitch;
+                this.camera.rotation.x = clamp(this.pitch + pitchOffset, -Math.PI * 0.48, Math.PI * 0.48);
+                this.camera.rotation.z = this.roll;
             }
 
             const horizSpeed = Math.sqrt(
@@ -469,7 +692,9 @@
                 isGrounded: this.isGrounded,
                 isSprinting: this.isSprinting,
                 isCrouching: this.isCrouching,
-                isSliding: this.isSliding
+                isProne: this.isProne,
+                isSliding: this.isSliding,
+                isDiving: this.isDiving
             };
         }
 
@@ -483,7 +708,9 @@
                 isGrounded: this.isGrounded,
                 isSprinting: this.isSprinting,
                 isCrouching: this.isCrouching,
+                isProne: this.isProne,
                 isSliding: this.isSliding,
+                isDiving: this.isDiving,
                 speedRatio: speedRatio
             }, true);
         }
