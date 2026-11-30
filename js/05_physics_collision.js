@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 05_physics_collision.js
- * 3D 戰術物理、移動碰撞滑移、射線彈道相交與爆炸範圍計算核心
+ * 3D 戰術物理、移動碰撞滑移、角色實體推擠、射線彈道相交與爆炸範圍計算核心
  * ============================================================================
  */
 (function (global) {
@@ -20,10 +20,11 @@
         gravity: 22.0,
         terminalVelocity: -42.0,
         worldHalfExtent: 49.0,
-        defaultStepHeight: 0.45,
+        defaultStepHeight: 0.32,
         playerRadius: 0.46,
         enemyRadius: 0.48,
-        maxRayDistance: 260.0
+        maxRayDistance: 260.0,
+        solverIterations: 3
     });
 
     const _tmpOrigin = { x: 0, y: 0, z: 0 };
@@ -132,6 +133,58 @@
         return normal;
     }
 
+    function pushCircleOutOfBox(pos, vel, radius, box) {
+        const closestX = clamp(pos.x, box.minX, box.maxX);
+        const closestZ = clamp(pos.z, box.minZ, box.maxZ);
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq >= radius * radius) {
+            return false;
+        }
+
+        const dist = Math.sqrt(distSq);
+        if (dist > 1e-6) {
+            const nx = dx / dist;
+            const nz = dz / dist;
+            const overlap = radius - dist + 0.002;
+            pos.x += nx * overlap;
+            pos.z += nz * overlap;
+
+            if (vel) {
+                const vn = vel.x * nx + vel.z * nz;
+                if (vn < 0) {
+                    vel.x -= vn * nx;
+                    vel.z -= vn * nz;
+                }
+            }
+            return true;
+        }
+
+        // 圓心剛好落入 AABB 內部時，沿最近邊緣推出
+        const penLeft = Math.abs(pos.x - box.minX);
+        const penRight = Math.abs(box.maxX - pos.x);
+        const penBack = Math.abs(pos.z - box.minZ);
+        const penFront = Math.abs(box.maxZ - pos.z);
+        const minPen = Math.min(penLeft, penRight, penBack, penFront);
+
+        if (minPen === penLeft) {
+            pos.x = box.minX - radius - 0.002;
+            if (vel && vel.x > 0) vel.x = 0;
+        } else if (minPen === penRight) {
+            pos.x = box.maxX + radius + 0.002;
+            if (vel && vel.x < 0) vel.x = 0;
+        } else if (minPen === penBack) {
+            pos.z = box.minZ - radius - 0.002;
+            if (vel && vel.z > 0) vel.z = 0;
+        } else {
+            pos.z = box.maxZ + radius + 0.002;
+            if (vel && vel.z < 0) vel.z = 0;
+        }
+        return true;
+    }
+
     class PhysicsCollisionEngine {
         constructor() {
             this.initialized = false;
@@ -154,6 +207,16 @@
             }
             if (typeof opts.getExplosives === 'function') {
                 this._explosiveProvider = opts.getExplosives;
+            }
+
+            if (!this._groundHeightProvider) {
+                this._groundHeightProvider = (x, z) => {
+                    const tMod = TacticalWarfare.MapTerrainGround;
+                    if (tMod && typeof tMod.getHeightAt === 'function') {
+                        return tMod.getHeightAt(x, z);
+                    }
+                    return 0;
+                };
             }
 
             if (!this._enemyHitboxProvider) {
@@ -286,8 +349,8 @@
             if (typeof spec.minX === 'number' && typeof spec.maxX === 'number') {
                 minX = spec.minX;
                 maxX = spec.maxX;
-                minY = typeof spec.minY === 'number' ? spec.minY : 0;
-                maxY = typeof spec.maxY === 'number' ? spec.maxY : 3;
+                minY = typeof spec.minY === 'number' ? spec.minY : -1.0;
+                maxY = typeof spec.maxY === 'number' ? spec.maxY : 4.0;
                 minZ = spec.minZ;
                 maxZ = spec.maxZ;
             } else {
@@ -307,12 +370,12 @@
 
             const collider = {
                 id: spec.id || ('col_' + (this._nextColliderId++)),
-                minX: minX,
-                maxX: maxX,
-                minY: minY,
-                maxY: maxY,
-                minZ: minZ,
-                maxZ: maxZ,
+                minX: Math.min(minX, maxX),
+                maxX: Math.max(minX, maxX),
+                minY: Math.min(minY, maxY),
+                maxY: Math.max(minY, maxY),
+                minZ: Math.min(minZ, maxZ),
+                maxZ: Math.max(minZ, maxZ),
                 surfaceType: spec.surfaceType || 'concrete',
                 blocksMovement: spec.blocksMovement !== false,
                 blocksBullets: spec.blocksBullets !== false,
@@ -320,6 +383,8 @@
                 userData: spec.userData || null
             };
 
+            // 若同 ID 已存在則先移除，避免重複堆疊
+            this.removeColliderById(collider.id);
             this.colliders.push(collider);
             return collider;
         }
@@ -357,6 +422,18 @@
             return this.colliders;
         }
 
+        _getActivePlayBounds() {
+            const tMod = TacticalWarfare.MapTerrainGround;
+            if (tMod && typeof tMod.getPlayBounds === 'function') {
+                const b = tMod.getPlayBounds();
+                if (b && typeof b.minX === 'number' && typeof b.maxX === 'number') {
+                    return b;
+                }
+            }
+            const h = PHYSICS_CONFIG.worldHalfExtent;
+            return { minX: -h, maxX: h, minZ: -h, maxZ: h };
+        }
+
         getGroundHeightAt(x, z, currentFeetY) {
             let groundY = 0;
 
@@ -381,6 +458,51 @@
             return groundY;
         }
 
+        /**
+         * 解決兩個水平圓柱實體（玩家／敵軍／敵軍彼此）的穿模推開
+         */
+        resolveEntityPairSeparation(posA, velA, radiusA, posB, velB, radiusB, shareRatio) {
+            if (!posA || !posB) return false;
+            const rSum = (radiusA || PHYSICS_CONFIG.enemyRadius) + (radiusB || PHYSICS_CONFIG.enemyRadius);
+            const dx = posA.x - posB.x;
+            const dz = posA.z - posB.z;
+            const distSq = dx * dx + dz * dz;
+
+            if (distSq >= rSum * rSum) return false;
+
+            const dist = Math.sqrt(distSq);
+            const nx = dist > 1e-6 ? dx / dist : 1;
+            const nz = dist > 1e-6 ? dz / dist : 0;
+            const overlap = rSum - dist;
+
+            const ratioA = typeof shareRatio === 'number' ? clamp(shareRatio, 0, 1) : 0.5;
+            const ratioB = 1 - ratioA;
+
+            posA.x += nx * overlap * ratioA;
+            posA.z += nz * overlap * ratioA;
+            if (posB) {
+                posB.x -= nx * overlap * ratioB;
+                posB.z -= nz * overlap * ratioB;
+            }
+
+            if (velA) {
+                const vnA = velA.x * nx + velA.z * nz;
+                if (vnA < 0) {
+                    velA.x -= vnA * nx * Math.max(0.5, ratioA);
+                    velA.z -= vnA * nz * Math.max(0.5, ratioA);
+                }
+            }
+            if (velB) {
+                const vnB = velB.x * (-nx) + velB.z * (-nz);
+                if (vnB < 0) {
+                    velB.x -= vnB * (-nx) * Math.max(0.5, ratioB);
+                    velB.z -= vnB * (-nz) * Math.max(0.5, ratioB);
+                }
+            }
+
+            return true;
+        }
+
         moveCharacter(entity, params) {
             if (!entity || !entity.position || !entity.velocity) {
                 return { collidedWall: false, landed: false, groundY: 0 };
@@ -399,69 +521,43 @@
             pos.x += vel.x * dt;
             pos.z += vel.z * dt;
 
-            const bound = PHYSICS_CONFIG.worldHalfExtent - radius;
-            if (pos.x < -bound) { pos.x = -bound; if (vel.x < 0) vel.x = 0; }
-            if (pos.x > bound)  { pos.x = bound;  if (vel.x > 0) vel.x = 0; }
-            if (pos.z < -bound) { pos.z = -bound; if (vel.z < 0) vel.z = 0; }
-            if (pos.z > bound)  { pos.z = bound;  if (vel.z > 0) vel.z = 0; }
+            const bounds = this._getActivePlayBounds();
+            const minXBound = bounds.minX + radius;
+            const maxXBound = bounds.maxX - radius;
+            const minZBound = bounds.minZ + radius;
+            const maxZBound = bounds.maxZ - radius;
 
             let collidedWall = false;
+            if (pos.x < minXBound) { pos.x = minXBound; if (vel.x < 0) vel.x = 0; collidedWall = true; }
+            if (pos.x > maxXBound) { pos.x = maxXBound; if (vel.x > 0) vel.x = 0; collidedWall = true; }
+            if (pos.z < minZBound) { pos.z = minZBound; if (vel.z < 0) vel.z = 0; collidedWall = true; }
+            if (pos.z > maxZBound) { pos.z = maxZBound; if (vel.z > 0) vel.z = 0; collidedWall = true; }
+
             const feetY = pos.y;
             const headY = pos.y + height;
 
-            for (let i = 0; i < this.colliders.length; i = i + 1) {
-                const box = this.colliders[i];
-                if (!box.blocksMovement) continue;
+            const iterations = opts.iterations || PHYSICS_CONFIG.solverIterations;
+            for (let iter = 0; iter < iterations; iter = iter + 1) {
+                let anyHit = false;
+                for (let i = 0; i < this.colliders.length; i = i + 1) {
+                    const box = this.colliders[i];
+                    if (!box.blocksMovement) continue;
 
-                const boxHeight = box.maxY - box.minY;
-                const canStepOver = boxHeight <= stepHeight && feetY >= box.minY - 0.1 && feetY <= box.maxY;
-                if (canStepOver) continue;
-                if (headY <= box.minY + 0.05 || feetY >= box.maxY - 0.05) continue;
+                    const boxHeight = box.maxY - box.minY;
+                    const canStepOver = boxHeight <= stepHeight && feetY >= box.minY - 0.08 && feetY <= box.maxY;
+                    if (canStepOver) continue;
+                    if (headY <= box.minY + 0.04 || feetY >= box.maxY - 0.04) continue;
 
-                const closestX = clamp(pos.x, box.minX, box.maxX);
-                const closestZ = clamp(pos.z, box.minZ, box.maxZ);
-                const dx = pos.x - closestX;
-                const dz = pos.z - closestZ;
-                const distSq = dx * dx + dz * dz;
-
-                if (distSq < radius * radius) {
-                    collidedWall = true;
-                    const dist = Math.sqrt(distSq);
-
-                    if (dist > 1e-6) {
-                        const nx = dx / dist;
-                        const nz = dz / dist;
-                        const overlap = radius - dist;
-                        pos.x += nx * overlap;
-                        pos.z += nz * overlap;
-
-                        const vn = vel.x * nx + vel.z * nz;
-                        if (vn < 0) {
-                            vel.x -= vn * nx;
-                            vel.z -= vn * nz;
-                        }
-                    } else {
-                        const penLeft = Math.abs(pos.x - box.minX);
-                        const penRight = Math.abs(box.maxX - pos.x);
-                        const penBack = Math.abs(pos.z - box.minZ);
-                        const penFront = Math.abs(box.maxZ - pos.z);
-                        const minPen = Math.min(penLeft, penRight, penBack, penFront);
-
-                        if (minPen === penLeft) {
-                            pos.x = box.minX - radius;
-                            if (vel.x > 0) vel.x = 0;
-                        } else if (minPen === penRight) {
-                            pos.x = box.maxX + radius;
-                            if (vel.x < 0) vel.x = 0;
-                        } else if (minPen === penBack) {
-                            pos.z = box.minZ - radius;
-                            if (vel.z > 0) vel.z = 0;
-                        } else {
-                            pos.z = box.maxZ + radius;
-                            if (vel.z < 0) vel.z = 0;
-                        }
+                    if (pushCircleOutOfBox(pos, vel, radius, box)) {
+                        collidedWall = true;
+                        anyHit = true;
                     }
                 }
+                if (pos.x < minXBound) { pos.x = minXBound; if (vel.x < 0) vel.x = 0; }
+                if (pos.x > maxXBound) { pos.x = maxXBound; if (vel.x > 0) vel.x = 0; }
+                if (pos.z < minZBound) { pos.z = minZBound; if (vel.z < 0) vel.z = 0; }
+                if (pos.z > maxZBound) { pos.z = maxZBound; if (vel.z > 0) vel.z = 0; }
+                if (!anyHit) break;
             }
 
             vel.y = Math.max(PHYSICS_CONFIG.terminalVelocity, vel.y - PHYSICS_CONFIG.gravity * dt);
@@ -657,10 +753,6 @@
                 shakeRadius: typeof data.shakeRadius === 'number' ? data.shakeRadius : 30,
                 source: data.source || 'explosive'
             };
-
-            if (GameState && GameState.raw && GameState.raw.match && payload.source === 'barrel') {
-                // 實際爆炸擊殺由傷害結算處累加
-            }
 
             if (EventBus && Events.EXPLOSION_TRIGGERED) {
                 EventBus.emit(Events.EXPLOSION_TRIGGERED, payload);
