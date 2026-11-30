@@ -188,6 +188,20 @@
             '    right: 118px;',
             '    bottom: 46px;',
             '}',
+            '.tw-btn-prone {',
+            '    width: 48px;',
+            '    height: 48px;',
+            '    right: 236px;',
+            '    bottom: 46px;',
+            '    font-size: 11px;',
+            '}',
+            '.tw-btn-dive {',
+            '    width: 48px;',
+            '    height: 48px;',
+            '    right: 248px;',
+            '    bottom: 108px;',
+            '    font-size: 11px;',
+            '}',
             '.tw-btn-reload {',
             '    width: 52px;',
             '    height: 52px;',
@@ -222,6 +236,8 @@
             '    .tw-btn-ads { width: 52px; height: 52px; right: 106px; bottom: 100px; }',
             '    .tw-btn-jump { width: 48px; height: 48px; right: 24px; bottom: 132px; }',
             '    .tw-btn-crouch { width: 46px; height: 46px; right: 102px; bottom: 32px; }',
+            '    .tw-btn-prone { width: 44px; height: 44px; right: 204px; bottom: 32px; }',
+            '    .tw-btn-dive { width: 44px; height: 44px; right: 214px; bottom: 88px; }',
             '    .tw-btn-reload { width: 46px; height: 46px; right: 160px; bottom: 46px; }',
             '    .tw-btn-grenade { width: 44px; height: 44px; right: 168px; bottom: 108px; }',
             '    .tw-btn-fire-left { width: 50px; height: 50px; left: 18px; bottom: 168px; }',
@@ -262,6 +278,7 @@
                 ads: false,
                 sprint: false,
                 crouch: false,
+                prone: false,
                 jump: false,
                 reload: false,
                 melee: false,
@@ -272,6 +289,8 @@
             this.pressedQueue = {
                 jump: false,
                 crouchToggle: false,
+                proneToggle: false,
+                dive: false,
                 reload: false,
                 grenade: false,
                 melee: false,
@@ -290,6 +309,7 @@
             this._touchAdsToggled = false;
             this._touchCrouchToggled = false;
             this._desktopCrouchToggled = false;
+            this._proneToggled = false;
 
             this._joystickTouchId = null;
             this._joystickOrigin = { x: 0, y: 0 };
@@ -437,6 +457,8 @@
                 { key: 'ads', action: 'adsToggle', label: '瞄準', className: 'tw-btn tw-btn-ads' },
                 { key: 'jump', action: 'jump', label: '跳躍', className: 'tw-btn tw-btn-jump' },
                 { key: 'crouch', action: 'crouchToggle', label: '蹲下', className: 'tw-btn tw-btn-crouch' },
+                { key: 'prone', action: 'proneToggle', label: '趴下', className: 'tw-btn tw-btn-prone' },
+                { key: 'dive', action: 'dive', label: '飛撲', className: 'tw-btn tw-btn-dive' },
                 { key: 'reload', action: 'reload', label: '換彈', className: 'tw-btn tw-btn-reload' },
                 { key: 'grenade', action: 'grenade', label: '手雷', className: 'tw-btn tw-btn-grenade' },
                 { key: 'weaponSwitch', action: 'weaponNext', label: '切換武器', className: 'tw-btn tw-btn-switch' },
@@ -580,7 +602,8 @@
                     this._touchMove.y >= this.config.autoSprintThreshold &&
                     Math.abs(this._touchMove.x) <= 0.48 &&
                     !this.actions.ads &&
-                    !this.actions.crouch;
+                    !this.actions.crouch &&
+                    !this.actions.prone;
 
                 this._touchMove.autoSprint = shouldSprint;
                 if (this.joystickBase) {
@@ -637,8 +660,28 @@
             const nextVal = Boolean(active);
             this._touchCrouchToggled = nextVal;
             this._desktopCrouchToggled = nextVal;
+            if (nextVal) {
+                this.setProneToggled(false);
+            }
             if (this.buttons && this.buttons.crouch) {
                 this.buttons.crouch.classList.toggle('toggled', nextVal);
+            }
+            this._recomputeCombinedState();
+        }
+
+        setProneToggled(active) {
+            const nextVal = Boolean(active);
+            this._proneToggled = nextVal;
+            this.actions.prone = nextVal;
+            if (nextVal) {
+                this._touchCrouchToggled = false;
+                this._desktopCrouchToggled = false;
+                if (this.buttons && this.buttons.crouch) {
+                    this.buttons.crouch.classList.remove('toggled');
+                }
+            }
+            if (this.buttons && this.buttons.prone) {
+                this.buttons.prone.classList.toggle('toggled', nextVal);
             }
             this._recomputeCombinedState();
         }
@@ -674,6 +717,13 @@
                 } else if (action === 'crouchToggle') {
                     this.pressedQueue.crouchToggle = true;
                     this._emitInputAction('crouchToggle', true);
+                } else if (action === 'proneToggle') {
+                    this.pressedQueue.proneToggle = true;
+                    this.setProneToggled(!this._proneToggled);
+                    this._emitInputAction('proneToggle', this._proneToggled);
+                } else if (action === 'dive') {
+                    this.pressedQueue.dive = true;
+                    this._emitInputAction('dive', true);
                 } else if (action === 'jump') {
                     this.pressedQueue.jump = true;
                     this._emitInputAction('jump', true);
@@ -837,6 +887,13 @@
                 } else if (code === 'KeyC') {
                     this.pressedQueue.crouchToggle = true;
                     this._emitInputAction('crouchToggle', true);
+                } else if (code === 'KeyZ') {
+                    this.pressedQueue.proneToggle = true;
+                    this.setProneToggled(!this._proneToggled);
+                    this._emitInputAction('proneToggle', this._proneToggled);
+                } else if (code === 'KeyX') {
+                    this.pressedQueue.dive = true;
+                    this._emitInputAction('dive', true);
                 } else if (code === 'Digit1') {
                     this.pressedQueue.weaponSlot = 1;
                     this._emitInputAction('weaponSlot', 1);
@@ -1008,10 +1065,11 @@
             this.actions.ads = this._mouseButtons.right || this._touchAdsToggled;
 
             const holdCrouch = Boolean(this._keysDown.ControlLeft || this._keysDown.ControlRight);
-            this.actions.crouch = holdCrouch || this._desktopCrouchToggled || this._touchCrouchToggled;
+            this.actions.crouch = holdCrouch;
+            this.actions.prone = this._proneToggled;
 
             const keySprint = Boolean(this._keysDown.ShiftLeft || this._keysDown.ShiftRight);
-            this.actions.sprint = (keySprint || this._touchMove.autoSprint) && !this.actions.ads && !this.actions.crouch;
+            this.actions.sprint = (keySprint || this._touchMove.autoSprint) && !this.actions.ads && !this.actions.crouch && !this.actions.prone;
 
             const touchJumpHeld = this._buttonTouchMap && Array.from(this._buttonTouchMap.values()).some((r) => r.action === 'jump');
             this.actions.jump = Boolean(this._keysDown.Space) || touchJumpHeld;
@@ -1154,6 +1212,7 @@
                 ads: this.actions.ads,
                 sprint: this.actions.sprint,
                 crouch: this.actions.crouch,
+                prone: this.actions.prone,
                 jump: this.actions.jump
             };
         }
@@ -1175,6 +1234,7 @@
             this._touchAdsToggled = false;
             this._touchCrouchToggled = false;
             this._desktopCrouchToggled = false;
+            this._proneToggled = false;
 
             this.lookDelta.dx = 0;
             this.lookDelta.dy = 0;
