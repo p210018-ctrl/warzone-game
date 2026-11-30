@@ -1,14 +1,8 @@
 /**
  * ============================================================================
  * 09_map_terrain_ground.js
- * 戰術地形、地面網格、高地平台與高度場查詢系統
+ * 多地圖戰術地形、環氧樹脂靶場地坪、殘破街道柏油地面與高度場查詢系統
  * ============================================================================
- * 職責：
- * 1. 定義連續且確定性的地形高度函式 getHeightAt(x, z)，確保中央戰區平坦、
- *    外圍與側翼具有自然戰術高程變化，並提供可站立平台與斜坡高度查詢
- * 2. 建構戰場地面網格（整合 07_pbr_texture_factory 的 PBR 材質與地形高度起伏）
- * 3. 建立外圍戰術圍牆、排水溝／路緣邊界與低矮高台／坡道，並同步註冊碰撞盒至 05_physics_collision
- * 4. 支援動態查詢表面材質類型（concrete / dirt / metal）供彈孔、粒子與腳步聲使用
  */
 (function (global) {
     'use strict';
@@ -22,27 +16,21 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // ------------------------------------------------------------------------
-    // 1. 地形與場地尺寸常數
-    // ------------------------------------------------------------------------
     const TERRAIN_CONFIG = Object.freeze({
-        playHalfSize: 48.0,        // 可交戰區域半徑（96m x 96m）
-        groundHalfSize: 130.0,     // 延伸地形半徑（避免視線看到地面邊緣）
-        gridSegments: 96,          // 地面網格細分度
-        flatCoreRadius: 16.0,      // 中央核心交戰平坦半徑（公尺）
-        outerRiseStart: 22.0,      // 外圍地形開始起伏半徑（公尺）
-        maxOuterRise: 2.4,         // 外圍地形最大起伏高度（公尺）
-        perimeterWallHeight: 5.2,  // 外圍戰術圍牆高度
-        perimeterWallThick: 1.2    // 外圍戰術圍牆厚度
+        playHalfSize: 38.0,
+        groundHalfSize: 120.0,
+        gridSegments: 72,
+        flatCoreRadius: 16.0,
+        outerRiseStart: 20.0,
+        maxOuterRise: 1.4,
+        rangeHalfWidth: 11.2,
+        rangeFrontZ: 17.5,
+        rangeBackZ: -43.5
     });
 
     function clamp(val, minVal, maxVal) {
-        if (val < minVal) {
-            return minVal;
-        }
-        if (val > maxVal) {
-            return maxVal;
-        }
+        if (val < minVal) return minVal;
+        if (val > maxVal) return maxVal;
         return val;
     }
 
@@ -51,102 +39,121 @@
         return t * t * (3 - 2 * t);
     }
 
-    // ------------------------------------------------------------------------
-    // 2. 確定性地形高度與高地平台定義
-    // ------------------------------------------------------------------------
-
-    /**
-     * 計算純自然地形高度（不含人工平台）：
-     * 中央 16m 內保持完全平坦（y = 0），確保瞄準、掩體與滑鏟手感精準；
-     * 外圍 22m 以外逐步產生自然戰術地形起伏。
-     */
-    function computeNaturalGroundHeight(x, z) {
+    function computeStreetGroundHeight(x, z) {
+        // 街道中央路面保持平坦，兩側碎石與外圍有輕微殘破起伏
+        const streetMask = 1 - smoothstep(6.5, 13.5, Math.abs(x));
         const radialDist = Math.sqrt(x * x + z * z);
-        const blend = smoothstep(TERRAIN_CONFIG.outerRiseStart, TERRAIN_CONFIG.playHalfSize + 18, radialDist);
-        if (blend <= 0) {
-            return 0;
-        }
+        const outerBlend = smoothstep(TERRAIN_CONFIG.outerRiseStart, TERRAIN_CONFIG.playHalfSize + 14, radialDist);
 
-        const waveA = Math.sin(x * 0.085 + 0.4) * Math.cos(z * 0.075 - 0.2);
-        const waveB = Math.sin((x + z) * 0.045) * 0.65;
-        const ridge = Math.abs(Math.cos(x * 0.055 - z * 0.05)) - 0.45;
-        const rawHeight = (waveA * 0.85 + waveB + ridge * 0.6) * TERRAIN_CONFIG.maxOuterRise;
-
-        // 限制交戰區內最大起伏，避免掩體出現懸空縫隙
-        const playMask = 1 - smoothstep(TERRAIN_CONFIG.playHalfSize - 6, TERRAIN_CONFIG.playHalfSize + 8, radialDist);
-        const dampedHeight = rawHeight * (1 - playMask * 0.72);
-        return dampedHeight * blend;
+        const wave = Math.sin(x * 0.14 + 0.5) * Math.cos(z * 0.11 - 0.3) * 0.55;
+        const microRubble = Math.sin((x - z) * 0.28) * 0.18;
+        return (wave * outerBlend + microRubble * (1 - streetMask * 0.85)) * TERRAIN_CONFIG.maxOuterRise;
     }
 
-    /**
-     * 戰術高地平台與斜坡配置（可提供狙擊／觀察高點與平滑上下坡）
-     */
-    const ELEVATED_PLATFORMS = Object.freeze([
-        {
-            id: 'platform_north_overlook',
-            minX: -6.0,
-            maxX: 6.0,
-            minZ: -31.0,
-            maxZ: -24.0,
-            height: 1.1,
-            rampMinZ: -24.0,
-            rampMaxZ: -20.5,
-            surfaceType: 'concrete',
-            materialPreset: 'wall_tactical'
-        },
-        {
-            id: 'platform_south_overlook',
-            minX: -6.0,
-            maxX: 6.0,
-            minZ: 24.0,
-            maxZ: 31.0,
-            height: 1.1,
-            rampMinZ: 20.5,
-            rampMaxZ: 24.0,
-            surfaceType: 'concrete',
-            materialPreset: 'wall_tactical'
+    function createEpoxyFloorTexture(THREE, disposables) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const size = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        // 深色環氧樹脂底色
+        ctx.fillStyle = '#171a1e';
+        ctx.fillRect(0, 0, size, size);
+
+        // 微弱雲紋與樹脂光澤變化
+        for (let i = 0; i < 42; i++) {
+            const gx = ((i * 97 + 23) % size);
+            const gy = ((i * 131 + 47) % size);
+            const rad = 28 + (i % 5) * 18;
+            const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, rad);
+            grad.addColorStop(0, i % 2 === 0 ? 'rgba(68, 76, 86, 0.11)' : 'rgba(10, 12, 15, 0.14)');
+            grad.addColorStop(1, 'rgba(23, 26, 30, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(gx, gy, rad, 0, Math.PI * 2);
+            ctx.fill();
         }
-    ]);
 
-    /**
-     * 計算單一高台在 (x, z) 處的支撐高度（包含斜坡過渡），若不在範圍內回傳 null
-     */
-    function getPlatformSupportHeight(x, z) {
-        for (let i = 0; i < ELEVATED_PLATFORMS.length; i = i + 1) {
-            const p = ELEVATED_PLATFORMS[i];
-            if (x < p.minX || x > p.maxX) {
-                continue;
-            }
-
-            // 平台本體區域
-            if (z >= p.minZ && z <= p.maxZ) {
-                return p.height;
-            }
-
-            // 平台南側斜坡（z 從 rampMinZ 爬升至 p.minZ）
-            if (typeof p.rampMinZ === 'number' && z >= p.rampMinZ && z < p.minZ) {
-                const t = (z - p.rampMinZ) / Math.max(0.001, p.minZ - p.rampMinZ);
-                return p.height * clamp(t, 0, 1);
-            }
-
-            // 平台北側斜坡（z 從 rampMaxZ 爬升至 p.maxZ）
-            if (typeof p.rampMaxZ === 'number' && z > p.maxZ && z <= p.rampMaxZ) {
-                const t = (p.rampMaxZ - z) / Math.max(0.001, p.rampMaxZ - p.maxZ);
-                return p.height * clamp(t, 0, 1);
-            }
+        // 細微刮痕與地面磨損線
+        for (let s = 0; s < 900; s++) {
+            const sx = (s * 73) % size;
+            const sy = (s * 149) % size;
+            const len = 4 + (s % 16);
+            const angle = ((s * 37) % 180) * (Math.PI / 180);
+            ctx.strokeStyle = s % 4 === 0 ? 'rgba(165, 175, 188, 0.08)' : 'rgba(8, 10, 12, 0.22)';
+            ctx.lineWidth = s % 7 === 0 ? 1.2 : 0.7;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(sx + Math.cos(angle) * len, sy + Math.sin(angle) * len);
+            ctx.stroke();
         }
-        return null;
+
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(6, 14);
+        disposables.push(tex);
+        return tex;
     }
 
-    // ------------------------------------------------------------------------
-    // 3. MapTerrainGround 主類別
-    // ------------------------------------------------------------------------
+    function createRuinedAsphaltTexture(THREE, disposables) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const size = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        ctx.fillStyle = '#2b2e33';
+        ctx.fillRect(0, 0, size, size);
+
+        // 柏油顆粒與碎石
+        for (let i = 0; i < 2400; i++) {
+            const x = (i * 67) % size;
+            const y = (i * 113) % size;
+            ctx.fillStyle = i % 3 === 0 ? 'rgba(120,126,134,0.14)' : 'rgba(14,16,19,0.25)';
+            ctx.fillRect(x, y, 2, 2);
+        }
+
+        // 路面裂縫
+        ctx.strokeStyle = 'rgba(12, 14, 16, 0.65)';
+        ctx.lineWidth = 2;
+        for (let c = 0; c < 18; c++) {
+            let cx = (c * 59 + 17) % size;
+            let cy = (c * 83 + 29) % size;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            for (let k = 0; k < 6; k++) {
+                cx += (((c + k) * 23) % 28) - 14;
+                cy += (((c * 2 + k) * 31) % 26) - 10;
+                ctx.lineTo(cx, cy);
+            }
+            ctx.stroke();
+        }
+
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(16, 16);
+        disposables.push(tex);
+        return tex;
+    }
+
     class MapTerrainGround {
         constructor() {
             this.initialized = false;
             this.scene = null;
             this.physics = null;
             this.textureFactory = null;
+            this.currentMapId = 'warzone_ruined_street';
 
             this.rootGroup = null;
             this.groundMesh = null;
@@ -155,12 +162,27 @@
             this.perimeterMeshes = [];
             this.registeredColliderIds = [];
 
+            this._disposables = [];
             this._unsubscribers = [];
         }
 
-        /**
-         * 初始化地形、高地平台與外圍戰術圍牆
-         */
+        _resolveMapId(optsMapId) {
+            if (optsMapId && typeof optsMapId === 'string') {
+                return optsMapId;
+            }
+            if (GameState && typeof GameState.get === 'function') {
+                const isRange = Boolean(GameState.get('match.isFiringRange', false));
+                const stateMap = GameState.get('world.mapId', null);
+                if (isRange || stateMap === 'firing_range') {
+                    return 'firing_range';
+                }
+                if (stateMap && typeof stateMap === 'string') {
+                    return stateMap;
+                }
+            }
+            return 'warzone_ruined_street';
+        }
+
         init(options) {
             const THREE = global.THREE;
             if (!THREE) {
@@ -171,6 +193,7 @@
             this.scene = opts.scene || (TacticalWarfare.RendererCore && TacticalWarfare.RendererCore.getScene()) || null;
             this.physics = opts.physics || TacticalWarfare.PhysicsCollision || null;
             this.textureFactory = opts.textureFactory || TacticalWarfare.PBRTextureFactory || null;
+            this.currentMapId = this._resolveMapId(opts.mapId);
 
             if (!this.scene) {
                 throw new Error('09_map_terrain_ground.js 找不到有效的 Three.js Scene');
@@ -179,12 +202,17 @@
             this.clear();
 
             this.rootGroup = new THREE.Group();
-            this.rootGroup.name = 'MapTerrainGroundGroup';
+            this.rootGroup.name = this.currentMapId === 'firing_range'
+                ? 'RangeEpoxyGroundGroup'
+                : 'WarzoneStreetGroundGroup';
             this.scene.add(this.rootGroup);
 
-            this._buildGroundMesh();
-            this._buildElevatedPlatforms();
-            this._buildPerimeterWalls();
+            if (this.currentMapId === 'firing_range') {
+                this._buildRangeEpoxyFloor();
+            } else {
+                this._buildStreetGround();
+            }
+
             this._registerWithPhysics();
 
             if (!this.initialized) {
@@ -195,46 +223,134 @@
             return this;
         }
 
-        _bindEvents() {
-            if (!EventBus || !Events.GAME_RESET) {
-                return;
+        setMap(mapId) {
+            const nextId = this._resolveMapId(mapId);
+            if (!this.scene) return this;
+            this.currentMapId = nextId;
+            this.clear();
+
+            const THREE = global.THREE;
+            this.rootGroup = new THREE.Group();
+            this.rootGroup.name = this.currentMapId === 'firing_range'
+                ? 'RangeEpoxyGroundGroup'
+                : 'WarzoneStreetGroundGroup';
+            this.scene.add(this.rootGroup);
+
+            if (this.currentMapId === 'firing_range') {
+                this._buildRangeEpoxyFloor();
+            } else {
+                this._buildStreetGround();
             }
-            this._unsubscribers.push(
-                EventBus.on(Events.GAME_RESET, () => {
-                    this._registerWithPhysics();
-                })
-            );
+
+            this._registerWithPhysics();
+            return this;
+        }
+
+        _bindEvents() {
+            if (!EventBus) return;
+
+            if (Events.GAME_RESET) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.GAME_RESET, () => {
+                        this.setMap(this._resolveMapId(null));
+                    })
+                );
+            }
+
+            if (Events.STATE_CHANGED) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.STATE_CHANGED, (payload) => {
+                        if (!payload) return;
+                        if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
+                            const nextId = this._resolveMapId(null);
+                            if (nextId !== this.currentMapId) {
+                                this.setMap(nextId);
+                            }
+                        }
+                    })
+                );
+            }
         }
 
         /**
-         * 建構帶頂點色彩與 PBR 材質的主地面網格
+         * 室內靶場：帶有細微刮痕與微弱反光的深色環氧樹脂地坪
          */
-        _buildGroundMesh() {
+        _buildRangeEpoxyFloor() {
+            const THREE = global.THREE;
+            const epoxyTex = createEpoxyFloorTexture(THREE, this._disposables);
+
+            const width = TERRAIN_CONFIG.rangeHalfWidth * 2;
+            const length = TERRAIN_CONFIG.rangeFrontZ - TERRAIN_CONFIG.rangeBackZ;
+            const centerZ = (TERRAIN_CONFIG.rangeFrontZ + TERRAIN_CONFIG.rangeBackZ) * 0.5;
+
+            const geo = new THREE.PlaneGeometry(width, length);
+            geo.rotateX(-Math.PI * 0.5);
+            this._disposables.push(geo);
+
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0x1c2026,
+                map: epoxyTex,
+                roughness: 0.34,
+                metalness: 0.42
+            });
+            this._disposables.push(mat);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = 'IndoorRangeEpoxyFloor';
+            mesh.position.set(0, 0, centerZ);
+            mesh.receiveShadow = true;
+
+            this.groundGeometry = geo;
+            this.groundMesh = mesh;
+            this.rootGroup.add(mesh);
+
+            // 靶道距離標線（10m / 20m / 30m / 40m）
+            const stripeMat = new THREE.MeshStandardMaterial({
+                color: 0x383e46,
+                roughness: 0.5,
+                metalness: 0.3
+            });
+            this._disposables.push(stripeMat);
+
+            const markerZList = [-5.0, -15.0, -25.0, -35.0];
+            for (let i = 0; i < markerZList.length; i++) {
+                const sGeo = new THREE.PlaneGeometry(width - 0.8, 0.08);
+                sGeo.rotateX(-Math.PI * 0.5);
+                this._disposables.push(sGeo);
+                const sMesh = new THREE.Mesh(sGeo, stripeMat);
+                sMesh.position.set(0, 0.004, markerZList[i]);
+                sMesh.receiveShadow = true;
+                this.rootGroup.add(sMesh);
+            }
+        }
+
+        /**
+         * 殘破現代街道戰場：柏油路面、中央虛線與輕微碎石起伏
+         */
+        _buildStreetGround() {
             const THREE = global.THREE;
             const size = TERRAIN_CONFIG.groundHalfSize * 2;
             const segs = TERRAIN_CONFIG.gridSegments;
 
             const geo = new THREE.PlaneGeometry(size, size, segs, segs);
-            geo.rotateX(-Math.PI / 2);
+            geo.rotateX(-Math.PI * 0.5);
 
             const posAttr = geo.attributes.position;
             const vertexCount = posAttr.count;
             const colors = new Float32Array(vertexCount * 3);
 
-            const innerColor = new THREE.Color(0xd6dde4);
-            const outerColor = new THREE.Color(0x9ea899);
+            const roadColor = new THREE.Color(0x9ea4ad);
+            const rubbleColor = new THREE.Color(0x7c8187);
             const tmpColor = new THREE.Color();
 
-            for (let i = 0; i < vertexCount; i = i + 1) {
+            for (let i = 0; i < vertexCount; i++) {
                 const vx = posAttr.getX(i);
                 const vz = posAttr.getZ(i);
-                const vy = computeNaturalGroundHeight(vx, vz);
+                const vy = computeStreetGroundHeight(vx, vz);
                 posAttr.setY(i, vy);
 
-                const dist = Math.sqrt(vx * vx + vz * vz);
-                const mixFactor = smoothstep(TERRAIN_CONFIG.flatCoreRadius, TERRAIN_CONFIG.playHalfSize + 12, dist);
-                tmpColor.copy(innerColor).lerp(outerColor, mixFactor);
-
+                const roadFactor = smoothstep(5.5, 13.0, Math.abs(vx));
+                tmpColor.copy(roadColor).lerp(rubbleColor, roadFactor);
                 colors[i * 3] = tmpColor.r;
                 colors[i * 3 + 1] = tmpColor.g;
                 colors[i * 3 + 2] = tmpColor.b;
@@ -242,191 +358,99 @@
 
             geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
             geo.computeVertexNormals();
+            this._disposables.push(geo);
 
-            let material;
-            if (this.textureFactory && typeof this.textureFactory.getMaterial === 'function') {
-                material = this.textureFactory.getMaterial({
-                    cacheKey: 'terrain_ground_vertex_pbr',
-                    kind: 'concrete',
-                    color: 0xffffff,
-                    roughness: 0.88,
-                    metalness: 0.06,
-                    bumpScale: 0.04,
-                    repeatX: 28,
-                    repeatY: 28
-                }).clone();
-                material.vertexColors = true;
-            } else {
-                material = new THREE.MeshStandardMaterial({
-                    color: 0xffffff,
-                    vertexColors: true,
-                    roughness: 0.88,
-                    metalness: 0.06
-                });
-            }
+            const asphaltTex = createRuinedAsphaltTexture(THREE, this._disposables);
+            const material = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: asphaltTex,
+                vertexColors: true,
+                roughness: 0.86,
+                metalness: 0.12
+            });
+            this._disposables.push(material);
 
             const mesh = new THREE.Mesh(geo, material);
-            mesh.name = 'BattlefieldGroundMesh';
+            mesh.name = 'WarzoneRuinedStreetGround';
             mesh.receiveShadow = true;
 
             this.groundGeometry = geo;
             this.groundMesh = mesh;
             this.rootGroup.add(mesh);
-        }
 
-        /**
-         * 建構南北戰術高台與斜坡網格
-         */
-        _buildElevatedPlatforms() {
-            const THREE = global.THREE;
-            this.platformMeshes = [];
+            // 街道中心斑駁分隔線
+            const dashMat = new THREE.MeshStandardMaterial({
+                color: 0x8e8664,
+                roughness: 0.85,
+                metalness: 0.05
+            });
+            this._disposables.push(dashMat);
+            const dashGeo = new THREE.PlaneGeometry(0.18, 2.4);
+            dashGeo.rotateX(-Math.PI * 0.5);
+            this._disposables.push(dashGeo);
 
-            for (let i = 0; i < ELEVATED_PLATFORMS.length; i = i + 1) {
-                const p = ELEVATED_PLATFORMS[i];
-                const width = p.maxX - p.minX;
-                const depth = p.maxZ - p.minZ;
-                const centerX = (p.minX + p.maxX) * 0.5;
-                const centerZ = (p.minZ + p.maxZ) * 0.5;
-
-                const mat = this.textureFactory && typeof this.textureFactory.getMaterial === 'function'
-                    ? this.textureFactory.getMaterial(p.materialPreset || 'wall_tactical')
-                    : new THREE.MeshStandardMaterial({ color: 0x6b747d, roughness: 0.82 });
-
-                // 高台本體
-                const bodyGeo = new THREE.BoxGeometry(width, p.height, depth);
-                const bodyMesh = new THREE.Mesh(bodyGeo, mat);
-                bodyMesh.position.set(centerX, p.height * 0.5, centerZ);
-                bodyMesh.castShadow = true;
-                bodyMesh.receiveShadow = true;
-                bodyMesh.name = p.id + '_body';
-                this.rootGroup.add(bodyMesh);
-                this.platformMeshes.push(bodyMesh);
-
-                // 斜坡網格（南側或北側）
-                if (typeof p.rampMinZ === 'number') {
-                    const rampLen = p.minZ - p.rampMinZ;
-                    const rampCenterZ = (p.rampMinZ + p.minZ) * 0.5;
-                    const rampGeo = new THREE.BoxGeometry(width, 0.22, rampLen);
-                    const rampMesh = new THREE.Mesh(rampGeo, mat);
-                    rampMesh.position.set(centerX, p.height * 0.5, rampCenterZ);
-                    rampMesh.rotation.x = Math.atan2(p.height, rampLen);
-                    rampMesh.castShadow = true;
-                    rampMesh.receiveShadow = true;
-                    rampMesh.name = p.id + '_ramp_south';
-                    this.rootGroup.add(rampMesh);
-                    this.platformMeshes.push(rampMesh);
-                }
-
-                if (typeof p.rampMaxZ === 'number') {
-                    const rampLen = p.rampMaxZ - p.maxZ;
-                    const rampCenterZ = (p.maxZ + p.rampMaxZ) * 0.5;
-                    const rampGeo = new THREE.BoxGeometry(width, 0.22, rampLen);
-                    const rampMesh = new THREE.Mesh(rampGeo, mat);
-                    rampMesh.position.set(centerX, p.height * 0.5, rampCenterZ);
-                    rampMesh.rotation.x = -Math.atan2(p.height, rampLen);
-                    rampMesh.castShadow = true;
-                    rampMesh.receiveShadow = true;
-                    rampMesh.name = p.id + '_ramp_north';
-                    this.rootGroup.add(rampMesh);
-                    this.platformMeshes.push(rampMesh);
-                }
+            for (let z = 14; z >= -28; z -= 6) {
+                if (z === -2) continue;
+                const dash = new THREE.Mesh(dashGeo, dashMat);
+                dash.position.set(0, this.getHeightAt(0, z) + 0.015, z);
+                dash.receiveShadow = true;
+                this.rootGroup.add(dash);
             }
         }
 
-        /**
-         * 建構戰場四週戰術圍牆
-         */
-        _buildPerimeterWalls() {
-            const THREE = global.THREE;
-            this.perimeterMeshes = [];
-
-            const half = TERRAIN_CONFIG.playHalfSize;
-            const h = TERRAIN_CONFIG.perimeterWallHeight;
-            const thick = TERRAIN_CONFIG.perimeterWallThick;
-            const span = half * 2 + thick * 2;
-
-            const wallMat = this.textureFactory && typeof this.textureFactory.getMaterial === 'function'
-                ? this.textureFactory.getMaterial({
-                    cacheKey: 'perimeter_wall_pbr',
-                    kind: 'concrete',
-                    color: 0x5f6770,
-                    roughness: 0.88,
-                    metalness: 0.1,
-                    bumpScale: 0.04,
-                    repeatX: 14,
-                    repeatY: 2
-                })
-                : new THREE.MeshStandardMaterial({ color: 0x5f6770, roughness: 0.88 });
-
-            const specs = [
-                { name: 'WallNorth', x: 0, z: -(half + thick * 0.5), w: span, d: thick },
-                { name: 'WallSouth', x: 0, z: half + thick * 0.5, w: span, d: thick },
-                { name: 'WallWest', x: -(half + thick * 0.5), z: 0, w: thick, d: span },
-                { name: 'WallEast', x: half + thick * 0.5, z: 0, w: thick, d: span }
-            ];
-
-            for (let i = 0; i < specs.length; i = i + 1) {
-                const s = specs[i];
-                const geo = new THREE.BoxGeometry(s.w, h, s.d);
-                const mesh = new THREE.Mesh(geo, wallMat);
-                mesh.position.set(s.x, h * 0.5 - 0.2, s.z);
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-                mesh.name = s.name;
-                this.rootGroup.add(mesh);
-                this.perimeterMeshes.push(mesh);
-            }
-        }
-
-        /**
-         * 將高台與外圍圍牆碰撞體註冊至 PhysicsCollision
-         */
         _registerWithPhysics() {
             if (!this.physics || typeof this.physics.addBoxCollider !== 'function') {
                 return;
             }
 
-            // 先移除舊有地形碰撞體避免重複註冊
             if (typeof this.physics.removeColliderById === 'function') {
-                for (let i = 0; i < this.registeredColliderIds.length; i = i + 1) {
+                for (let i = 0; i < this.registeredColliderIds.length; i++) {
                     this.physics.removeColliderById(this.registeredColliderIds[i]);
                 }
             }
             this.registeredColliderIds = [];
 
-            // 註冊高台本體碰撞盒
-            for (let i = 0; i < ELEVATED_PLATFORMS.length; i = i + 1) {
-                const p = ELEVATED_PLATFORMS[i];
-                const colId = 'terrain_' + p.id;
-                this.physics.addBoxCollider({
-                    id: colId,
-                    minX: p.minX,
-                    maxX: p.maxX,
-                    minY: -0.5,
-                    maxY: p.height,
-                    minZ: p.minZ,
-                    maxZ: p.maxZ,
-                    surfaceType: p.surfaceType || 'concrete',
-                    blocksMovement: true,
-                    blocksBullets: true,
-                    isDynamic: false
-                });
-                this.registeredColliderIds.push(colId);
+            if (this.currentMapId === 'firing_range') {
+                const hw = TERRAIN_CONFIG.rangeHalfWidth;
+                const frontZ = TERRAIN_CONFIG.rangeFrontZ;
+                const backZ = TERRAIN_CONFIG.rangeBackZ;
+                const bounds = [
+                    { id: 'range_bound_n', minX: -hw, maxX: hw, minY: -1, maxY: 6, minZ: backZ - 1, maxZ: backZ },
+                    { id: 'range_bound_s', minX: -hw, maxX: hw, minY: -1, maxY: 6, minZ: frontZ, maxZ: frontZ + 1 },
+                    { id: 'range_bound_w', minX: -hw - 1, maxX: -hw, minY: -1, maxY: 6, minZ: backZ, maxZ: frontZ },
+                    { id: 'range_bound_e', minX: hw, maxX: hw + 1, minY: -1, maxY: 6, minZ: backZ, maxZ: frontZ }
+                ];
+                for (let i = 0; i < bounds.length; i++) {
+                    const b = bounds[i];
+                    this.physics.addBoxCollider({
+                        id: b.id,
+                        minX: b.minX,
+                        maxX: b.maxX,
+                        minY: b.minY,
+                        maxY: b.maxY,
+                        minZ: b.minZ,
+                        maxZ: b.maxZ,
+                        surfaceType: 'concrete',
+                        blocksMovement: true,
+                        blocksBullets: false,
+                        isDynamic: false
+                    });
+                    this.registeredColliderIds.push(b.id);
+                }
+                return;
             }
 
-            // 註冊外圍四面圍牆碰撞盒
-            const half = TERRAIN_CONFIG.playHalfSize;
-            const h = TERRAIN_CONFIG.perimeterWallHeight;
-            const thick = TERRAIN_CONFIG.perimeterWallThick;
-
+            const half = 26.0;
+            const h = 6.0;
+            const thick = 1.2;
             const wallBoxes = [
-                { id: 'terrain_wall_n', minX: -half - thick, maxX: half + thick, minY: -1, maxY: h, minZ: -half - thick, maxZ: -half },
-                { id: 'terrain_wall_s', minX: -half - thick, maxX: half + thick, minY: -1, maxY: h, minZ: half, maxZ: half + thick },
-                { id: 'terrain_wall_w', minX: -half - thick, maxX: -half, minY: -1, maxY: h, minZ: -half - thick, maxZ: half + thick },
-                { id: 'terrain_wall_e', minX: half, maxX: half + thick, minY: -1, maxY: h, minZ: -half - thick, maxZ: half + thick }
+                { id: 'street_bound_n', minX: -half, maxX: half, minY: -1, maxY: h, minZ: -34 - thick, maxZ: -34 },
+                { id: 'street_bound_s', minX: -half, maxX: half, minY: -1, maxY: h, minZ: 24, maxZ: 24 + thick },
+                { id: 'street_bound_w', minX: -half - thick, maxX: -half, minY: -1, maxY: h, minZ: -34, maxZ: 24 },
+                { id: 'street_bound_e', minX: half, maxX: half + thick, minY: -1, maxY: h, minZ: -34, maxZ: 24 }
             ];
 
-            for (let i = 0; i < wallBoxes.length; i = i + 1) {
+            for (let i = 0; i < wallBoxes.length; i++) {
                 const wb = wallBoxes[i];
                 this.physics.addBoxCollider({
                     id: wb.id,
@@ -438,63 +462,59 @@
                     maxZ: wb.maxZ,
                     surfaceType: 'concrete',
                     blocksMovement: true,
-                    blocksBullets: true,
+                    blocksBullets: false,
                     isDynamic: false
                 });
                 this.registeredColliderIds.push(wb.id);
             }
         }
 
-        /**
-         * 查詢指定 (x, z) 處的地面／平台高度（供物理與 AI 呼叫）
-         */
         getHeightAt(x, z) {
-            const platformY = getPlatformSupportHeight(x, z);
-            const naturalY = computeNaturalGroundHeight(x, z);
-            if (platformY !== null) {
-                return Math.max(platformY, naturalY);
+            if (this.currentMapId === 'firing_range') {
+                return 0;
             }
-            return naturalY;
+            return computeStreetGroundHeight(x, z);
         }
 
-        /**
-         * 查詢指定 (x, z) 處的表面材質類型
-         */
         getSurfaceTypeAt(x, z) {
-            if (getPlatformSupportHeight(x, z) !== null) {
+            if (this.currentMapId === 'firing_range') {
                 return 'concrete';
             }
-            const dist = Math.sqrt(x * x + z * z);
-            if (dist > TERRAIN_CONFIG.playHalfSize * 0.72) {
-                return 'dirt';
-            }
-            return 'concrete';
+            return Math.abs(x) <= 7.5 ? 'concrete' : 'dirt';
         }
 
         getPlayBounds() {
+            if (this.currentMapId === 'firing_range') {
+                return {
+                    minX: -TERRAIN_CONFIG.rangeHalfWidth,
+                    maxX: TERRAIN_CONFIG.rangeHalfWidth,
+                    minZ: TERRAIN_CONFIG.rangeBackZ,
+                    maxZ: TERRAIN_CONFIG.rangeFrontZ
+                };
+            }
             return {
-                minX: -TERRAIN_CONFIG.playHalfSize,
-                maxX: TERRAIN_CONFIG.playHalfSize,
-                minZ: -TERRAIN_CONFIG.playHalfSize,
-                maxZ: TERRAIN_CONFIG.playHalfSize
+                minX: -24.0,
+                maxX: 24.0,
+                minZ: -32.0,
+                maxZ: 22.0
             };
         }
 
         clear() {
             if (this.physics && typeof this.physics.removeColliderById === 'function') {
-                for (let i = 0; i < this.registeredColliderIds.length; i = i + 1) {
+                for (let i = 0; i < this.registeredColliderIds.length; i++) {
                     this.physics.removeColliderById(this.registeredColliderIds[i]);
                 }
             }
             this.registeredColliderIds = [];
 
-            if (this.groundGeometry) {
-                this.groundGeometry.dispose();
-                this.groundGeometry = null;
+            for (let i = 0; i < this._disposables.length; i++) {
+                const d = this._disposables[i];
+                if (d && typeof d.dispose === 'function') {
+                    d.dispose();
+                }
             }
-            if (this.groundMesh && this.groundMesh.material && typeof this.groundMesh.material.dispose === 'function') {
-                this.groundMesh.material.dispose();
-            }
+            this._disposables = [];
 
             if (this.rootGroup && this.scene) {
                 this.scene.remove(this.rootGroup);
@@ -502,12 +522,13 @@
 
             this.rootGroup = null;
             this.groundMesh = null;
+            this.groundGeometry = null;
             this.platformMeshes = [];
             this.perimeterMeshes = [];
         }
 
         dispose() {
-            for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
+            for (let i = 0; i < this._unsubscribers.length; i++) {
                 if (typeof this._unsubscribers[i] === 'function') {
                     this._unsubscribers[i]();
                 }
@@ -518,18 +539,13 @@
         }
     }
 
-    // ------------------------------------------------------------------------
-    // 4. 建立單例並註冊至全域命名空間
-    // ------------------------------------------------------------------------
     const mapTerrainGroundInstance = new MapTerrainGround();
 
     const moduleExport = {
         MapTerrainGroundClass: MapTerrainGround,
         instance: mapTerrainGroundInstance,
         TERRAIN_CONFIG: TERRAIN_CONFIG,
-        ELEVATED_PLATFORMS: ELEVATED_PLATFORMS,
-        computeNaturalGroundHeight: computeNaturalGroundHeight,
-        getPlatformSupportHeight: getPlatformSupportHeight
+        computeStreetGroundHeight: computeStreetGroundHeight
     };
 
     TacticalWarfare.MapTerrainGround = mapTerrainGroundInstance;
