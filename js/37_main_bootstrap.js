@@ -102,7 +102,8 @@
 
         _syncMapForCurrentState(force) {
             const bldgMod = TacticalWarfare.MapBuildings;
-            if (!bldgMod || !bldgMod.initialized) return;
+            const terrainMod = TacticalWarfare.MapTerrainGround;
+            if (!bldgMod && !terrainMod) return;
 
             const isRange = this._isFiringRangeMode();
             const rawMapId = GameState && typeof GameState.get === 'function'
@@ -110,8 +111,14 @@
                 : 'warzone_ruined_street';
             const targetMapId = isRange ? 'firing_range' : (rawMapId || 'warzone_ruined_street');
 
-            if (force || bldgMod.currentMapId !== targetMapId) {
-                if (typeof bldgMod.setMap === 'function') {
+            const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && bldgMod.currentMapId !== targetMapId);
+            const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && terrainMod.currentMapId !== targetMapId);
+
+            if (force || bldgMismatch || terrainMismatch) {
+                if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
+                    terrainMod.setMap(targetMapId);
+                }
+                if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
                     bldgMod.setMap(targetMapId);
                 }
                 if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function') {
