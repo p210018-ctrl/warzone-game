@@ -100,6 +100,31 @@
             }
         }
 
+        _syncMapForCurrentState(force) {
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (!bldgMod || !bldgMod.initialized) return;
+
+            const isRange = this._isFiringRangeMode();
+            const rawMapId = GameState && typeof GameState.get === 'function'
+                ? GameState.get('world.mapId', 'warzone_ruined_street')
+                : 'warzone_ruined_street';
+            const targetMapId = isRange ? 'firing_range' : (rawMapId || 'warzone_ruined_street');
+
+            if (force || bldgMod.currentMapId !== targetMapId) {
+                if (typeof bldgMod.setMap === 'function') {
+                    bldgMod.setMap(targetMapId);
+                }
+                if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function') {
+                    const resolvedView = this._resolveSceneAndCamera();
+                    TacticalWarfare.MapPropsCovers.init({
+                        scene: resolvedView.scene,
+                        physics: TacticalWarfare.PhysicsCollision,
+                        terrain: TacticalWarfare.MapTerrainGround
+                    });
+                }
+            }
+        }
+
         _getSelectedWeaponId(fallback) {
             const def = fallback || this._activeWeaponId || 'M4A1';
             if (!GameState || typeof GameState.get !== 'function') {
@@ -740,6 +765,8 @@
                             if (payload.value && payload.value !== this._activeWeaponId) {
                                 this._applyActiveWeaponVisibility(payload.value);
                             }
+                        } else if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
+                            this._syncMapForCurrentState(true);
                         }
                     })
                 );
@@ -944,13 +971,14 @@
             const cfg = opts || {};
             const isFiringRange = Boolean(cfg.isFiringRange);
             const mapId = cfg.mapId
-                || (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', 'tactical_depot') : 'tactical_depot');
+                || (isFiringRange ? 'firing_range' : (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', 'warzone_ruined_street') : 'warzone_ruined_street'));
 
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('world', { mapId: mapId }, true);
                 GameState.patch('match', { isFiringRange: isFiringRange }, true);
             }
 
+            this._syncMapForCurrentState(true);
             this._setGamePhase('combat');
             this.paused = false;
             this._clearGrenades();
@@ -1112,6 +1140,7 @@
                 this._syncLobbyShowcaseAttachments(false);
                 TacticalWarfare.UiLobby3d.update(dt);
             } else {
+                this._syncMapForCurrentState(false);
                 const inputCtrl = this._getInputController();
 
                 if (phase === 'combat' && inputCtrl && typeof inputCtrl.consumeActionPress === 'function' && inputCtrl.consumeActionPress('grenade')) {
