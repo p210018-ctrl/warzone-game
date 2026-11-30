@@ -13,9 +13,10 @@
         X16: ['WeaponPistolX16', 'WeaponX16', 'X16']
     });
 
+    // 紅點鏡再增高，配合骨架式嫁接橋撐起鏡筒高度
     const MOUNT_CONFIGS = Object.freeze({
         M4A1: {
-            opticPos: { x: 0.0, y: 0.044, z: -0.042 },
+            opticPos: { x: 0.0, y: 0.058, z: -0.042 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 1.0,
             laserPos: { x: 0.032, y: 0.014, z: -0.345 },
@@ -24,7 +25,7 @@
             fovFactor: 0.80
         },
         MP5: {
-            opticPos: { x: 0.0, y: 0.040, z: -0.068 },
+            opticPos: { x: 0.0, y: 0.052, z: -0.068 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 0.94,
             laserPos: { x: 0.026, y: 0.013, z: -0.265 },
@@ -33,7 +34,7 @@
             fovFactor: 0.82
         },
         AX50: {
-            opticPos: { x: 0.0, y: 0.044, z: -0.088 },
+            opticPos: { x: 0.0, y: 0.046, z: -0.088 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 1.0,
             laserPos: { x: 0.030, y: 0.014, z: -0.455 },
@@ -42,7 +43,7 @@
             fovFactor: 0.92
         },
         X16: {
-            opticPos: { x: 0.0, y: 0.028, z: -0.068 },
+            opticPos: { x: 0.0, y: 0.034, z: -0.068 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 0.62,
             laserPos: { x: 0.0165, y: -0.004, z: -0.118 },
@@ -308,6 +309,8 @@
             this._hasCamPrev = false;
             this._shakeOffsetX = 0;
             this._shakeOffsetY = 0;
+            this._firePulse = 0;
+            this._firePhase = 0;
 
             this._tmpOrigin = null;
             this._tmpDir = null;
@@ -453,7 +456,7 @@
         _buildOpticAssemblies(THREE) {
             const blackMaps = createAnodizedMetalMaps(THREE, {
                 seed: 8801,
-                baseRgb: [40, 44, 52],
+                baseRgb: [42, 46, 54],
                 contrastAmp: 16
             });
             const fdeMaps = createAnodizedMetalMaps(THREE, {
@@ -463,7 +466,7 @@
             });
             const steelMaps = createAnodizedMetalMaps(THREE, {
                 seed: 8803,
-                baseRgb: [194, 202, 214],
+                baseRgb: [196, 204, 216],
                 contrastAmp: 12
             });
 
@@ -495,6 +498,15 @@
                 clearcoat: 0.35,
                 clearcoatRoughness: 0.18,
                 envMapIntensity: 1.8
+            }));
+
+            const skeletonMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: steelMaps.map,
+                roughnessMap: steelMaps.roughnessMap,
+                roughness: 0.24,
+                metalness: 0.92,
+                envMapIntensity: 1.85
             }));
 
             const scopeTubeMat = this._trackMat(new THREE.MeshPhysicalMaterial({
@@ -564,77 +576,100 @@
             opticGroup.name = 'WeaponOpticPrecisionGroup';
             opticGroup.visible = false;
 
-            // 完整紅點鏡：下方嫁接橋（Riser Bridge）＋圓筒式紅點鏡
+            // 骨架式高座嫁接橋 + 增高圓筒紅點鏡
             const redDotAssembly = new THREE.Group();
-            redDotAssembly.name = 'MicroRedDotT2WithRiserAssembly';
+            redDotAssembly.name = 'SkeletonRiserRedDotAssembly';
 
-            const dotCenterY = 0.030;
+            // 嫁接橋高度與鏡筒中心（大幅增高，下方留出明顯骨架鏤空窗）
+            const riserTopY = 0.026;
+            const dotCenterY = 0.041;
 
-            // 1) 底部嫁接橋夾具（貼合槍身導軌，從 y=0 往上延伸接起紅點底座）
-            const riserRailFoot = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.032, 0.0055, 0.072)),
-                hoodMat
-            );
-            riserRailFoot.name = 'RedDotRiserRailFoot';
-            riserRailFoot.position.set(0, 0.00275, 0);
-            redDotAssembly.add(riserRailFoot);
-
-            // 左右兩側嫁接橋支柱（有前後立柱與中間橫樑，形成完整架橋結構）
-            for (const sx of [-0.0135, 0.0135]) {
-                for (const pz of [-0.024, 0.024]) {
-                    const pillar = new THREE.Mesh(
-                        this._trackGeo(new THREE.BoxGeometry(0.0055, 0.011, 0.016)),
-                        hoodMat
-                    );
-                    pillar.name = 'RedDotRiserPillar';
-                    pillar.position.set(sx, 0.010, pz);
-                    redDotAssembly.add(pillar);
-                }
-
-                // 連接前後立柱的側邊架橋樑（避免兩根柱子孤立）
-                const sideBridgeBeam = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0046, 0.0065, 0.036)),
+            // 1) 骨架底部導軌夾座（前後兩段夾腳，中間留空）
+            for (const fz of [-0.024, 0.024]) {
+                const footClamp = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.033, 0.005, 0.016)),
                     hoodMat
                 );
-                sideBridgeBeam.name = 'RedDotRiserSideBeam';
-                sideBridgeBeam.position.set(sx, 0.011, 0);
-                redDotAssembly.add(sideBridgeBeam);
+                footClamp.name = 'SkeletonFootClamp';
+                footClamp.position.set(0, 0.0025, fz);
+                redDotAssembly.add(footClamp);
             }
 
-            // 嫁接橋頂部平台（承接圓筒紅點鏡）
-            const riserTopDeck = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.031, 0.0045, 0.068)),
-                hoodMat
-            );
-            riserTopDeck.name = 'RedDotRiserTopDeck';
-            riserTopDeck.position.set(0, 0.0172, 0);
-            redDotAssembly.add(riserTopDeck);
-
-            // 快拆鎖扣與橫向螺絲（固定嫁接橋）
+            // 快拆撥桿與橫向鎖栓
             for (const lx of [-0.0175, 0.0175]) {
                 const qdLever = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.0065, 0.020)),
+                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.007, 0.020)),
                     hardwareMat
                 );
-                qdLever.position.set(lx, 0.006, 0.004);
+                qdLever.position.set(lx, 0.0055, 0.006);
                 redDotAssembly.add(qdLever);
 
-                const crossBolt = new THREE.Mesh(
-                    this._trackGeo(new THREE.CylinderGeometry(0.0022, 0.0022, 0.005, 12)).rotateZ(Math.PI / 2),
+                const crossPin = new THREE.Mesh(
+                    this._trackGeo(new THREE.CylinderGeometry(0.0021, 0.0021, 0.005, 12)).rotateZ(Math.PI / 2),
                     hardwareMat
                 );
-                crossBolt.position.set(lx, 0.010, -0.024);
-                redDotAssembly.add(crossBolt);
+                crossPin.position.set(lx, 0.014, -0.024);
+                redDotAssembly.add(crossPin);
             }
 
-            // 2) 圓筒紅點鏡本體（架在嫁接橋頂部上方）
-            for (const sz of [-0.013, 0.013]) {
-                const strut = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.018, 0.012, 0.013)),
+            // 2) 骨架式側樑與斜撐（左右各：前柱、後柱、頂橫樑、中段斜撐，形成骨架 truss）
+            for (const sx of [-0.0135, 0.0135]) {
+                // 前立柱
+                const frontStrut = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.0044, 0.021, 0.007)),
+                    skeletonMat
+                );
+                frontStrut.name = 'SkeletonFrontStrut';
+                frontStrut.position.set(sx, 0.0155, -0.025);
+                redDotAssembly.add(frontStrut);
+
+                // 後立柱
+                const rearStrut = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.0044, 0.021, 0.007)),
+                    skeletonMat
+                );
+                rearStrut.name = 'SkeletonRearStrut';
+                rearStrut.position.set(sx, 0.0155, 0.025);
+                redDotAssembly.add(rearStrut);
+
+                // 頂部骨架橫樑（只走上方邊緣，下方鏤空）
+                const topRailBeam = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.0044, 0.0042, 0.058)),
+                    skeletonMat
+                );
+                topRailBeam.name = 'SkeletonTopBeam';
+                topRailBeam.position.set(sx, riserTopY - 0.002, 0);
+                redDotAssembly.add(topRailBeam);
+
+                // 骨架斜撐筋（從前下斜向後上，典型的 Skeletonized Mount 造型）
+                const diagBrace = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.0036, 0.054)),
+                    skeletonMat
+                );
+                diagBrace.name = 'SkeletonDiagonalBrace';
+                diagBrace.position.set(sx, 0.015, 0);
+                diagBrace.rotation.x = -0.36;
+                redDotAssembly.add(diagBrace);
+            }
+
+            // 骨架頂板（前後兩塊小平台接住紅點底座，中段開窗）
+            for (const pz of [-0.021, 0.021]) {
+                const topPad = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.030, 0.004, 0.016)),
                     hoodMat
                 );
-                strut.position.set(0, 0.022, sz);
-                redDotAssembly.add(strut);
+                topPad.position.set(0, riserTopY, pz);
+                redDotAssembly.add(topPad);
+            }
+
+            // 3) 圓筒紅點鏡本體（架在增高的骨架座上）
+            for (const sz of [-0.013, 0.013]) {
+                const cradle = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.018, 0.012, 0.012)),
+                    hoodMat
+                );
+                cradle.position.set(0, riserTopY + 0.005, sz);
+                redDotAssembly.add(cradle);
             }
 
             const dotBodyTube = new THREE.Mesh(
@@ -690,14 +725,13 @@
             opticGroup.add(redDotAssembly);
             this._redDotAssembly = redDotAssembly;
 
-            // 完整狙擊鏡組件（補齊雙環座、夾環、螺絲、鏡筒、轉塔、倍率環與目鏡／物鏡）
+            // 完整狙擊鏡組件
             const sniperAssembly = new THREE.Group();
             sniperAssembly.name = 'SniperScope5_25Assembly';
             sniperAssembly.visible = false;
 
             const scopeAxisY = 0.024;
 
-            // 底部導軌底座長條（連接前後環座，避免懸空缺件感）
             const scopeBaseRail = new THREE.Mesh(
                 this._trackGeo(new THREE.BoxGeometry(0.030, 0.0055, 0.118)),
                 hoodMat
@@ -727,7 +761,6 @@
                 ringUpper.position.set(0, scopeAxisY, rz);
                 sniperAssembly.add(ringUpper);
 
-                // 環座側邊加固凸緣與上下雙螺絲
                 for (const sx of [-0.0172, 0.0172]) {
                     const flange = new THREE.Mesh(
                         this._trackGeo(new THREE.BoxGeometry(0.0045, 0.015, 0.018)),
@@ -1149,37 +1182,40 @@
             this._scopeWindowBoxEl = doc.getElementById('tw-sniper-scope-window');
         }
 
-        // 從 CameraRigShake、BallisticsRecoil 與 Camera 變化量擷取即時開槍／震動量
+        _triggerFireRecoilPulse(strength) {
+            const amp = typeof strength === 'number' && !Number.isNaN(strength) ? strength : 1.0;
+            this._firePulse = clamp(Math.max(this._firePulse, amp), 0.35, 1.5);
+            this._firePhase = 0;
+        }
+
+        // 結合開槍脈衝、武器後座力／相機變化量，驅動狙擊鏡框與鏡內畫面同步震動
         _sampleRecoilAndShake(dt) {
+            this._firePhase += dt * 42.0;
+            if (this._firePulse > 0) {
+                this._firePulse = Math.max(0, this._firePulse - dt * 6.8);
+            }
+
             let kickX = 0;
             let kickY = 0;
 
-            const shakeMod = TacticalWarfare.CameraRigShake;
-            if (shakeMod) {
-                const sVal = typeof shakeMod.shakeIntensity === 'number'
-                    ? shakeMod.shakeIntensity
-                    : (typeof shakeMod.intensity === 'number' ? shakeMod.intensity : (typeof shakeMod.shake === 'number' ? shakeMod.shake : 0));
-                if (sVal > 0.001) {
-                    const t = performance.now() * 0.048;
-                    kickX += Math.sin(t * 1.7) * sVal * 26;
-                    kickY += Math.cos(t * 2.3) * sVal * 28;
-                }
+            if (this._firePulse > 0.001) {
+                const env = this._firePulse;
+                kickX += Math.sin(this._firePhase * 1.45) * 18.0 * env;
+                kickY += (-Math.abs(Math.sin(this._firePhase * 0.9)) * 22.0 + Math.cos(this._firePhase * 2.1) * 8.0) * env;
             }
 
-            const ballMod = TacticalWarfare.BallisticsRecoil;
-            if (ballMod) {
-                const pitchKick = typeof ballMod.currentPitch === 'number'
-                    ? ballMod.currentPitch
-                    : (typeof ballMod.recoilPitch === 'number' ? ballMod.recoilPitch : (typeof ballMod.pitch === 'number' ? ballMod.pitch : 0));
-                const yawKick = typeof ballMod.currentYaw === 'number'
-                    ? ballMod.currentYaw
-                    : (typeof ballMod.recoilYaw === 'number' ? ballMod.recoilYaw : (typeof ballMod.yaw === 'number' ? ballMod.yaw : 0));
-                const kickZ = typeof ballMod.recoilOffset === 'number'
-                    ? ballMod.recoilOffset
-                    : (typeof ballMod.kickOffset === 'number' ? ballMod.kickOffset : 0);
-
-                kickX += clamp(-yawKick * 280, -32, 32);
-                kickY += clamp((pitchKick * 280) + (kickZ * 140), -32, 32);
+            const wMod = resolveWeaponModule(this.activeWeaponId);
+            if (wMod) {
+                const wGroup = wMod.weaponBodyGroup || wMod.rootGroup;
+                if (wGroup && wGroup.position) {
+                    const rz = typeof wGroup.position.z === 'number' ? wGroup.position.z : 0;
+                    const ry = typeof wGroup.position.y === 'number' ? wGroup.position.y : 0;
+                    kickY += clamp(rz * 120 + ry * 120, -24, 24);
+                }
+                if (wGroup && wGroup.rotation) {
+                    kickY += clamp((wGroup.rotation.x || 0) * 65, -22, 22);
+                    kickX += clamp(-(wGroup.rotation.y || 0) * 65, -22, 22);
+                }
             }
 
             this.camera.getWorldPosition(this._tmpScopePos);
@@ -1192,17 +1228,17 @@
                 const dpitch = this._tmpEuler.x - this._tmpPrevEuler.x;
                 const dposY = this._tmpScopePos.y - this._lastCamPos.y;
 
-                kickX += clamp(-dyaw * 320, -26, 26);
-                kickY += clamp((dpitch * 320) - (dposY * 220), -26, 26);
+                kickX += clamp(-dyaw * 420, -28, 28);
+                kickY += clamp((dpitch * 420) - (dposY * 260), -28, 28);
             } else {
                 this._hasCamPrev = true;
             }
             this._lastCamPos.copy(this._tmpScopePos);
             this._lastCamQuat.copy(this._tmpScopeQuat);
 
-            const targetX = clamp(kickX, -36, 36);
-            const targetY = clamp(kickY, -36, 36);
-            const followT = clamp(1 - Math.exp(-38 * dt), 0, 1);
+            const targetX = clamp(kickX, -38, 38);
+            const targetY = clamp(kickY, -38, 38);
+            const followT = clamp(1 - Math.exp(-45 * dt), 0, 1);
             this._shakeOffsetX = lerp(this._shakeOffsetX, targetX, followT);
             this._shakeOffsetY = lerp(this._shakeOffsetY, targetY, followT);
         }
@@ -1215,6 +1251,7 @@
                 this._hasCamPrev = false;
                 this._shakeOffsetX = 0;
                 this._shakeOffsetY = 0;
+                this._firePulse = 0;
                 return;
             }
 
@@ -1239,11 +1276,10 @@
                     'translate(calc(-50% + ' + this._shakeOffsetX.toFixed(1) + 'px), calc(-50% + ' + this._shakeOffsetY.toFixed(1) + 'px))';
             }
 
-            // 望遠相機跟隨主相機世界位姿＋震動偏移，確保開槍時鏡內畫面與鏡圈同步跳動
             this._scopeZoomCamera.position.copy(this._tmpScopePos);
             this._scopeZoomCamera.quaternion.copy(this._tmpScopeQuat);
-            this._scopeZoomCamera.rotateY(this._shakeOffsetX * 0.00045);
-            this._scopeZoomCamera.rotateX(-this._shakeOffsetY * 0.00045);
+            this._scopeZoomCamera.rotateY(this._shakeOffsetX * 0.00055);
+            this._scopeZoomCamera.rotateX(-this._shakeOffsetY * 0.00055);
             this._scopeZoomCamera.fov = 11.5;
             this._scopeZoomCamera.aspect = 1;
             this._scopeZoomCamera.updateProjectionMatrix();
@@ -1421,7 +1457,7 @@
                 this._redDotReticleMesh.scale.setScalar(pulse);
                 if (this.camera && this.camera.rotation) {
                     this._redDotReticleMesh.position.x = clamp(-this.camera.rotation.y * 0.0035, -0.0035, 0.0035);
-                    this._redDotReticleMesh.position.y = 0.030 + clamp(this.camera.rotation.x * 0.0035, -0.003, 0.003);
+                    this._redDotReticleMesh.position.y = 0.041 + clamp(this.camera.rotation.x * 0.0035, -0.003, 0.003);
                 }
             }
         }
@@ -1517,6 +1553,27 @@
         _bindEvents() {
             if (!EventBus || !Events) return;
 
+            const fireEventNames = [
+                Events.WEAPON_FIRE,
+                Events.WEAPON_SHOOT,
+                Events.FIRE_WEAPON,
+                Events.BALLISTICS_FIRE,
+                Events.SHOT_FIRED,
+                'weapon:fire',
+                'weapon:shoot',
+                'fire:weapon'
+            ].filter(Boolean);
+
+            for (let i = 0; i < fireEventNames.length; i++) {
+                this._unsubscribers.push(
+                    EventBus.on(fireEventNames[i], (payload) => {
+                        const isHeavy = this.activeWeaponId === 'AX50'
+                            || (payload && (payload.weaponId === 'AX50' || payload.id === 'AX50'));
+                        this._triggerFireRecoilPulse(isHeavy ? 1.35 : 0.75);
+                    })
+                );
+            }
+
             if (Events.WEAPON_EQUIP) {
                 this._unsubscribers.push(
                     EventBus.on(Events.WEAPON_EQUIP, (payload) => {
@@ -1546,6 +1603,10 @@
                         if (payload.path.indexOf('gunsmith.') === 0 || payload.path === 'phase') {
                             this._syncAttachmentsFromState();
                             this._reparentToActiveWeapon();
+                        } else if (payload.path.indexOf('ammo') !== -1 || payload.path.indexOf('recoil') !== -1) {
+                            if (this.isAiming && this.activeWeaponId === 'AX50') {
+                                this._triggerFireRecoilPulse(1.15);
+                            }
                         }
                     })
                 );
