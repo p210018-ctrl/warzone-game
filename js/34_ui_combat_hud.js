@@ -3,6 +3,11 @@
  * 34_ui_combat_hud.js
  * 戰術作戰 HUD 介面、動態準星、命中回饋與戰術雷達渲染控制器
  * ============================================================================
+ * 職責：
+ * 1. 建立並維護作戰 HUD DOM 結構（生命護甲、武器彈藥、波次分數、動態準星、受擊提示與雷達 Canvas）
+ * 2. 結合 UiHudCustomizer 設定與武器散布狀態，即時更新準星大小、顏色、間隙與透明度
+ * 3. 監聽 ENEMY_HIT / ENEMY_KILL / PLAYER_DAMAGE / GAME_START / GAME_RESET 等事件觸發視覺回饋
+ * 4. 每幀繪製戰術雷達（玩家朝向箭頭、存活敵軍與戰場補給點相對位置），並由設定面板控制 UI 編輯模式
  */
 (function (global) {
     'use strict';
@@ -26,6 +31,9 @@
         return val;
     }
 
+    // ------------------------------------------------------------------------
+    // 1. UiCombatHud 主類別
+    // ------------------------------------------------------------------------
     class UiCombatHud {
         constructor() {
             this.initialized = false;
@@ -41,6 +49,9 @@
             this._unsubscribers = [];
         }
 
+        /**
+         * 初始化作戰 HUD DOM 與事件監聽
+         */
         init(options) {
             const opts = options || {};
             const doc = global.document;
@@ -124,7 +135,7 @@
                 '<div data-hud="reload-hint" style="font-size:11px;color:#f87171;height:14px;margin-top:2px;"></div>',
                 '</div>',
 
-                // 自定義 UI 編輯工具列（僅在「設定」中開啟 UI 編輯時顯示）
+                // 自定義 UI 編輯工具列（僅由「設定」選單開啟時顯示）
                 '<div data-hud="custom-ui-toolbar" style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:600;display:none;align-items:center;gap:8px;background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.6);border-radius:8px;padding:8px 14px;pointer-events:auto;font-size:12px;">',
                 '<span style="color:#38bdf8;font-weight:700;">UI 編輯模式（拖曳 HUD 與按鍵）</span>',
                 '<button type="button" data-hud="reset-ui-btn" style="background:rgba(239,68,68,0.85);color:#fff;border:none;border-radius:5px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">重設位置</button>',
@@ -387,6 +398,7 @@
 
             ctx.clearRect(0, 0, w, h);
 
+            // 雷達同心圓與十字格線
             ctx.strokeStyle = 'rgba(56, 239, 125, 0.22)';
             ctx.lineWidth = 1;
             ctx.beginPath();
@@ -405,6 +417,7 @@
             const rotCos = radar.rotateWithPlayer ? Math.cos(-yaw) : 1;
             const rotSin = radar.rotateWithPlayer ? Math.sin(-yaw) : 0;
 
+            // 繪製存活敵軍紅點
             if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.getAllSoldiers === 'function') {
                 const soldiers = TacticalWarfare.EnemySoldierMesh.getAllSoldiers();
                 ctx.fillStyle = '#ef4444';
@@ -424,6 +437,7 @@
                 }
             }
 
+            // 中央玩家朝向三角形
             ctx.save();
             ctx.translate(cx, cy);
             if (!radar.rotateWithPlayer) {
@@ -440,6 +454,9 @@
             ctx.restore();
         }
 
+        /**
+         * 每幀更新作戰 HUD 數值、準星散布、命中與受擊特效及雷達
+         */
         update(deltaTime) {
             if (!this.visible || !this._rootEl) {
                 return;
@@ -468,6 +485,7 @@
             const w = raw.weapons || {};
             this._updateCrosshair(hudCfg, w.spread || 0, Boolean(w.isAiming));
 
+            // 命中標記閃爍
             if (this._els.hitmarker) {
                 if (this._hitMarkerTimer > 0) {
                     this._hitMarkerTimer = Math.max(0, this._hitMarkerTimer - dt);
@@ -478,6 +496,7 @@
                 }
             }
 
+            // 受擊紅暈閃爍
             if (this._els.damageVignette) {
                 if (this._damageFlashTimer > 0) {
                     this._damageFlashTimer = Math.max(0, this._damageFlashTimer - dt);
@@ -508,6 +527,9 @@
         }
     }
 
+    // ------------------------------------------------------------------------
+    // 2. 建立單例並註冊至全域命名空間
+    // ------------------------------------------------------------------------
     const uiCombatHudInstance = new UiCombatHud();
 
     const moduleExport = {
