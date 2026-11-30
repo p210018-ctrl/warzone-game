@@ -94,8 +94,10 @@
             this._diveDirZ = -1;
             this._diveElapsed = 0;
 
+            this._jumpPressedPrev = false;
             this._crouchPressedPrev = false;
             this._pronePressedPrev = false;
+            this._divePressedPrev = false;
 
             this._unsubscribers = [];
         }
@@ -198,8 +200,10 @@
             this._diveTimer = 0;
             this._diveCooldownTimer = 0;
             this._diveElapsed = 0;
+            this._jumpPressedPrev = false;
             this._crouchPressedPrev = false;
             this._pronePressedPrev = false;
+            this._divePressedPrev = false;
 
             const ctrl = this.inputSystem || TacticalWarfare.MultiTouchController;
             if (ctrl && typeof ctrl.setCrouchToggled === 'function') {
@@ -261,28 +265,25 @@
                     ctrl.lookDelta.dx = 0;
                     ctrl.lookDelta.dy = 0;
 
-                    const jumpTriggered = Boolean(
-                        this._consumePress(ctrl, 'jump') || ctrl.actions.jump
-                    );
-
-                    const crouchToggleTriggered = Boolean(
-                        this._consumePress(ctrl, 'crouchToggle') || this._consumePress(ctrl, 'crouch')
-                    );
-
-                    const proneToggleTriggered = Boolean(
-                        this._consumePress(ctrl, 'proneToggle') || this._consumePress(ctrl, 'prone')
-                    );
-
-                    const diveTriggered = Boolean(
-                        this._consumePress(ctrl, 'dive') || this._consumePress(ctrl, 'dolphinDive')
-                    );
+                    const jumpHeld = Boolean(ctrl.actions.jump);
+                    const jumpQueued = this._consumePress(ctrl, 'jump');
+                    const jumpTriggered = jumpQueued || (jumpHeld && !this._jumpPressedPrev);
+                    this._jumpPressedPrev = jumpHeld;
 
                     const crouchHeld = Boolean(ctrl.actions.crouch);
-                    const proneHeld = Boolean(ctrl.actions.prone);
-                    const diveHeld = Boolean(ctrl.actions.dive);
+                    const crouchQueued = this._consumePress(ctrl, 'crouchToggle') || this._consumePress(ctrl, 'crouch');
+                    const crouchTriggered = crouchQueued || (crouchHeld && !this._crouchPressedPrev);
+                    this._crouchPressedPrev = crouchHeld;
 
-                    const crouchEdge = crouchHeld && !this._crouchPressedPrev;
-                    const proneEdge = proneHeld && !this._pronePressedPrev;
+                    const proneHeld = Boolean(ctrl.actions.prone);
+                    const proneQueued = this._consumePress(ctrl, 'proneToggle') || this._consumePress(ctrl, 'prone');
+                    const proneTriggered = proneQueued || (proneHeld && !this._pronePressedPrev);
+                    this._pronePressedPrev = proneHeld;
+
+                    const diveHeld = Boolean(ctrl.actions.dive || ctrl.actions.dolphinDive);
+                    const diveQueued = this._consumePress(ctrl, 'dive') || this._consumePress(ctrl, 'dolphinDive');
+                    const diveTriggered = diveQueued || (diveHeld && !this._divePressedPrev);
+                    this._divePressedPrev = diveHeld;
 
                     return {
                         moveX: typeof ctrl.moveVector.x === 'number' ? ctrl.moveVector.x : 0,
@@ -291,10 +292,11 @@
                         lookDeltaY: dy,
                         sprint: Boolean(ctrl.actions.sprint),
                         crouch: crouchHeld,
-                        crouchToggleTriggered: crouchToggleTriggered || crouchEdge,
+                        crouchTriggered: crouchTriggered,
                         prone: proneHeld,
-                        proneToggleTriggered: proneToggleTriggered || proneEdge,
-                        dive: diveTriggered || diveHeld
+                        proneTriggered: proneTriggered,
+                        diveTriggered: diveTriggered,
+                        jumpTriggered: jumpTriggered
                     };
                 }
 
@@ -310,10 +312,11 @@
                 lookDeltaY: 0,
                 sprint: false,
                 crouch: false,
-                crouchToggleTriggered: false,
+                crouchTriggered: false,
                 prone: false,
-                proneToggleTriggered: false,
-                dive: false
+                proneTriggered: false,
+                diveTriggered: false,
+                jumpTriggered: false
             };
         }
 
@@ -401,16 +404,14 @@
             }
 
             const ctrl = this.inputSystem || TacticalWarfare.MultiTouchController;
-            const crouchJustPressed = Boolean(inp.crouchToggleTriggered);
-            const proneJustPressed = Boolean(inp.proneToggleTriggered);
-            const diveRequested = Boolean(inp.dive);
+            const crouchJustPressed = Boolean(inp.crouchTriggered);
+            const proneJustPressed = Boolean(inp.proneTriggered);
+            const diveJustPressed = Boolean(inp.diveTriggered);
+            const jumpJustPressed = Boolean(inp.jumpTriggered);
 
-            this._crouchPressedPrev = Boolean(inp.crouch);
-            this._pronePressedPrev = Boolean(inp.prone);
-
-            // 1. 飛撲觸發（衝刺或移動中觸發飛撲，落地後自動趴下）
+            // 1. 飛撲觸發
             if (
-                diveRequested &&
+                diveJustPressed &&
                 !this.isDiving &&
                 this._diveCooldownTimer <= 0 &&
                 this.stamina >= 12 &&
@@ -480,7 +481,7 @@
             }
 
             // 4. 跳躍／起身
-            if (Boolean(inp.jump)) {
+            if (jumpJustPressed) {
                 if (this.isProne) {
                     this.isProne = false;
                     this.isCrouching = true;
@@ -569,7 +570,7 @@
             const colliderHeight = this._getColliderHeight();
             const stepHeight = this._getStepHeight();
 
-            // 7. 物理碰撞移動（優先走 05_physics_collision.js 的 moveCharacter）
+            // 7. 物理碰撞移動
             if (this.physics && typeof this.physics.moveCharacter === 'function') {
                 const physRes = this.physics.moveCharacter(this, {
                     dt: dt,
