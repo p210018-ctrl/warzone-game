@@ -1473,6 +1473,11 @@
                     }
                 }
 
+                if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.update === 'function') {
+                    const isMoving = Boolean(syncedMove.speedRatio > 0.08);
+                    TacticalWarfare.BallisticsRecoil.update(dt, isAiming, isMoving);
+                }
+
                 if (opticsMod && typeof opticsMod.update === 'function') {
                     const eyePos = (moveRes && moveRes.eyePosition)
                         || (camera && camera.position)
@@ -1518,11 +1523,6 @@
                     } else if (typeof TacticalWarfare.updateTacticalHandsController === 'function') {
                         TacticalWarfare.updateTacticalHandsController(dt, handsCtx, camera);
                     }
-                }
-
-                if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.update === 'function') {
-                    const isMoving = Boolean(syncedMove.speedRatio > 0.08);
-                    TacticalWarfare.BallisticsRecoil.update(dt, isAiming, isMoving);
                 }
 
                 this._updateGrenades(dt);
