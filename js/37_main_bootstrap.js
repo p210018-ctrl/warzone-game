@@ -1626,6 +1626,3 @@
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
     TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
 })(window);
-```[cite: 14]
-
-你換上這版 `37` 和前面那版 `18` 測試後，抽搐與狙擊鏡放大是否已經改善？如果有任何一把槍的開鏡位置還需要對齊，把那把武器的檔案貼上來我一起調。
