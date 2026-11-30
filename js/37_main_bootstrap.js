@@ -528,6 +528,9 @@
                 if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
                     TacticalWarfare.WeaponOpticsLaser.setWeapon(targetId);
                 }
+                if (TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl) {
+                    TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl.style.display = 'none';
+                }
             }
 
             if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
@@ -1243,6 +1246,17 @@
                 if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
                     TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
                 }
+                if (TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl) {
+                    TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl.style.display = 'none';
+                }
+            }
+
+            const resolvedView = this._resolveSceneAndCamera();
+            if (resolvedView.camera && typeof resolvedView.camera.fov === 'number' && this._baseFov !== null) {
+                resolvedView.camera.fov = this._baseFov;
+                if (typeof resolvedView.camera.updateProjectionMatrix === 'function') {
+                    resolvedView.camera.updateProjectionMatrix();
+                }
             }
 
             const inputCtrl = this._getInputController();
@@ -1380,11 +1394,12 @@
                 }
 
                 const opticsMod = TacticalWarfare.WeaponOpticsLaser || null;
+                const opticsHandlesFov = Boolean(opticsMod && opticsMod.initialized && typeof opticsMod.update === 'function');
                 const sniperScopeZoomActive = isSniperScopeActive(opticsMod, currentWeaponId, isAiming);
 
                 const resolvedView = this._resolveSceneAndCamera();
                 const camera = resolvedView.camera;
-                if (camera && typeof camera.fov === 'number' && !sniperScopeZoomActive) {
+                if (camera && typeof camera.fov === 'number' && !opticsHandlesFov && !sniperScopeZoomActive) {
                     if (this._baseFov === null) {
                         this._baseFov = camera.fov;
                     }
