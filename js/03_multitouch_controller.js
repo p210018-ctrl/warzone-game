@@ -231,6 +231,18 @@
             '    top: 16px;',
             '    font-size: 13px;',
             '}',
+            '.tw-hud-edit-mode #touch-controls-layer {',
+            '    display: block !important;',
+            '}',
+            '.tw-hud-edit-mode .tw-touch-zone {',
+            '    pointer-events: none !important;',
+            '}',
+            '.tw-hud-edit-mode .tw-joystick-base {',
+            '    pointer-events: auto !important;',
+            '    opacity: 0.95 !important;',
+            '    margin-left: 0 !important;',
+            '    margin-top: 0 !important;',
+            '}',
             '@media (max-height: 450px) {',
             '    .tw-btn-fire { width: 68px; height: 68px; right: 24px; bottom: 48px; }',
             '    .tw-btn-ads { width: 52px; height: 52px; right: 106px; bottom: 100px; }',
@@ -336,6 +348,17 @@
             this._unsubscribers = [];
         }
 
+        _isHudEditModeActive() {
+            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.isEditMode === 'function') {
+                if (TacticalWarfare.UiHudCustomizer.isEditMode()) return true;
+            }
+            if (GameState && typeof GameState.get === 'function' && GameState.get('hudEditMode', false)) {
+                return true;
+            }
+            const doc = global.document;
+            return Boolean(doc && doc.body && doc.body.classList.contains('tw-hud-edit-mode'));
+        }
+
         init(options) {
             if (this.initialized) {
                 return this;
@@ -359,6 +382,10 @@
             this._bindSystemEvents();
 
             this._refreshTouchUIVisibility();
+            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.applyElementLayouts === 'function') {
+                TacticalWarfare.UiHudCustomizer.applyElementLayouts();
+            }
+
             this.initialized = true;
             return this;
         }
@@ -438,6 +465,8 @@
 
             this.joystickBase = doc.createElement('div');
             this.joystickBase.className = 'tw-joystick-base';
+            this.joystickBase.setAttribute('data-custom-ui', 'touch_joystick');
+            this.joystickBase.setAttribute('data-custom-key', 'touch_joystick');
 
             const sprintTag = doc.createElement('div');
             sprintTag.className = 'tw-joystick-sprint-tag';
@@ -452,17 +481,17 @@
             this._resetJoystickVisualPosition();
 
             const buttonSpecs = [
-                { key: 'fireRight', action: 'fireDrag', label: '開火', className: 'tw-btn tw-btn-fire' },
-                { key: 'fireLeft', action: 'fireHold', label: '開火', className: 'tw-btn tw-btn-fire-left' },
-                { key: 'ads', action: 'adsToggle', label: '瞄準', className: 'tw-btn tw-btn-ads' },
-                { key: 'jump', action: 'jump', label: '跳躍', className: 'tw-btn tw-btn-jump' },
-                { key: 'crouch', action: 'crouchToggle', label: '蹲下', className: 'tw-btn tw-btn-crouch' },
-                { key: 'prone', action: 'proneToggle', label: '趴下', className: 'tw-btn tw-btn-prone' },
-                { key: 'dive', action: 'dive', label: '飛撲', className: 'tw-btn tw-btn-dive' },
-                { key: 'reload', action: 'reload', label: '換彈', className: 'tw-btn tw-btn-reload' },
-                { key: 'grenade', action: 'grenade', label: '手雷', className: 'tw-btn tw-btn-grenade' },
-                { key: 'weaponSwitch', action: 'weaponNext', label: '切換武器', className: 'tw-btn tw-btn-switch' },
-                { key: 'pause', action: 'pause', label: 'II', className: 'tw-btn tw-btn-pause' }
+                { key: 'fireRight', customKey: 'touch_fire_right', action: 'fireDrag', label: '開火', className: 'tw-btn tw-btn-fire' },
+                { key: 'fireLeft', customKey: 'touch_fire_left', action: 'fireHold', label: '開火', className: 'tw-btn tw-btn-fire-left' },
+                { key: 'ads', customKey: 'touch_ads', action: 'adsToggle', label: '瞄準', className: 'tw-btn tw-btn-ads' },
+                { key: 'jump', customKey: 'touch_jump', action: 'jump', label: '跳躍', className: 'tw-btn tw-btn-jump' },
+                { key: 'crouch', customKey: 'touch_crouch', action: 'crouchToggle', label: '蹲下', className: 'tw-btn tw-btn-crouch' },
+                { key: 'prone', customKey: 'touch_prone', action: 'proneToggle', label: '趴下', className: 'tw-btn tw-btn-prone' },
+                { key: 'dive', customKey: 'touch_dive', action: 'dive', label: '飛撲', className: 'tw-btn tw-btn-dive' },
+                { key: 'reload', customKey: 'touch_reload', action: 'reload', label: '換彈', className: 'tw-btn tw-btn-reload' },
+                { key: 'grenade', customKey: 'touch_grenade', action: 'grenade', label: '手雷', className: 'tw-btn tw-btn-grenade' },
+                { key: 'weaponSwitch', customKey: 'touch_weapon_switch', action: 'weaponNext', label: '切換武器', className: 'tw-btn tw-btn-switch' },
+                { key: 'pause', customKey: 'touch_pause', action: 'pause', label: 'II', className: 'tw-btn tw-btn-pause' }
             ];
 
             for (let i = 0; i < buttonSpecs.length; i = i + 1) {
@@ -471,6 +500,8 @@
                 btn.className = spec.className;
                 btn.textContent = spec.label;
                 btn.setAttribute('data-tw-action', spec.action);
+                btn.setAttribute('data-custom-ui', spec.customKey);
+                btn.setAttribute('data-custom-key', spec.customKey);
                 btn.setAttribute('role', 'button');
                 this.uiLayer.appendChild(btn);
                 this.buttons[spec.key] = btn;
@@ -481,6 +512,17 @@
             if (!this.joystickBase || !this.joystickKnob) {
                 return;
             }
+            const customCfg = TacticalWarfare.UiHudCustomizer
+                && TacticalWarfare.UiHudCustomizer.config
+                && TacticalWarfare.UiHudCustomizer.config.customElements
+                ? TacticalWarfare.UiHudCustomizer.config.customElements.touch_joystick
+                : null;
+            if (customCfg && typeof customCfg.left === 'number' && typeof customCfg.top === 'number') {
+                this.joystickBase.classList.remove('active', 'sprinting');
+                this.joystickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+                return;
+            }
+
             const vh = global.innerHeight || 720;
             this._joystickDefaultPos.x = Math.max(88, Math.min(130, (global.innerWidth || 1280) * 0.14));
             this._joystickDefaultPos.y = Math.max(120, vh - 122);
@@ -527,7 +569,7 @@
         }
 
         _onLeftZoneTouchStart(event) {
-            if (!this.enabled) return;
+            if (!this.enabled || this._isHudEditModeActive()) return;
             event.preventDefault();
             this._markTouchModeActive();
             if (this._joystickTouchId !== null) return;
@@ -548,7 +590,7 @@
         }
 
         _onLeftZoneTouchMove(event) {
-            if (!this.enabled || this._joystickTouchId === null) return;
+            if (!this.enabled || this._isHudEditModeActive() || this._joystickTouchId === null) return;
             event.preventDefault();
 
             const touch = this._findTouchById(event.changedTouches, this._joystickTouchId);
@@ -615,7 +657,7 @@
         }
 
         _onRightZoneTouchStart(event) {
-            if (!this.enabled) return;
+            if (!this.enabled || this._isHudEditModeActive()) return;
             event.preventDefault();
             this._markTouchModeActive();
             if (this._lookTouchId !== null) return;
@@ -630,7 +672,7 @@
         }
 
         _onRightZoneTouchMove(event) {
-            if (!this.enabled || this._lookTouchId === null) return;
+            if (!this.enabled || this._isHudEditModeActive() || this._lookTouchId === null) return;
             event.preventDefault();
 
             const touch = this._findTouchById(event.changedTouches, this._lookTouchId);
@@ -688,6 +730,9 @@
 
         _onButtonTouchStart(event) {
             if (!this.enabled) return;
+            if (this._isHudEditModeActive()) {
+                return;
+            }
             event.preventDefault();
             event.stopPropagation();
             this._markTouchModeActive();
@@ -746,7 +791,7 @@
         }
 
         _onButtonTouchMove(event) {
-            if (!this.enabled || this._fireDragTouchId === null) return;
+            if (!this.enabled || this._isHudEditModeActive() || this._fireDragTouchId === null) return;
             const touch = this._findTouchById(event.changedTouches, this._fireDragTouchId);
             if (!touch) return;
 
@@ -766,6 +811,7 @@
         }
 
         _onButtonTouchEnd(event) {
+            if (this._isHudEditModeActive()) return;
             event.preventDefault();
             event.stopPropagation();
 
@@ -833,7 +879,7 @@
                 }
             };
             this._boundHandlers.canvasClick = (e) => {
-                if (!this.enabled || this.isTouchCapable) return;
+                if (!this.enabled || this.isTouchCapable || this._isHudEditModeActive()) return;
                 if (e.target && e.target.closest && e.target.closest('button, [data-rt], .tw-btn')) return;
                 const phase = GameState && typeof GameState.get === 'function' ? GameState.get('phase', '') : '';
                 if ((phase === 'combat' || phase === 'playing') && !this.pointerLocked) {
@@ -921,7 +967,7 @@
         }
 
         _onMouseMove(event) {
-            if (!this.enabled || !this.pointerLocked) return;
+            if (!this.enabled || !this.pointerLocked || this._isHudEditModeActive()) return;
 
             const limit = this.config.mouseSpikeLimit;
             const rawX = event.movementX || 0;
@@ -942,7 +988,7 @@
         }
 
         _onMouseDown(event) {
-            if (!this.enabled || !this.pointerLocked) return;
+            if (!this.enabled || !this.pointerLocked || this._isHudEditModeActive()) return;
             if (event.button === 0) {
                 this._mouseButtons.left = true;
                 this._recomputeCombinedState();
@@ -968,7 +1014,7 @@
         }
 
         _onWheel(event) {
-            if (!this.enabled || !this.pointerLocked) return;
+            if (!this.enabled || !this.pointerLocked || this._isHudEditModeActive()) return;
             if (event.deltaY > 4) {
                 this.pressedQueue.weaponNext = true;
                 this._emitInputAction('weaponNext', true);
@@ -1036,6 +1082,17 @@
         }
 
         _recomputeCombinedState() {
+            if (this._isHudEditModeActive()) {
+                this.moveVector.x = 0;
+                this.moveVector.y = 0;
+                this.moveVector.magnitude = 0;
+                this.actions.fire = false;
+                this.actions.ads = false;
+                this.actions.sprint = false;
+                this.actions.jump = false;
+                return;
+            }
+
             let keyX = 0;
             let keyY = 0;
             if (this._keysDown.KeyD || this._keysDown.ArrowRight) keyX += 1;
@@ -1153,6 +1210,9 @@
             this.touchUIVisible = Boolean(visible);
             if (this.uiLayer) {
                 this.uiLayer.classList.toggle('tw-touch-visible', this.touchUIVisible);
+            }
+            if (this.touchUIVisible && TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.applyElementLayouts === 'function') {
+                TacticalWarfare.UiHudCustomizer.applyElementLayouts();
             }
         }
 
