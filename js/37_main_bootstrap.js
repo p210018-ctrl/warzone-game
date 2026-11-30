@@ -815,6 +815,10 @@
                 TacticalWarfare.UiHudCustomizer.init(opts.hudCustom || {});
             }
 
+            if (TacticalWarfare.CustomUiSystem && typeof TacticalWarfare.CustomUiSystem.init === 'function') {
+                TacticalWarfare.CustomUiSystem.init();
+            }
+
             if (TacticalWarfare.UiSettingsModal && typeof TacticalWarfare.UiSettingsModal.init === 'function') {
                 TacticalWarfare.UiSettingsModal.init(opts.settingsModal || {});
             }
