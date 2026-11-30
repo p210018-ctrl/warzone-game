@@ -103,7 +103,8 @@
         _syncMapForCurrentState(force) {
             const bldgMod = TacticalWarfare.MapBuildings;
             const terrainMod = TacticalWarfare.MapTerrainGround;
-            if (!bldgMod && !terrainMod) return;
+            const propsMod = TacticalWarfare.MapPropsCovers;
+            if (!bldgMod && !terrainMod && !propsMod) return;
 
             const isRange = this._isFiringRangeMode();
             const rawMapId = GameState && typeof GameState.get === 'function'
@@ -113,21 +114,17 @@
 
             const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && bldgMod.currentMapId !== targetMapId);
             const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && terrainMod.currentMapId !== targetMapId);
+            const propsMismatch = Boolean(propsMod && propsMod.initialized && propsMod.currentMapId !== targetMapId);
 
-            if (force || bldgMismatch || terrainMismatch) {
+            if (force || bldgMismatch || terrainMismatch || propsMismatch) {
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
                     terrainMod.setMap(targetMapId);
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
                     bldgMod.setMap(targetMapId);
                 }
-                if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function') {
-                    const resolvedView = this._resolveSceneAndCamera();
-                    TacticalWarfare.MapPropsCovers.init({
-                        scene: resolvedView.scene,
-                        physics: TacticalWarfare.PhysicsCollision,
-                        terrain: TacticalWarfare.MapTerrainGround
-                    });
+                if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
+                    propsMod.setMap(targetMapId);
                 }
             }
         }
