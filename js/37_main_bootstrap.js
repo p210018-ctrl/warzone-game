@@ -1626,6 +1626,3 @@
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
     TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
 })(window);
-```[cite: 14]
-
-你換上這版 `37` 和前一步那版 `18` 測試時，狙擊鏡鏡內放大與一般持槍的鏡片反光效果如何？如果舉鏡時槍身位置還需要對齊，把對應的武器檔案貼給我我一起調。
