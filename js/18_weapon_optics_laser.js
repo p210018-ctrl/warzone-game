@@ -13,27 +13,28 @@
         X16: ['WeaponPistolX16', 'WeaponX16', 'X16']
     });
 
+    // 提高紅點鏡高度（opticPos.y），避免舉鏡時被機匣／準星遮擋
     const MOUNT_CONFIGS = Object.freeze({
         M4A1: {
-            opticPos: { x: 0.0, y: 0.044, z: -0.042 },
+            opticPos: { x: 0.0, y: 0.056, z: -0.042 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
-            opticScale: 0.96,
+            opticScale: 1.0,
             laserPos: { x: 0.032, y: 0.014, z: -0.345 },
             laserScale: 1.0,
             laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
             fovFactor: 0.80
         },
         MP5: {
-            opticPos: { x: 0.0, y: 0.038, z: -0.068 },
+            opticPos: { x: 0.0, y: 0.050, z: -0.068 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
-            opticScale: 0.90,
+            opticScale: 0.94,
             laserPos: { x: 0.026, y: 0.013, z: -0.265 },
             laserScale: 0.88,
             laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
             fovFactor: 0.82
         },
         AX50: {
-            opticPos: { x: 0.0, y: 0.046, z: -0.088 },
+            opticPos: { x: 0.0, y: 0.050, z: -0.088 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
             opticScale: 1.0,
             laserPos: { x: 0.030, y: 0.014, z: -0.455 },
@@ -42,9 +43,9 @@
             fovFactor: 0.92
         },
         X16: {
-            opticPos: { x: 0.0, y: 0.024, z: -0.068 },
+            opticPos: { x: 0.0, y: 0.032, z: -0.068 },
             opticRot: { x: 0.0, y: 0.0, z: 0.0 },
-            opticScale: 0.54,
+            opticScale: 0.58,
             laserPos: { x: 0.0165, y: -0.004, z: -0.118 },
             laserScale: 0.46,
             laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 },
@@ -185,7 +186,6 @@
         return tex;
     }
 
-    // 清晰高辨識度紅點 + 環狀準星貼圖
     function createRedDotReticleTexture(THREE) {
         if (!THREE || typeof document === 'undefined') return null;
         const size = 256;
@@ -200,25 +200,23 @@
         const cy = size * 0.5;
 
         ctx.save();
-        ctx.shadowColor = 'rgba(255, 24, 24, 0.98)';
-        ctx.shadowBlur = 10;
+        ctx.shadowColor = 'rgba(255, 24, 24, 1.0)';
+        ctx.shadowBlur = 12;
 
-        // 外環微光參考線
-        ctx.strokeStyle = 'rgba(255, 48, 48, 0.68)';
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = 'rgba(255, 52, 52, 0.72)';
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
         ctx.arc(cx, cy, size * 0.22, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 中央明亮紅點
-        ctx.fillStyle = 'rgba(255, 55, 55, 1.0)';
+        ctx.fillStyle = 'rgba(255, 58, 58, 1.0)';
         ctx.beginPath();
-        ctx.arc(cx, cy, 6.2, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 7.2, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(255, 235, 235, 0.92)';
+        ctx.fillStyle = 'rgba(255, 240, 240, 0.96)';
         ctx.beginPath();
-        ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
@@ -279,14 +277,12 @@
             this._sniperFrontGlass = null;
             this._sniperRearGlass = null;
 
-            // 狙擊鏡光學放大（直接與狙擊鏡目鏡世界位姿與震動綁定）
             this._scopeRenderTarget = null;
             this._scopeZoomCamera = null;
             this._scopeReadCanvas = null;
             this._scopeReadCtx = null;
             this._scopeZoomImgEl = null;
             this._scopeWindowBoxEl = null;
-            this._scopeRenderTick = 0;
 
             this._laserGroup = null;
             this._laserBeam = null;
@@ -308,6 +304,12 @@
 
             this._scopeOverlayEl = null;
             this._baseFov = null;
+            this._lastCamPos = null;
+            this._lastCamQuat = null;
+            this._hasCamPrev = false;
+            this._shakeOffsetX = 0;
+            this._shakeOffsetY = 0;
+
             this._tmpOrigin = null;
             this._tmpDir = null;
             this._tmpHit = null;
@@ -315,7 +317,11 @@
             this._tmpScopePos = null;
             this._tmpScopeQuat = null;
             this._tmpScopeDir = null;
-            this._tmpProj = null;
+            this._tmpFwd = null;
+            this._tmpRight = null;
+            this._tmpUp = null;
+            this._tmpEuler = null;
+            this._tmpPrevEuler = null;
         }
 
         _trackGeo(geo) {
@@ -356,7 +362,14 @@
             this._tmpScopePos = new THREE.Vector3();
             this._tmpScopeQuat = new THREE.Quaternion();
             this._tmpScopeDir = new THREE.Vector3();
-            this._tmpProj = new THREE.Vector3();
+            this._tmpFwd = new THREE.Vector3();
+            this._tmpRight = new THREE.Vector3();
+            this._tmpUp = new THREE.Vector3();
+            this._tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+            this._tmpPrevEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+            this._lastCamPos = new THREE.Vector3();
+            this._lastCamQuat = new THREE.Quaternion();
+            this._hasCamPrev = false;
 
             this.clear();
             this._buildOpticAssemblies(THREE);
@@ -377,7 +390,7 @@
         _initScopeOpticalZoom(THREE) {
             if (!THREE || typeof document === 'undefined') return;
 
-            this._scopeZoomCamera = new THREE.PerspectiveCamera(11.0, 1, 0.2, 360);
+            this._scopeZoomCamera = new THREE.PerspectiveCamera(11.5, 1, 0.2, 360);
 
             if (typeof THREE.WebGLRenderTarget === 'function') {
                 this._scopeRenderTarget = new THREE.WebGLRenderTarget(384, 384, {
@@ -471,9 +484,9 @@
             this._trackTex(steelMaps.roughnessMap);
 
             const redDotCoatTex = this._trackTex(createOpticalCoatingTexture(THREE, {
-                c0: 'rgba(85, 225, 240, 0.38)',
-                c1: 'rgba(175, 110, 245, 0.28)',
-                c2: 'rgba(85, 225, 240, 0.34)'
+                c0: 'rgba(85, 225, 240, 0.36)',
+                c1: 'rgba(175, 110, 245, 0.26)',
+                c2: 'rgba(85, 225, 240, 0.32)'
             }));
 
             const scopeCoatTex = this._trackTex(createOpticalCoatingTexture(THREE, {
@@ -517,7 +530,7 @@
                 color: 0xdaf8ff,
                 map: redDotCoatTex,
                 transparent: true,
-                opacity: 0.34,
+                opacity: 0.28,
                 roughness: 0.04,
                 metalness: 0.24,
                 ior: 1.56,
@@ -548,9 +561,9 @@
             const redDotTex = this._trackTex(createRedDotReticleTexture(THREE));
             const redDotMat = this._trackMat(new THREE.MeshBasicMaterial({
                 map: redDotTex,
-                color: 0xff3030,
+                color: 0xff3232,
                 transparent: true,
-                opacity: 0.98,
+                opacity: 1.0,
                 depthWrite: false,
                 blending: THREE.AdditiveBlending,
                 side: THREE.DoubleSide
@@ -560,93 +573,92 @@
             opticGroup.name = 'WeaponOpticPrecisionGroup';
             opticGroup.visible = false;
 
-            // 快拆 QD 底座
+            // 較高的快拆 QD 底座，讓紅點鏡筒位置更高、視野更開闊
             const qdMountBase = new THREE.Mesh(
-                this._trackGeo(new THREE.BoxGeometry(0.032, 0.007, 0.068)),
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.011, 0.068)),
                 hoodMat
             );
-            qdMountBase.position.set(0, 0.0035, 0);
+            qdMountBase.position.set(0, 0.0055, 0);
             opticGroup.add(qdMountBase);
 
             for (const lx of [-0.017, 0.017]) {
                 const qdLever = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.0055, 0.022)),
+                    this._trackGeo(new THREE.BoxGeometry(0.0036, 0.0065, 0.022)),
                     hardwareMat
                 );
-                qdLever.position.set(lx, 0.0045, 0.002);
+                qdLever.position.set(lx, 0.0065, 0.002);
                 opticGroup.add(qdLever);
             }
 
-            // 全新重做：立體圓筒式精密紅點鏡（Micro T2 風格，搭配雙支撐柱與轉塔帽）
+            // 圓筒式精密紅點鏡（提高鏡筒與準星高度）
             const redDotAssembly = new THREE.Group();
             redDotAssembly.name = 'MicroRedDotT2Assembly';
 
+            const dotCenterY = 0.032;
+
             for (const sz of [-0.013, 0.013]) {
                 const strut = new THREE.Mesh(
-                    this._trackGeo(new THREE.BoxGeometry(0.018, 0.012, 0.014)),
+                    this._trackGeo(new THREE.BoxGeometry(0.018, 0.016, 0.014)),
                     hoodMat
                 );
-                strut.position.set(0, 0.0125, sz);
+                strut.position.set(0, 0.018, sz);
                 redDotAssembly.add(strut);
             }
 
-            // 圓筒式鏡身外殼（前後通透）
             const dotBodyTube = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0155, 0.0155, 0.056, 28, 1, true)).rotateX(Math.PI / 2),
+                this._trackGeo(new THREE.CylinderGeometry(0.0165, 0.0165, 0.058, 28, 1, true)).rotateX(Math.PI / 2),
                 hoodMat
             );
-            dotBodyTube.position.set(0, 0.024, 0);
+            dotBodyTube.position.set(0, dotCenterY, 0);
             redDotAssembly.add(dotBodyTube);
 
-            // 前後鏡環飾邊
-            for (const fz of [-0.028, 0.028]) {
+            for (const fz of [-0.029, 0.029]) {
                 const rim = new THREE.Mesh(
-                    this._trackGeo(new THREE.TorusGeometry(0.0152, 0.0014, 12, 28)),
+                    this._trackGeo(new THREE.TorusGeometry(0.0162, 0.0014, 12, 28)),
                     hardwareMat
                 );
-                rim.position.set(0, 0.024, fz);
+                rim.position.set(0, dotCenterY, fz);
                 redDotAssembly.add(rim);
             }
 
-            // 右側風偏轉塔與頂部高低轉塔
             const dotWindCap = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.006, 18)).rotateZ(Math.PI / 2),
+                this._trackGeo(new THREE.CylinderGeometry(0.0054, 0.0054, 0.006, 18)).rotateZ(Math.PI / 2),
                 hardwareMat
             );
-            dotWindCap.position.set(0.0185, 0.024, 0.0);
+            dotWindCap.position.set(0.0195, dotCenterY, 0.0);
             redDotAssembly.add(dotWindCap);
 
             const dotElevCap = new THREE.Mesh(
-                this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.006, 18)),
+                this._trackGeo(new THREE.CylinderGeometry(0.0054, 0.0054, 0.006, 18)),
                 hardwareMat
             );
-            dotElevCap.position.set(0.0, 0.0425, 0.0);
+            dotElevCap.position.set(0.0, dotCenterY + 0.0195, 0.0);
             redDotAssembly.add(dotElevCap);
 
             const dotGlass = new THREE.Mesh(
-                this._trackGeo(new THREE.CircleGeometry(0.0138, 24)),
+                this._trackGeo(new THREE.CircleGeometry(0.0148, 24)),
                 redDotGlassMat
             );
             dotGlass.name = 'RedDotCoatedLens';
-            dotGlass.position.set(0, 0.024, 0.0265);
+            dotGlass.position.set(0, dotCenterY, 0.0275);
             dotGlass.renderOrder = 10;
             redDotAssembly.add(dotGlass);
             this._redDotGlassMesh = dotGlass;
 
             const dotReticle = new THREE.Mesh(
-                this._trackGeo(new THREE.PlaneGeometry(0.018, 0.018)),
+                this._trackGeo(new THREE.PlaneGeometry(0.020, 0.020)),
                 redDotMat
             );
             dotReticle.name = 'RedDotCrispReticle';
-            dotReticle.position.set(0, 0.024, 0.0);
-            dotReticle.renderOrder = 12;
+            dotReticle.position.set(0, dotCenterY, 0.0);
+            dotReticle.renderOrder = 14;
             redDotAssembly.add(dotReticle);
             this._redDotReticleMesh = dotReticle;
 
             opticGroup.add(redDotAssembly);
             this._redDotAssembly = redDotAssembly;
 
-            // 完整補齊：狙擊鏡組件（前後環座、止推環、倍率環、物鏡罩、轉塔底座與目鏡錨點）
+            // 狙擊鏡組件
             const sniperAssembly = new THREE.Group();
             sniperAssembly.name = 'SniperScope5_25Assembly';
             sniperAssembly.visible = false;
@@ -690,7 +702,6 @@
             mainTube.position.set(0, 0.023, -0.006);
             sniperAssembly.add(mainTube);
 
-            // 鏡筒前後止推環（避免鏡筒與鐘罩交接處有縫隙）
             for (const cz of [-0.074, 0.062]) {
                 const collar = new THREE.Mesh(
                     this._trackGeo(new THREE.CylinderGeometry(0.0152, 0.0152, 0.007, 28, 1, true)).rotateX(Math.PI / 2),
@@ -768,7 +779,6 @@
             sniperAssembly.add(occGlass);
             this._sniperRearGlass = occGlass;
 
-            // 高低/風偏轉塔底座與旋鈕帽（避免懸空缺漏）
             const elevBase = new THREE.Mesh(
                 this._trackGeo(new THREE.CylinderGeometry(0.0125, 0.0135, 0.005, 24)),
                 hoodMat
@@ -811,7 +821,6 @@
             parallaxKnob.position.set(-0.021, 0.023, -0.092);
             sniperAssembly.add(parallaxKnob);
 
-            // 狙擊鏡光學軸錨點（隨槍身與瞄準鏡一起震動、平移與旋轉）
             const ocularAnchor = new THREE.Object3D();
             ocularAnchor.name = 'SniperScopeOpticalAxisAnchor';
             ocularAnchor.position.set(0, 0.023, 0.115);
@@ -1037,7 +1046,6 @@
             this._laserDotFlareMat = flareMat;
         }
 
-        // 圓形狙擊鏡光學視窗：隨槍身／瞄準鏡位置與震動連動，鏡圈內放大、鏡圈外正常視野
         _ensureSniperScopeReticleOverlay() {
             if (typeof global.document === 'undefined') return;
             if (this._scopeOverlayEl) return;
@@ -1089,12 +1097,15 @@
             this._scopeWindowBoxEl = doc.getElementById('tw-sniper-scope-window');
         }
 
-        // 將望遠相機與光學視窗直接綁定在狙擊鏡錨點與槍身震動上
-        _renderOpticalMagnification(isSniperZoom) {
+        // 同步計算相機／槍身震動偏移，讓鏡圈維持在瞄準中心且鏡內畫面與震動同步
+        _renderOpticalMagnification(isSniperZoom, dt) {
             if (!isSniperZoom) {
                 if (this._scopeZoomImgEl) {
                     this._scopeZoomImgEl.style.display = 'none';
                 }
+                this._hasCamPrev = false;
+                this._shakeOffsetX = 0;
+                this._shakeOffsetY = 0;
                 return;
             }
 
@@ -1112,54 +1123,43 @@
             }
 
             this.camera.updateMatrixWorld(true);
-            if (this._opticGroup) {
-                this._opticGroup.updateMatrixWorld(true);
-            }
+            this.camera.getWorldPosition(this._tmpScopePos);
+            this.camera.getWorldQuaternion(this._tmpScopeQuat);
 
-            // 取得狙擊鏡錨點的世界位置與方向（包含槍身後座力與震動）
-            if (this._sniperOcularAnchor && this._sniperScopeAssembly && this._sniperScopeAssembly.visible) {
-                this._sniperOcularAnchor.getWorldPosition(this._tmpScopePos);
-                this._sniperOcularAnchor.getWorldQuaternion(this._tmpScopeQuat);
+            // 從相機關節／後座力變化量提取即時震動幅度
+            if (this._hasCamPrev) {
+                this._tmpEuler.setFromQuaternion(this._tmpScopeQuat, 'YXZ');
+                this._tmpPrevEuler.setFromQuaternion(this._lastCamQuat, 'YXZ');
+                const dyaw = this._tmpEuler.y - this._tmpPrevEuler.y;
+                const dpitch = this._tmpEuler.x - this._tmpPrevEuler.x;
+                const dposY = this._tmpScopePos.y - this._lastCamPos.y;
+
+                const targetShakeX = clamp(-dyaw * 260, -28, 28);
+                const targetShakeY = clamp((dpitch * 260) - (dposY * 180), -28, 28);
+                const followT = clamp(1 - Math.exp(-32 * dt), 0, 1);
+                this._shakeOffsetX = lerp(this._shakeOffsetX, targetShakeX, followT);
+                this._shakeOffsetY = lerp(this._shakeOffsetY, targetShakeY, followT);
             } else {
-                this.camera.getWorldPosition(this._tmpScopePos);
-                this._tmpScopeQuat.copy(this.camera.quaternion);
+                this._hasCamPrev = true;
+                this._shakeOffsetX = 0;
+                this._shakeOffsetY = 0;
             }
+            this._lastCamPos.copy(this._tmpScopePos);
+            this._lastCamQuat.copy(this._tmpScopeQuat);
 
-            // 同步狙擊鏡視窗在螢幕上的位置（跟著槍身／後座力震動一起跳動）
-            if (this._scopeWindowBoxEl && typeof global.window !== 'undefined') {
-                this._tmpProj.copy(this._tmpScopePos);
-                if (this.weaponParent && this._opticGroup && this._opticGroup.parent !== this.scene) {
-                    // weaponCamera 本地座標轉投影到螢幕
-                    this._tmpProj.project(this.camera);
-                } else {
-                    this._tmpProj.project(this.camera);
-                }
-                const vw = global.window.innerWidth || 1280;
-                const vh = global.window.innerHeight || 720;
-                const offsetX = clamp(this._tmpProj.x * (vw * 0.22), -vw * 0.16, vw * 0.16);
-                const offsetY = clamp(-this._tmpProj.y * (vh * 0.22), -vh * 0.16, vh * 0.16);
+            // 鏡圈固定在瞄準中心，僅隨開槍/後座力震動小幅跳動，不會跑去畫面邊緣
+            if (this._scopeWindowBoxEl) {
                 this._scopeWindowBoxEl.style.transform =
-                    'translate(calc(-50% + ' + offsetX.toFixed(1) + 'px), calc(-50% + ' + offsetY.toFixed(1) + 'px))';
+                    'translate(calc(-50% + ' + this._shakeOffsetX.toFixed(1) + 'px), calc(-50% + ' + this._shakeOffsetY.toFixed(1) + 'px))';
             }
 
-            // 每幀都更新或以高頻更新，確保開槍震動與瞄準鏡畫面即時同步
-            this._scopeRenderTick = (this._scopeRenderTick + 1) % 1;
-
-            this.camera.getWorldPosition(this._scopeZoomCamera.position);
-            // 讓望遠相機方向跟隨主相機震動＋狙擊鏡光軸偏擺，開槍震動時鏡內畫面立刻跟著震動
-            this._scopeZoomCamera.quaternion.copy(this.camera.quaternion);
-            if (this._sniperOcularAnchor && this._sniperScopeAssembly && this._sniperScopeAssembly.visible) {
-                this._tmpScopeDir.set(0, 0, -1).applyQuaternion(this._tmpScopeQuat).normalize();
-                const lookTarget = this._tmpScopePos.clone().addScaledVector(this._tmpScopeDir, 80);
-                this._scopeZoomCamera.position.copy(this._tmpScopePos);
-                this._scopeZoomCamera.lookAt(lookTarget);
-            }
-
-            this._scopeZoomCamera.fov = 11.0;
+            // 望遠相機直接以主相機世界位姿＋震動偏擺瞄準前方，確保畫面與十字線/震動零延遲同步
+            this._scopeZoomCamera.position.copy(this._tmpScopePos);
+            this._scopeZoomCamera.quaternion.copy(this._tmpScopeQuat);
+            this._scopeZoomCamera.fov = 11.5;
             this._scopeZoomCamera.aspect = 1;
             this._scopeZoomCamera.updateProjectionMatrix();
 
-            // 暫時隱藏第一人稱武器與手部，避免在倍鏡放大畫面裡出現槍身殘影
             const hiddenObjs = [];
             const entries = [
                 TacticalWarfare.WeaponM4Urgi, TacticalWarfare.WeaponM4A1, TacticalWarfare.M4A1,
@@ -1198,7 +1198,7 @@
                         imgData.data.set(pixels.subarray(srcRow, srcRow + size * 4), dstRow);
                     }
                     this._scopeReadCtx.putImageData(imgData, 0, 0);
-                    this._scopeZoomImgEl.src = this._scopeReadCanvas.toDataURL('image/jpeg', 0.85);
+                    this._scopeZoomImgEl.src = this._scopeReadCanvas.toDataURL('image/png');
                 }
             } catch (_e) {
             } finally {
@@ -1297,7 +1297,6 @@
             const isSniper = inCombat && this.activeWeaponId === 'AX50' && this._isSniperScopeEquipped();
             const showReticleOverlay = Boolean(this.isAiming && isSniper);
 
-            // 保留狙擊鏡與槍身可見，確保開槍震動與瞄準鏡結構完整綁定
             if (this._sniperScopeAssembly && isSniper) {
                 this._sniperScopeAssembly.visible = true;
             }
@@ -1306,7 +1305,7 @@
                 this._scopeOverlayEl.style.display = showReticleOverlay ? 'block' : 'none';
             }
 
-            this._renderOpticalMagnification(showReticleOverlay);
+            this._renderOpticalMagnification(showReticleOverlay, dt);
 
             if (this.camera && typeof this.camera.fov === 'number') {
                 if (this._baseFov === null) {
@@ -1334,7 +1333,7 @@
                 this._redDotReticleMesh.scale.setScalar(pulse);
                 if (this.camera && this.camera.rotation) {
                     this._redDotReticleMesh.position.x = clamp(-this.camera.rotation.y * 0.0035, -0.0035, 0.0035);
-                    this._redDotReticleMesh.position.y = 0.024 + clamp(this.camera.rotation.x * 0.0035, -0.003, 0.003);
+                    this._redDotReticleMesh.position.y = 0.032 + clamp(this.camera.rotation.x * 0.0035, -0.003, 0.003);
                 }
             }
         }
