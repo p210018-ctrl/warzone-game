@@ -1,13 +1,8 @@
 /**
  * ============================================================================
  * 11_map_props_covers.js
- * 戰場道具、低矮掩體、高爆油桶與戰術補給物系統
+ * 室內靶場金屬射擊台、防滑橡膠墊、電動軌道、人形靶紙與鋼製目標靶系統
  * ============================================================================
- * 職責：
- * 1. 建立木箱、戰術掩體、可引爆高爆油桶與地面補給物件，並自動依地面高度貼地放置
- * 2. 註冊靜態掩體與動態油桶碰撞體至 PhysicsCollision，並提供爆炸物列表查詢
- * 3. 處理子彈命中高爆油桶與油桶受爆炸波及的連鎖引爆邏輯，並廣播事件
- * 4. 支援戰局重置時重建油桶與補給物，以及玩家靠近時拾取彈藥／護甲／生命補給
  */
 (function (global) {
     'use strict';
@@ -21,43 +16,96 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // ------------------------------------------------------------------------
-    // 1. 道具、油桶與補給配置表
-    // ------------------------------------------------------------------------
-    const CRATE_COVER_DEFS = Object.freeze([
-        { id: 'crate_mid_1', x: -4.2, z: -5.5, w: 1.4, h: 1.1, d: 1.4, rotY: 0.15, kind: 'wood', preset: 'wood_crate', surfaceType: 'wood' },
-        { id: 'crate_mid_2', x: 4.5, z: 5.2, w: 1.4, h: 1.1, d: 1.4, rotY: -0.22, kind: 'wood', preset: 'wood_crate', surfaceType: 'wood' },
-        { id: 'crate_nw_1', x: -17.5, z: -14.0, w: 1.6, h: 1.2, d: 1.6, rotY: 0.3, kind: 'wood', preset: 'wood_crate', surfaceType: 'wood' },
-        { id: 'crate_ne_1', x: 17.5, z: -14.0, w: 1.6, h: 1.2, d: 1.6, rotY: -0.25, kind: 'wood', preset: 'wood_crate', surfaceType: 'wood' },
-        { id: 'crate_sw_1', x: -16.5, z: 16.5, w: 1.5, h: 1.15, d: 1.5, rotY: -0.1, kind: 'wood', preset: 'wood_crate', surfaceType: 'wood' },
-        { id: 'crate_se_1', x: 16.5, z: 16.5, w: 1.5, h: 1.15, d: 1.5, rotY: 0.28, kind: 'wood', preset: 'wood_crate', surfaceType: 'wood' },
-        { id: 'barrier_west_1', x: -12.5, z: -6.5, w: 2.8, h: 1.05, d: 0.9, rotY: 0, kind: 'metal', preset: 'metal_dark', surfaceType: 'metal' },
-        { id: 'barrier_east_1', x: 12.5, z: 6.5, w: 2.8, h: 1.05, d: 0.9, rotY: 0, kind: 'metal', preset: 'metal_dark', surfaceType: 'metal' }
-    ]);
+    const LANE_X_LIST = Object.freeze([-6.6, -2.2, 2.2, 6.6]);
+    const TARGET_Z_LIST = Object.freeze([-12.0, -22.0, -34.0]);
 
-    const EXPLOSIVE_BARREL_DEFS = Object.freeze([
-        { id: 'barrel_center_north', x: -2.6, z: -8.5, hp: 35, radius: 8.5, maxDamage: 220 },
-        { id: 'barrel_center_south', x: 2.6, z: 8.5, hp: 35, radius: 8.5, maxDamage: 220 },
-        { id: 'barrel_west_flank', x: -24.5, z: -6.0, hp: 35, radius: 9.0, maxDamage: 230 },
-        { id: 'barrel_east_flank', x: 24.5, z: 6.0, hp: 35, radius: 9.0, maxDamage: 230 },
-        { id: 'barrel_north_west', x: -12.0, z: -21.0, hp: 35, radius: 8.5, maxDamage: 220 },
-        { id: 'barrel_south_east', x: 12.0, z: 21.0, hp: 35, radius: 8.5, maxDamage: 220 }
-    ]);
+    function createRubberMatTexture(THREE, disposables) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
 
-    const INITIAL_PICKUP_DEFS = Object.freeze([
-        { id: 'pickup_north_1', x: 0.0, z: -15.5, type: 'supply', ammoRatio: 0.5, plates: 1, healAmount: 25 },
-        { id: 'pickup_south_1', x: 0.0, z: 15.5, type: 'supply', ammoRatio: 0.5, plates: 1, healAmount: 25 },
-        { id: 'pickup_west_1', x: -20.0, z: 0.0, type: 'armor_plate', ammoRatio: 0.25, plates: 2, healAmount: 15 },
-        { id: 'pickup_east_1', x: 20.0, z: 0.0, type: 'medkit', ammoRatio: 0.25, plates: 1, healAmount: 40 }
-    ]);
+        ctx.fillStyle = '#1b1d20';
+        ctx.fillRect(0, 0, size, size);
 
-    const BARREL_RADIUS = 0.52;
-    const BARREL_HEIGHT = 1.35;
-    const PICKUP_COLLECT_RADIUS = 1.65;
+        // 防滑凸點與磨損刮痕
+        for (let y = 8; y < size; y += 16) {
+            for (let x = 8; x < size; x += 16) {
+                ctx.fillStyle = '#2b2f35';
+                ctx.fillRect(x, y, 6, 6);
+            }
+        }
+        for (let i = 0; i < 420; i++) {
+            const sx = (i * 53) % size;
+            const sy = (i * 97) % size;
+            ctx.fillStyle = i % 3 === 0 ? 'rgba(130,138,148,0.16)' : 'rgba(10,12,14,0.35)';
+            ctx.fillRect(sx, sy, 14, 2);
+        }
 
-    // ------------------------------------------------------------------------
-    // 2. MapPropsCovers 主類別
-    // ------------------------------------------------------------------------
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(2, 2);
+        disposables.push(tex);
+        return tex;
+    }
+
+    function createPaperTargetTexture(THREE, disposables) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const w = 256;
+        const h = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        // 牛皮／戰術靶紙底色
+        ctx.fillStyle = '#b9a37e';
+        ctx.fillRect(0, 0, w, h);
+
+        // 靶紙邊框與刻度
+        ctx.strokeStyle = '#383228';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(10, 10, w - 20, h - 20);
+
+        // 人形剪影輪廓
+        ctx.fillStyle = 'rgba(42, 38, 32, 0.78)';
+        ctx.beginPath();
+        ctx.arc(w * 0.5, 92, 32, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.roundRect(w * 0.5 - 52, 132, 104, 155, 16);
+        ctx.fill();
+
+        ctx.fillRect(w * 0.5 - 46, 287, 38, 175);
+        ctx.fillRect(w * 0.5 + 8, 287, 38, 175);
+
+        // 胸部與頭部命中區環線
+        ctx.strokeStyle = '#6e2822';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(w * 0.5, 92, 18, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5, 195, 32, 46, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        disposables.push(tex);
+        return tex;
+    }
+
     class MapPropsCovers {
         constructor() {
             this.initialized = false;
@@ -72,13 +120,10 @@
             this.pickups = [];
             this.registeredStaticColliderIds = [];
 
-            this._nextPickupSeq = 1;
+            this._disposables = [];
             this._unsubscribers = [];
         }
 
-        /**
-         * 初始化道具、高爆油桶與戰術補給物件
-         */
         init(options) {
             const THREE = global.THREE;
             if (!THREE) {
@@ -98,10 +143,10 @@
             this.clear();
 
             this.rootGroup = new THREE.Group();
-            this.rootGroup.name = 'MapPropsCoversGroup';
+            this.rootGroup.name = 'IndoorShootingRangeProps';
             this.scene.add(this.rootGroup);
 
-            this._buildStaticProps();
+            this._buildShootingBenchesAndRails();
             this._registerStaticColliders();
             this.spawnBarrels();
             this.spawnInitialPickups();
@@ -121,9 +166,7 @@
         }
 
         _bindEvents() {
-            if (!EventBus || !Events) {
-                return;
-            }
+            if (!EventBus || !Events) return;
 
             if (Events.GAME_RESET) {
                 this._unsubscribers.push(
@@ -135,41 +178,16 @@
                 );
             }
 
-            // 監聽爆炸事件：波及半徑內的其他油桶引發連鎖爆破
             if (Events.EXPLOSION_TRIGGERED) {
                 this._unsubscribers.push(
                     EventBus.on(Events.EXPLOSION_TRIGGERED, (payload) => {
-                        if (!payload || !payload.position) {
-                            return;
-                        }
+                        if (!payload || !payload.position) return;
                         this._applyExplosionToBarrels(
                             payload.position,
-                            payload.radius || 8.5,
-                            payload.maxDamage || 220,
+                            payload.radius || 6.0,
+                            payload.maxDamage || 120,
                             payload.source
                         );
-                    })
-                );
-            }
-
-            // 敵軍陣亡時有一定機率在原位掉落戰術補給包
-            if (Events.ENEMY_KILL) {
-                this._unsubscribers.push(
-                    EventBus.on(Events.ENEMY_KILL, (payload) => {
-                        const pos = payload && payload.position;
-                        if (!pos) {
-                            return;
-                        }
-                        if (Math.random() < 0.45) {
-                            const dropType = Math.random() < 0.5 ? 'supply' : 'armor_plate';
-                            this.spawnPickup(pos.x, pos.z, {
-                                type: dropType,
-                                ammoRatio: 0.35,
-                                plates: 1,
-                                healAmount: 20,
-                                ttl: 35
-                            });
-                        }
                     })
                 );
             }
@@ -185,53 +203,103 @@
             return 0;
         }
 
-        /**
-         * 建構木箱與低矮戰術掩體
-         */
-        _buildStaticProps() {
+        _buildShootingBenchesAndRails() {
             const THREE = global.THREE;
             this.props = [];
 
-            for (let i = 0; i < CRATE_COVER_DEFS.length; i = i + 1) {
-                const def = CRATE_COVER_DEFS[i];
-                const groundY = this._getGroundHeight(def.x, def.z);
-                const baseY = groundY - 0.04;
+            const rubberTex = createRubberMatTexture(THREE, this._disposables);
 
-                const mat = this.textureFactory && typeof this.textureFactory.getMaterial === 'function'
-                    ? this.textureFactory.getMaterial(def.preset)
-                    : new THREE.MeshStandardMaterial({
-                        color: def.kind === 'wood' ? 0x7d5c3e : 0x2c323a,
-                        roughness: def.kind === 'wood' ? 0.82 : 0.45
-                    });
+            const benchMetalMat = new THREE.MeshStandardMaterial({
+                color: 0x2a2f36,
+                roughness: 0.45,
+                metalness: 0.85
+            });
 
-                const geo = new THREE.BoxGeometry(def.w, def.h, def.d);
-                const mesh = new THREE.Mesh(geo, mat);
-                mesh.name = def.id;
-                mesh.position.set(def.x, baseY + def.h * 0.5, def.z);
-                mesh.rotation.y = def.rotY || 0;
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
+            const rubberMat = new THREE.MeshStandardMaterial({
+                color: 0x202327,
+                map: rubberTex,
+                roughness: 0.88,
+                metalness: 0.12
+            });
 
-                this.rootGroup.add(mesh);
+            const railSteelMat = new THREE.MeshStandardMaterial({
+                color: 0x505761,
+                roughness: 0.35,
+                metalness: 0.88
+            });
 
-                const cos = Math.abs(Math.cos(def.rotY || 0));
-                const sin = Math.abs(Math.sin(def.rotY || 0));
-                const extX = (def.w * 0.5) * cos + (def.d * 0.5) * sin;
-                const extZ = (def.w * 0.5) * sin + (def.d * 0.5) * cos;
+            this._disposables.push(benchMetalMat, rubberMat, railSteelMat);
+
+            const railGeo = new THREE.BoxGeometry(0.14, 0.14, 52.0);
+            const hangerGeo = new THREE.BoxGeometry(0.06, 1.55, 0.06);
+            this._disposables.push(railGeo, hangerGeo);
+
+            for (let i = 0; i < LANE_X_LIST.length; i++) {
+                const lx = LANE_X_LIST[i];
+                const groundY = this._getGroundHeight(lx, 7.6);
+                const baseY = groundY;
+
+                // 前景金屬射擊台（低於射擊線，不擋玩家視線與射線）
+                const benchH = 0.82;
+                const benchW = 1.95;
+                const benchD = 1.25;
+                const benchZ = 7.6;
+
+                const benchGeo = new THREE.BoxGeometry(benchW, benchH, benchD);
+                this._disposables.push(benchGeo);
+                const benchMesh = new THREE.Mesh(benchGeo, benchMetalMat);
+                benchMesh.name = 'shooting_bench_' + i;
+                benchMesh.position.set(lx, baseY + benchH * 0.5, benchZ);
+                benchMesh.castShadow = true;
+                benchMesh.receiveShadow = true;
+                this.rootGroup.add(benchMesh);
+
+                // 磨損防滑橡膠墊
+                const matGeo = new THREE.BoxGeometry(benchW - 0.14, 0.03, benchD - 0.12);
+                this._disposables.push(matGeo);
+                const matMesh = new THREE.Mesh(matGeo, rubberMat);
+                matMesh.name = 'rubber_mat_' + i;
+                matMesh.position.set(lx, baseY + benchH + 0.015, benchZ);
+                matMesh.receiveShadow = true;
+                this.rootGroup.add(matMesh);
+
+                // 射擊位地面防滑橡膠墊
+                const floorMatGeo = new THREE.BoxGeometry(2.1, 0.02, 2.4);
+                this._disposables.push(floorMatGeo);
+                const floorMatMesh = new THREE.Mesh(floorMatGeo, rubberMat);
+                floorMatMesh.name = 'lane_floor_mat_' + i;
+                floorMatMesh.position.set(lx, baseY + 0.01, 9.4);
+                floorMatMesh.receiveShadow = true;
+                this.rootGroup.add(floorMatMesh);
+
+                // 天花板電動軌道
+                const railMesh = new THREE.Mesh(railGeo, railSteelMat);
+                railMesh.name = 'overhead_rail_' + i;
+                railMesh.position.set(lx, 4.75, -15.0);
+                this.rootGroup.add(railMesh);
+
+                // 靶道懸掛滑車支架
+                for (let t = 0; t < TARGET_Z_LIST.length; t++) {
+                    const tz = TARGET_Z_LIST[t];
+                    const hangerMesh = new THREE.Mesh(hangerGeo, railSteelMat);
+                    hangerMesh.name = 'target_hanger_' + i + '_' + t;
+                    hangerMesh.position.set(lx, 3.98, tz);
+                    this.rootGroup.add(hangerMesh);
+                }
 
                 this.props.push({
-                    id: def.id,
-                    kind: def.kind,
-                    surfaceType: def.surfaceType,
+                    id: 'shooting_bench_' + i,
+                    kind: 'bench',
+                    surfaceType: 'metal',
                     aabb: {
-                        minX: def.x - extX,
-                        maxX: def.x + extX,
-                        minY: baseY - 0.1,
-                        maxY: baseY + def.h,
-                        minZ: def.z - extZ,
-                        maxZ: def.z + extZ
+                        minX: lx - benchW * 0.5,
+                        maxX: lx + benchW * 0.5,
+                        minY: baseY - 0.05,
+                        maxY: baseY + benchH + 0.03,
+                        minZ: benchZ - benchD * 0.5,
+                        maxZ: benchZ + benchD * 0.5
                     },
-                    mesh: mesh
+                    mesh: benchMesh
                 });
             }
         }
@@ -242,13 +310,13 @@
             }
 
             if (typeof this.physics.removeColliderById === 'function') {
-                for (let i = 0; i < this.registeredStaticColliderIds.length; i = i + 1) {
+                for (let i = 0; i < this.registeredStaticColliderIds.length; i++) {
                     this.physics.removeColliderById(this.registeredStaticColliderIds[i]);
                 }
             }
             this.registeredStaticColliderIds = [];
 
-            for (let i = 0; i < this.props.length; i = i + 1) {
+            for (let i = 0; i < this.props.length; i++) {
                 const p = this.props[i];
                 const colId = 'prop_' + p.id;
                 this.physics.addBoxCollider({
@@ -261,7 +329,7 @@
                     maxZ: p.aabb.maxZ,
                     surfaceType: p.surfaceType,
                     blocksMovement: true,
-                    blocksBullets: true,
+                    blocksBullets: false,
                     isDynamic: false
                 });
                 this.registeredStaticColliderIds.push(colId);
@@ -269,16 +337,13 @@
         }
 
         /**
-         * 生成／重置戰場紅色高爆油桶
+         * 生成靶道懸掛的人形戰術靶紙與黑色鋼製目標靶（可射擊測試、不還擊）
          */
         spawnBarrels() {
             const THREE = global.THREE;
-            if (!THREE || !this.rootGroup) {
-                return;
-            }
+            if (!THREE || !this.rootGroup) return;
 
-            // 清除既有油桶網格與動態碰撞體
-            for (let i = 0; i < this.barrels.length; i = i + 1) {
+            for (let i = 0; i < this.barrels.length; i++) {
                 const b = this.barrels[i];
                 if (b.group && b.group.parent) {
                     b.group.parent.remove(b.group);
@@ -289,105 +354,103 @@
             }
             this.barrels = [];
 
-            const barrelMat = this.textureFactory && typeof this.textureFactory.getMaterial === 'function'
-                ? this.textureFactory.getMaterial('hazard_barrel')
-                : new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.4, metalness: 0.65 });
+            const paperTex = createPaperTargetTexture(THREE, this._disposables);
+            const paperMat = new THREE.MeshStandardMaterial({
+                map: paperTex,
+                roughness: 0.85,
+                metalness: 0.02,
+                side: THREE.DoubleSide
+            });
+            const steelTargetMat = new THREE.MeshStandardMaterial({
+                color: 0x16191d,
+                roughness: 0.34,
+                metalness: 0.9
+            });
+            const frameMat = new THREE.MeshStandardMaterial({
+                color: 0x3b4048,
+                roughness: 0.5,
+                metalness: 0.8
+            });
+            this._disposables.push(paperMat, steelTargetMat, frameMat);
 
-            const capMat = this.textureFactory && typeof this.textureFactory.getMaterial === 'function'
-                ? this.textureFactory.getMaterial('metal_dark')
-                : new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.35, metalness: 0.85 });
+            const paperGeo = new THREE.BoxGeometry(0.68, 1.32, 0.03);
+            const steelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.06, 20);
+            steelGeo.rotateX(Math.PI * 0.5);
+            const frameGeo = new THREE.BoxGeometry(0.74, 0.05, 0.06);
+            this._disposables.push(paperGeo, steelGeo, frameGeo);
 
-            const cylGeo = new THREE.CylinderGeometry(BARREL_RADIUS, BARREL_RADIUS, BARREL_HEIGHT, 18);
-            const rimGeo = new THREE.TorusGeometry(BARREL_RADIUS * 0.98, 0.035, 8, 20);
-            rimGeo.rotateX(Math.PI / 2);
+            let seq = 0;
+            for (let i = 0; i < LANE_X_LIST.length; i++) {
+                const lx = LANE_X_LIST[i];
+                for (let t = 0; t < TARGET_Z_LIST.length; t++) {
+                    const tz = TARGET_Z_LIST[t];
+                    const groundY = this._getGroundHeight(lx, tz);
+                    const isSteel = t === TARGET_Z_LIST.length - 1;
+                    const centerY = isSteel ? groundY + 1.55 : groundY + 2.45;
+                    const id = 'range_target_' + (seq++);
 
-            for (let i = 0; i < EXPLOSIVE_BARREL_DEFS.length; i = i + 1) {
-                const def = EXPLOSIVE_BARREL_DEFS[i];
-                const groundY = this._getGroundHeight(def.x, def.z);
-                const baseY = groundY - 0.03;
+                    const group = new THREE.Group();
+                    group.name = id;
+                    group.position.set(lx, centerY, tz);
 
-                const group = new THREE.Group();
-                group.name = def.id;
-                group.position.set(def.x, baseY, def.z);
+                    if (isSteel) {
+                        const steelMesh = new THREE.Mesh(steelGeo, steelTargetMat);
+                        steelMesh.castShadow = true;
+                        steelMesh.receiveShadow = true;
+                        group.add(steelMesh);
+                    } else {
+                        const paperMesh = new THREE.Mesh(paperGeo, paperMat);
+                        paperMesh.castShadow = true;
+                        paperMesh.receiveShadow = true;
+                        group.add(paperMesh);
 
-                const cylMesh = new THREE.Mesh(cylGeo, barrelMat);
-                cylMesh.position.set(0, BARREL_HEIGHT * 0.5, 0);
-                cylMesh.castShadow = true;
-                cylMesh.receiveShadow = true;
-                group.add(cylMesh);
+                        const topBar = new THREE.Mesh(frameGeo, frameMat);
+                        topBar.position.set(0, 0.68, 0);
+                        group.add(topBar);
+                    }
 
-                const topRim = new THREE.Mesh(rimGeo, capMat);
-                topRim.position.set(0, BARREL_HEIGHT - 0.06, 0);
-                group.add(topRim);
+                    this.rootGroup.add(group);
 
-                const botRim = new THREE.Mesh(rimGeo, capMat);
-                botRim.position.set(0, 0.08, 0);
-                group.add(botRim);
+                    const hitR = isSteel ? 0.42 : 0.52;
+                    const box = {
+                        minX: lx - hitR,
+                        maxX: lx + hitR,
+                        minY: centerY - hitR,
+                        maxY: centerY + hitR,
+                        minZ: tz - 0.25,
+                        maxZ: tz + 0.25
+                    };
 
-                this.rootGroup.add(group);
-
-                const box = {
-                    minX: def.x - BARREL_RADIUS,
-                    maxX: def.x + BARREL_RADIUS,
-                    minY: baseY,
-                    maxY: baseY + BARREL_HEIGHT,
-                    minZ: def.z - BARREL_RADIUS,
-                    maxZ: def.z + BARREL_RADIUS
-                };
-
-                const colliderId = 'barrel_col_' + def.id;
-                if (this.physics && typeof this.physics.addBoxCollider === 'function') {
-                    this.physics.addBoxCollider({
-                        id: colliderId,
-                        minX: box.minX,
-                        maxX: box.maxX,
-                        minY: box.minY,
-                        maxY: box.maxY,
-                        minZ: box.minZ,
-                        maxZ: box.maxZ,
-                        surfaceType: 'metal',
-                        blocksMovement: true,
-                        blocksBullets: false, // 由油桶專屬射擊判定處理，命中後扣血引爆
-                        isDynamic: true,
-                        userData: { barrelId: def.id }
+                    this.barrels.push({
+                        id: id,
+                        kind: isSteel ? 'steel_target' : 'paper_target',
+                        hp: 999999,
+                        maxHp: 999999,
+                        radius: 4.0,
+                        maxDamage: 0,
+                        hitRadius: hitR,
+                        exploded: false,
+                        position: { x: lx, y: centerY, z: tz },
+                        box: box,
+                        colliderId: '',
+                        group: group
                     });
                 }
-
-                this.barrels.push({
-                    id: def.id,
-                    hp: def.hp,
-                    maxHp: def.hp,
-                    radius: def.radius,
-                    maxDamage: def.maxDamage,
-                    hitRadius: 0.65,
-                    exploded: false,
-                    position: { x: def.x, y: baseY + BARREL_HEIGHT * 0.5, z: def.z },
-                    box: box,
-                    colliderId: colliderId,
-                    group: group
-                });
             }
 
             this._updateWorldCounters();
         }
 
-        /**
-         * 取得尚未引爆的油桶清單（供 PhysicsCollision.raycastCombat 檢測命中）
-         */
         getActiveExplosives() {
             const list = [];
-            for (let i = 0; i < this.barrels.length; i = i + 1) {
-                const b = this.barrels[i];
-                if (!b.exploded) {
-                    list.push(b);
+            for (let i = 0; i < this.barrels.length; i++) {
+                if (!this.barrels[i].exploded) {
+                    list.push(this.barrels[i]);
                 }
             }
             return list;
         }
 
-        /**
-         * 處理子彈或火力命中油桶
-         */
         damageBarrel(barrelOrId, damageAmount) {
             const barrel = typeof barrelOrId === 'string'
                 ? this.barrels.find((item) => item.id === barrelOrId)
@@ -397,242 +460,40 @@
                 return false;
             }
 
-            const dmg = typeof damageAmount === 'number' && damageAmount > 0 ? damageAmount : 25;
-            barrel.hp -= dmg;
-
-            // 命中時微幅晃動油桶提示受擊
+            // 靶場目標受擊後晃動回饋，不摧毀、不引爆
             if (barrel.group) {
-                barrel.group.rotation.z = (Math.random() - 0.5) * 0.14;
-                barrel.group.rotation.x = (Math.random() - 0.5) * 0.14;
-            }
-
-            if (barrel.hp <= 0) {
-                this.detonateBarrel(barrel);
-                return true;
+                const tiltDir = (damageAmount || 10) > 0 ? 1 : -1;
+                barrel.group.rotation.x = tiltDir * 0.24;
+                barrel.group.rotation.z = (Math.random() - 0.5) * 0.12;
             }
             return false;
         }
 
-        /**
-         * 引爆指定高爆油桶並廣播爆炸與引爆事件
-         */
-        detonateBarrel(barrelOrId) {
-            const barrel = typeof barrelOrId === 'string'
-                ? this.barrels.find((item) => item.id === barrelOrId)
-                : barrelOrId;
-
-            if (!barrel || barrel.exploded) {
-                return;
-            }
-
-            barrel.exploded = true;
-            barrel.hp = 0;
-
-            if (barrel.group && barrel.group.parent) {
-                barrel.group.parent.remove(barrel.group);
-            }
-
-            if (this.physics && typeof this.physics.removeColliderById === 'function') {
-                this.physics.removeColliderById(barrel.colliderId);
-            }
-
-            const boomPos = {
-                x: barrel.position.x,
-                y: barrel.position.y + 0.2,
-                z: barrel.position.z
-            };
-
-            this._updateWorldCounters();
-
-            if (EventBus) {
-                if (Events.BARREL_DETONATED) {
-                    EventBus.emit(Events.BARREL_DETONATED, {
-                        barrelId: barrel.id,
-                        position: boomPos,
-                        radius: barrel.radius,
-                        maxDamage: barrel.maxDamage
-                    });
-                }
-
-                if (this.physics && typeof this.physics.emitExplosion === 'function') {
-                    this.physics.emitExplosion({
-                        position: boomPos,
-                        radius: barrel.radius,
-                        maxDamage: barrel.maxDamage,
-                        shakeRadius: 32,
-                        source: 'barrel'
-                    });
-                } else if (Events.EXPLOSION_TRIGGERED) {
-                    EventBus.emit(Events.EXPLOSION_TRIGGERED, {
-                        position: boomPos,
-                        radius: barrel.radius,
-                        maxDamage: barrel.maxDamage,
-                        shakeRadius: 32,
-                        source: 'barrel'
-                    });
-                }
-            }
+        detonateBarrel() {
+            // 室內靶場不引爆高爆桶
         }
 
-        /**
-         * 爆炸範圍波及相鄰油桶的連鎖引爆判定
-         */
-        _applyExplosionToBarrels(origin, radius, maxDamage, sourceTag) {
-            for (let i = 0; i < this.barrels.length; i = i + 1) {
-                const b = this.barrels[i];
-                if (b.exploded) {
-                    continue;
-                }
-                const dx = b.position.x - origin.x;
-                const dy = b.position.y - origin.y;
-                const dz = b.position.z - origin.z;
-                const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-                // 避免同一個油桶因自身爆炸事件重複觸發
-                if (dist < 0.2 && sourceTag === 'barrel') {
-                    continue;
-                }
-
-                if (dist < radius) {
-                    const falloff = 1 - dist / radius;
-                    const splashDamage = (maxDamage || 200) * (0.35 + 0.65 * falloff);
-                    this.damageBarrel(b, splashDamage);
-                }
-            }
+        _applyExplosionToBarrels() {
+            // 室內靶場不連鎖引爆
         }
 
-        /**
-         * 生成初始戰場補給物
-         */
         spawnInitialPickups() {
             this.clearPickups();
-            for (let i = 0; i < INITIAL_PICKUP_DEFS.length; i = i + 1) {
-                const def = INITIAL_PICKUP_DEFS[i];
-                this.spawnPickup(def.x, def.z, {
-                    id: def.id,
-                    type: def.type,
-                    ammoRatio: def.ammoRatio,
-                    plates: def.plates,
-                    healAmount: def.healAmount,
-                    ttl: 999999
-                });
-            }
         }
 
-        /**
-         * 在指定 (x, z) 放置戰術補給包
-         */
-        spawnPickup(x, z, opts) {
-            const THREE = global.THREE;
-            if (!THREE || !this.rootGroup) {
-                return null;
-            }
-
-            const spec = opts || {};
-            const groundY = this._getGroundHeight(x, z);
-            const posY = groundY + 0.24;
-
-            const colorHex = spec.type === 'armor_plate'
-                ? 0x29b6f6
-                : (spec.type === 'medkit' ? 0x66bb6a : 0xffb74d);
-
-            const geo = new THREE.BoxGeometry(0.46, 0.24, 0.36);
-            const mat = new THREE.MeshStandardMaterial({
-                color: colorHex,
-                emissive: colorHex,
-                emissiveIntensity: 0.22,
-                roughness: 0.4,
-                metalness: 0.35
-            });
-
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.name = spec.id || ('pickup_' + (this._nextPickupSeq++));
-            mesh.position.set(x, posY, z);
-            mesh.castShadow = true;
-
-            this.rootGroup.add(mesh);
-
-            const pickup = {
-                id: mesh.name,
-                type: spec.type || 'supply',
-                position: { x: x, y: posY, z: z },
-                baseY: posY,
-                ammoRatio: typeof spec.ammoRatio === 'number' ? spec.ammoRatio : 0.4,
-                plates: typeof spec.plates === 'number' ? spec.plates : 1,
-                healAmount: typeof spec.healAmount === 'number' ? spec.healAmount : 25,
-                ttl: typeof spec.ttl === 'number' ? spec.ttl : 40,
-                age: 0,
-                collected: false,
-                mesh: mesh
-            };
-
-            this.pickups.push(pickup);
-            this._updateWorldCounters();
-            return pickup;
+        spawnPickup() {
+            return null;
         }
 
-        /**
-         * 每幀更新補給物浮動旋轉、存活時間與玩家靠近拾取判定
-         */
-        update(deltaTime, playerPosition) {
+        update(deltaTime) {
             const dt = Math.min(0.1, Math.max(0.0001, deltaTime || 0.016));
-            let changed = false;
-
-            for (let i = this.pickups.length - 1; i >= 0; i = i - 1) {
-                const p = this.pickups[i];
-                if (p.collected) {
-                    this.pickups.splice(i, 1);
-                    changed = true;
-                    continue;
-                }
-
-                p.age += dt;
-                if (p.age >= p.ttl) {
-                    if (p.mesh && p.mesh.parent) {
-                        p.mesh.parent.remove(p.mesh);
-                    }
-                    if (p.mesh && p.mesh.geometry) p.mesh.geometry.dispose();
-                    if (p.mesh && p.mesh.material) p.mesh.material.dispose();
-                    this.pickups.splice(i, 1);
-                    changed = true;
-                    continue;
-                }
-
-                if (p.mesh) {
-                    p.mesh.rotation.y += 1.8 * dt;
-                    p.mesh.position.y = p.baseY + Math.sin(p.age * 3.2) * 0.06;
-                }
-
-                if (playerPosition) {
-                    const dx = playerPosition.x - p.position.x;
-                    const dz = playerPosition.z - p.position.z;
-                    const distSq = dx * dx + dz * dz;
-                    if (distSq <= PICKUP_COLLECT_RADIUS * PICKUP_COLLECT_RADIUS) {
-                        p.collected = true;
-                        if (p.mesh && p.mesh.parent) {
-                            p.mesh.parent.remove(p.mesh);
-                        }
-                        if (p.mesh && p.mesh.geometry) p.mesh.geometry.dispose();
-                        if (p.mesh && p.mesh.material) p.mesh.material.dispose();
-                        this.pickups.splice(i, 1);
-                        changed = true;
-
-                        if (EventBus && Events.PICKUP_COLLECTED) {
-                            EventBus.emit(Events.PICKUP_COLLECTED, {
-                                id: p.id,
-                                type: p.type,
-                                ammoRatio: p.ammoRatio,
-                                plates: p.plates,
-                                healAmount: p.healAmount,
-                                position: { x: p.position.x, y: p.position.y, z: p.position.z }
-                            });
-                        }
-                    }
-                }
-            }
-
-            if (changed) {
-                this._updateWorldCounters();
+            // 讓受擊晃動的靶紙與鋼靶平順回正
+            for (let i = 0; i < this.barrels.length; i++) {
+                const grp = this.barrels[i] && this.barrels[i].group;
+                if (!grp) continue;
+                const decay = Math.exp(-9.0 * dt);
+                grp.rotation.x *= decay;
+                grp.rotation.z *= decay;
             }
         }
 
@@ -640,42 +501,21 @@
             if (!GameState || !GameState.raw || !GameState.raw.world) {
                 return;
             }
-            let activeCount = 0;
-            for (let i = 0; i < this.barrels.length; i = i + 1) {
-                if (!this.barrels[i].exploded) {
-                    activeCount = activeCount + 1;
-                }
-            }
-            GameState.raw.world.activeBarrels = activeCount;
-            GameState.raw.world.activePickups = this.pickups.length;
+            GameState.raw.world.activeBarrels = this.barrels.length;
+            GameState.raw.world.activePickups = 0;
         }
 
         clearPickups() {
-            for (let i = 0; i < this.pickups.length; i = i + 1) {
-                const p = this.pickups[i];
-                if (p.mesh && p.mesh.parent) {
-                    p.mesh.parent.remove(p.mesh);
-                }
-                if (p.mesh && p.mesh.geometry) p.mesh.geometry.dispose();
-                if (p.mesh && p.mesh.material) p.mesh.material.dispose();
-            }
             this.pickups = [];
             this._updateWorldCounters();
         }
 
         clear() {
             this.clearPickups();
-
-            for (let i = 0; i < this.barrels.length; i = i + 1) {
-                const b = this.barrels[i];
-                if (this.physics && typeof this.physics.removeColliderById === 'function') {
-                    this.physics.removeColliderById(b.colliderId);
-                }
-            }
             this.barrels = [];
 
             if (this.physics && typeof this.physics.removeColliderById === 'function') {
-                for (let i = 0; i < this.registeredStaticColliderIds.length; i = i + 1) {
+                for (let i = 0; i < this.registeredStaticColliderIds.length; i++) {
                     this.physics.removeColliderById(this.registeredStaticColliderIds[i]);
                 }
             }
@@ -689,7 +529,7 @@
         }
 
         dispose() {
-            for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
+            for (let i = 0; i < this._unsubscribers.length; i++) {
                 if (typeof this._unsubscribers[i] === 'function') {
                     this._unsubscribers[i]();
                 }
@@ -700,16 +540,13 @@
         }
     }
 
-    // ------------------------------------------------------------------------
-    // 3. 建立單例並註冊至全域命名空間
-    // ------------------------------------------------------------------------
     const mapPropsCoversInstance = new MapPropsCovers();
 
     const moduleExport = {
         MapPropsCoversClass: MapPropsCovers,
         instance: mapPropsCoversInstance,
-        CRATE_COVER_DEFS: CRATE_COVER_DEFS,
-        EXPLOSIVE_BARREL_DEFS: EXPLOSIVE_BARREL_DEFS
+        LANE_X_LIST: LANE_X_LIST,
+        TARGET_Z_LIST: TARGET_Z_LIST
     };
 
     TacticalWarfare.MapPropsCovers = mapPropsCoversInstance;
