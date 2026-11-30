@@ -100,6 +100,141 @@
             }
         }
 
+        _resolveEntityPos(entity) {
+            if (!entity) return null;
+            if (entity.position && typeof entity.position.x === 'number' && typeof entity.position.z === 'number') {
+                return entity.position;
+            }
+            if (entity.mesh && entity.mesh.position && typeof entity.mesh.position.x === 'number') {
+                entity.position = entity.mesh.position;
+                return entity.position;
+            }
+            return null;
+        }
+
+        _resolveEntityVel(entity) {
+            if (!entity) return null;
+            if (entity.velocity && typeof entity.velocity.x === 'number' && typeof entity.velocity.z === 'number') {
+                return entity.velocity;
+            }
+            return null;
+        }
+
+        _syncEnemyMeshPosition(soldier, pos) {
+            if (!soldier || !pos) return;
+            if (soldier.mesh && soldier.mesh.position) {
+                soldier.mesh.position.x = pos.x;
+                soldier.mesh.position.z = pos.z;
+                if (typeof pos.y === 'number') {
+                    soldier.mesh.position.y = pos.y;
+                }
+            }
+            if (soldier.group && soldier.group.position) {
+                soldier.group.position.x = pos.x;
+                soldier.group.position.z = pos.z;
+                if (typeof pos.y === 'number') {
+                    soldier.group.position.y = pos.y;
+                }
+            }
+        }
+
+        _resolveCharacterEntityCollisions(moveRes) {
+            const phys = TacticalWarfare.PhysicsCollision;
+            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+            if (!phys || typeof phys.resolveEntityPairSeparation !== 'function') return;
+            if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return;
+
+            const allSoldiers = meshMgr.getAllSoldiers();
+            if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return;
+
+            const aliveSoldiers = [];
+            for (let i = 0; i < allSoldiers.length; i = i + 1) {
+                const s = allSoldiers[i];
+                if (!s || s.alive === false) continue;
+                const sPos = this._resolveEntityPos(s);
+                if (!sPos) continue;
+                aliveSoldiers.push(s);
+            }
+
+            const playerMod = TacticalWarfare.PlayerMovement;
+            const playerPos = (moveRes && moveRes.position)
+                || (playerMod && playerMod.position)
+                || null;
+            const playerVel = (moveRes && moveRes.velocity)
+                || (playerMod && playerMod.velocity)
+                || null;
+            const playerRadius = (phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
+            const enemyRadius = (phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48;
+
+            let playerMoved = false;
+            const prevPX = playerPos ? playerPos.x : 0;
+            const prevPZ = playerPos ? playerPos.z : 0;
+
+            for (let i = 0; i < aliveSoldiers.length; i = i + 1) {
+                const sA = aliveSoldiers[i];
+                const posA = this._resolveEntityPos(sA);
+                const velA = this._resolveEntityVel(sA);
+                const rA = typeof sA.radius === 'number' ? sA.radius : enemyRadius;
+                const prevAX = posA.x;
+                const prevAZ = posA.z;
+
+                if (playerPos) {
+                    const hitPlayer = phys.resolveEntityPairSeparation(
+                        playerPos,
+                        playerVel,
+                        playerRadius,
+                        posA,
+                        velA,
+                        rA,
+                        0.65
+                    );
+                    if (hitPlayer) {
+                        playerMoved = true;
+                    }
+                }
+
+                for (let j = i + 1; j < aliveSoldiers.length; j = j + 1) {
+                    const sB = aliveSoldiers[j];
+                    const posB = this._resolveEntityPos(sB);
+                    const velB = this._resolveEntityVel(sB);
+                    const rB = typeof sB.radius === 'number' ? sB.radius : enemyRadius;
+                    const prevBX = posB.x;
+                    const prevBZ = posB.z;
+
+                    const hitEnemy = phys.resolveEntityPairSeparation(
+                        posA,
+                        velA,
+                        rA,
+                        posB,
+                        velB,
+                        rB,
+                        0.5
+                    );
+                    if (hitEnemy && (posB.x !== prevBX || posB.z !== prevBZ)) {
+                        this._syncEnemyMeshPosition(sB, posB);
+                    }
+                }
+
+                if (posA.x !== prevAX || posA.z !== prevAZ) {
+                    this._syncEnemyMeshPosition(sA, posA);
+                }
+            }
+
+            if (playerMoved && playerPos) {
+                if (playerMod && playerMod.position && playerMod.position !== playerPos) {
+                    playerMod.position.x = playerPos.x;
+                    playerMod.position.z = playerPos.z;
+                }
+                const resolvedView = this._resolveSceneAndCamera();
+                if (resolvedView.camera && resolvedView.camera.position) {
+                    const dx = playerPos.x - prevPX;
+                    const dz = playerPos.z - prevPZ;
+                    resolvedView.camera.position.x += dx;
+                    resolvedView.camera.position.z += dz;
+                }
+            }
+        }
+
         _syncMapForCurrentState(force) {
             const bldgMod = TacticalWarfare.MapBuildings;
             const terrainMod = TacticalWarfare.MapTerrainGround;
@@ -1313,6 +1448,8 @@
                     if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.update === 'function') {
                         TacticalWarfare.EnemySoldierMesh.update(dt);
                     }
+
+                    this._resolveCharacterEntityCollisions(moveRes);
 
                     if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
                         TacticalWarfare.GameModeManager.update(dt);
