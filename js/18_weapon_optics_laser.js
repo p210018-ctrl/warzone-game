@@ -1,132 +1,52 @@
 (function (global) {
     'use strict';
 
-    const TacticalWarfare = global.TacticalWarfare;
-    if (!TacticalWarfare) {
-        throw new Error('18_weapon_optics_laser.js 必須在 01_event_bus_state.js 之後載入');
-    }
-
+    const TacticalWarfare = global.TacticalWarfare = global.TacticalWarfare || {};
+    const EventBus = TacticalWarfare.EventBus || global.EventBus || null;
     const Events = TacticalWarfare.Events || {};
-    const EventBus = TacticalWarfare.EventBus;
-    const GameState = TacticalWarfare.GameState;
+    const GameState = TacticalWarfare.GameState || global.GameState || null;
 
-    const WEAPON_MODULE_KEYS = Object.freeze({
+    const WEAPON_KEYS_BY_ID = Object.freeze({
         M4A1: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'],
         MP5: ['WeaponSmgMp5', 'WeaponMp5', 'MP5'],
-        MP5SD: ['WeaponSmgMp5', 'WeaponMp5', 'MP5SD', 'MP5'],
         AX50: ['WeaponSniperAx50', 'WeaponAx50', 'AX50'],
         X16: ['WeaponPistolX16', 'WeaponX16', 'X16']
     });
 
-    const OPTICS_PRESETS = Object.freeze({
+    const MOUNT_CONFIGS = Object.freeze({
         M4A1: {
-            weaponId: 'M4A1',
-            opticName: 'Holo-1x Red Dot',
-            reticleType: 'holo',
-            hipFovOffset: 0,
-            adsFov: 52,
-            zoomFactor: 1.44,
-            laserEnabled: true,
-            laserColor: 0xff2a2a,
-            laserMaxRange: 85,
-            opticLocalPos: { x: 0.0, y: 0.036, z: -0.14 },
-            laserLocalPos: { x: 0.032, y: 0.016, z: -0.34 }
+            opticPos: { x: 0.0, y: 0.044, z: -0.055 },
+            opticScale: 1.0,
+            sightCenterLocal: { x: 0.0, y: 0.021, z: -0.004 },
+            laserPos: { x: 0.032, y: 0.012, z: -0.345 },
+            laserScale: 1.0,
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
         },
         MP5: {
-            weaponId: 'MP5',
-            opticName: 'Holo-1x Red Dot',
-            reticleType: 'holo',
-            hipFovOffset: 2,
-            adsFov: 55,
-            zoomFactor: 1.38,
-            laserEnabled: true,
-            laserColor: 0xff2a2a,
-            laserMaxRange: 60,
-            opticLocalPos: { x: 0.0, y: 0.033, z: -0.12 },
-            laserLocalPos: { x: 0.028, y: 0.012, z: -0.28 }
-        },
-        MP5SD: {
-            weaponId: 'MP5SD',
-            opticName: 'Holo-1x Red Dot',
-            reticleType: 'holo',
-            hipFovOffset: 2,
-            adsFov: 55,
-            zoomFactor: 1.38,
-            laserEnabled: true,
-            laserColor: 0xff2a2a,
-            laserMaxRange: 60,
-            opticLocalPos: { x: 0.0, y: 0.033, z: -0.12 },
-            laserLocalPos: { x: 0.028, y: 0.012, z: -0.28 }
+            opticPos: { x: 0.0, y: 0.038, z: -0.095 },
+            opticScale: 0.90,
+            sightCenterLocal: { x: 0.0, y: 0.021, z: -0.004 },
+            laserPos: { x: 0.026, y: 0.012, z: -0.265 },
+            laserScale: 0.88,
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
         },
         AX50: {
-            weaponId: 'AX50',
-            opticName: 'High-Power Sniper Scope',
-            reticleType: 'sniper',
-            hipFovOffset: 0,
-            adsFov: 20,
-            zoomFactor: 3.8,
-            laserEnabled: true,
-            laserColor: 0xff2a2a,
-            laserMaxRange: 140,
-            opticLocalPos: { x: 0.0, y: 0.044, z: -0.18 },
-            laserLocalPos: { x: 0.036, y: 0.018, z: -0.42 }
+            opticPos: { x: 0.0, y: 0.049, z: -0.145 },
+            opticScale: 1.06,
+            sightCenterLocal: { x: 0.0, y: 0.024, z: 0.0 },
+            laserPos: { x: 0.030, y: 0.012, z: -0.455 },
+            laserScale: 0.96,
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
         },
         X16: {
-            weaponId: 'X16',
-            opticName: 'Tritium Iron Sights',
-            reticleType: 'iron',
-            hipFovOffset: 0,
-            adsFov: 60,
-            zoomFactor: 1.25,
-            laserEnabled: true,
-            laserColor: 0xff2a2a,
-            laserMaxRange: 45,
-            opticLocalPos: { x: 0.0, y: 0.022, z: -0.11 },
-            laserLocalPos: { x: 0.018, y: 0.008, z: -0.15 }
+            opticPos: { x: 0.0, y: 0.0235, z: -0.072 },
+            opticScale: 0.54,
+            sightCenterLocal: { x: 0.0, y: 0.021, z: -0.004 },
+            laserPos: { x: 0.0165, y: -0.005, z: -0.118 },
+            laserScale: 0.46,
+            laserRot: { x: 0.0, y: 0.0, z: -Math.PI * 0.5 }
         }
     });
-
-    const ATTACHMENTS_CATALOG = Object.freeze({
-        none: {
-            id: 'none',
-            slot: 'any',
-            name: '無配件'
-        },
-        red_dot: {
-            id: 'red_dot',
-            slot: 'optic',
-            name: '紅點瞄準鏡',
-            adsFov: 52,
-            zoomFactor: 1.45
-        },
-        sniper_scope: {
-            id: 'sniper_scope',
-            slot: 'optic',
-            name: '狙擊槍倍鏡',
-            adsFov: 20,
-            zoomFactor: 3.8
-        },
-        laser_box: {
-            id: 'laser_box',
-            slot: 'laser',
-            name: '激光鐳射盒',
-            laserColor: 0xff2a2a,
-            laserMaxRange: 85
-        }
-    });
-
-    function normalizeAttachmentId(rawId) {
-        if (!rawId || rawId === 'none' || rawId === 'iron') {
-            return null;
-        }
-        if (rawId === 'reflex_green') {
-            return 'red_dot';
-        }
-        if (rawId === 'peq_red' || rawId === 'peq_green' || rawId === 'laser_green') {
-            return 'laser_box';
-        }
-        return rawId;
-    }
 
     function clamp(val, minVal, maxVal) {
         if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
@@ -135,18 +55,26 @@
         return val;
     }
 
-    function makeSeededRng(seedInit) {
-        let s = (seedInit || 18001) >>> 0;
-        return () => {
-            s = (s * 1664525 + 1013904223) >>> 0;
-            return s / 4294967296;
-        };
+    function lerp(a, b, t) {
+        return a + (b - a) * t;
     }
 
-    function createAnodizedMetalTextures(THREE, disposables, seedVal, baseRgb) {
-        if (!THREE || typeof document === 'undefined') {
-            return { map: null, roughnessMap: null, bumpMap: null };
+    function resolveWeaponModule(weaponId) {
+        const keys = WEAPON_KEYS_BY_ID[weaponId] || [];
+        for (let i = 0; i < keys.length; i++) {
+            const mod = TacticalWarfare[keys[i]];
+            if (mod && (mod.weaponBodyGroup || mod.rootGroup)) {
+                return mod;
+            }
         }
+        return null;
+    }
+
+    function createAnodizedMetalMaps(THREE, opts) {
+        if (!THREE || typeof document === 'undefined') {
+            return { map: null, roughnessMap: null };
+        }
+        const cfg = opts || {};
         const size = 256;
         const cCanvas = document.createElement('canvas');
         cCanvas.width = size;
@@ -159,44 +87,54 @@
         const rCtx = rCanvas.getContext('2d');
 
         if (!cCtx || !rCtx) {
-            return { map: null, roughnessMap: null, bumpMap: null };
+            return { map: null, roughnessMap: null };
         }
 
-        const rand = makeSeededRng(seedVal);
+        let seed = (cfg.seed || 5109) >>> 0;
+        const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        const base = cfg.baseRgb || [34, 38, 44];
+        const amp = typeof cfg.contrastAmp === 'number' ? cfg.contrastAmp : 18;
         const cImg = cCtx.createImageData(size, size);
         const rImg = rCtx.createImageData(size, size);
-        const [br, bg, bb] = baseRgb || [42, 45, 50];
 
         for (let y = 0; y < size; y++) {
+            const streak = Math.sin(y * 1.45) * 4.5 + (rand() - 0.5) * amp;
             for (let x = 0; x < size; x++) {
-                const idx = y * size + x;
-                const grain = (rand() - 0.5) * 10;
-                const wearWave = Math.sin(x * 0.08 + y * 0.04) * Math.cos(x * 0.03 - y * 0.09);
-                const scratch = (rand() > 0.9965) ? 68 : 0;
-                const edgeBand = (y < 14 || y > size - 14) && wearWave > 0.35 ? 28 : 0;
+                const micro = Math.cos(x * 0.55 + y * 0.31) * 2.5 + (rand() - 0.5) * (amp * 0.65);
+                const d = streak + micro;
+                const o = (y * size + x) * 4;
 
-                const r = clamp(br + grain + wearWave * 6 + scratch + edgeBand, 14, 175);
-                const g = clamp(bg + grain + wearWave * 6 + scratch + edgeBand, 14, 178);
-                const b = clamp(bb + grain + wearWave * 6 + scratch + edgeBand, 14, 182);
-
-                const rough = clamp(0.46 - wearWave * 0.08 - (scratch + edgeBand) * 0.0025 + (rand() - 0.5) * 0.06, 0.22, 0.85);
-                const rByte = Math.round(rough * 255);
-
-                const o = idx * 4;
-                cImg.data[o] = r;
-                cImg.data[o + 1] = g;
-                cImg.data[o + 2] = b;
+                cImg.data[o] = clamp(base[0] + d, 10, 248);
+                cImg.data[o + 1] = clamp(base[1] + d, 10, 248);
+                cImg.data[o + 2] = clamp(base[2] + d, 10, 248);
                 cImg.data[o + 3] = 255;
 
-                rImg.data[o] = rByte;
-                rImg.data[o + 1] = rByte;
-                rImg.data[o + 2] = rByte;
+                const rough = clamp(88 - d * 2.1, 28, 195);
+                rImg.data[o] = rough;
+                rImg.data[o + 1] = rough;
+                rImg.data[o + 2] = rough;
                 rImg.data[o + 3] = 255;
             }
         }
 
         cCtx.putImageData(cImg, 0, 0);
         rCtx.putImageData(rImg, 0, 0);
+
+        if (cfg.label) {
+            cCtx.save();
+            cCtx.fillStyle = cfg.labelColor || 'rgba(218, 224, 232, 0.55)';
+            cCtx.font = 'bold 14px monospace';
+            cCtx.fillText(cfg.label, 14, 48);
+            if (cfg.subLabel) {
+                cCtx.font = '11px monospace';
+                cCtx.fillText(cfg.subLabel, 14, 72);
+            }
+            cCtx.restore();
+        }
 
         const map = new THREE.CanvasTexture(cCanvas);
         const roughnessMap = new THREE.CanvasTexture(rCanvas);
@@ -205,55 +143,15 @@
         }
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
         roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-        disposables.push(map, roughnessMap);
-        return { map: map, roughnessMap: roughnessMap };
+        map.repeat.set(2, 2);
+        roughnessMap.repeat.set(2, 2);
+
+        return { map, roughnessMap };
     }
 
-    function createEtchingLabelTexture(THREE, disposables, textTop, textBottom, seedVal) {
+    function createHoloRingTexture(THREE) {
         if (!THREE || typeof document === 'undefined') return null;
-        const w = 256;
-        const h = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        const rand = makeSeededRng(seedVal || 18101);
-        ctx.fillStyle = '#26292e';
-        ctx.fillRect(0, 0, w, h);
-
-        for (let i = 0; i < 450; i++) {
-            const px = rand() * w;
-            const py = rand() * h;
-            ctx.fillStyle = rand() > 0.5 ? 'rgba(200,210,220,0.08)' : 'rgba(10,10,12,0.16)';
-            ctx.fillRect(px, py, 2, 1);
-        }
-
-        ctx.strokeStyle = 'rgba(185, 194, 205, 0.55)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(10, 12, w - 20, h - 24);
-
-        ctx.fillStyle = 'rgba(215, 224, 234, 0.85)';
-        ctx.font = 'bold 20px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(textTop || 'HOLO-X1 1X', w * 0.5, 54);
-
-        ctx.fillStyle = 'rgba(170, 180, 192, 0.72)';
-        ctx.font = '15px monospace';
-        ctx.fillText(textBottom || 'SN: TW-0842-RD', w * 0.5, 86);
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        disposables.push(tex);
-        return tex;
-    }
-
-    function createHoloReticleTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 128;
+        const size = 256;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
@@ -264,584 +162,155 @@
         const cx = size * 0.5;
         const cy = size * 0.5;
 
-        const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 42);
-        grad.addColorStop(0, 'rgba(255, 65, 65, 0.95)');
-        grad.addColorStop(0.28, 'rgba(255, 42, 42, 0.42)');
-        grad.addColorStop(1, 'rgba(255, 30, 30, 0)');
+        ctx.save();
+        ctx.shadowColor = 'rgba(255, 36, 36, 0.95)';
+        ctx.shadowBlur = 14;
+        ctx.strokeStyle = 'rgba(255, 48, 48, 0.96)';
+        ctx.lineWidth = 6.5;
+
+        const segments = 4;
+        const gapAngle = 0.14;
+        const span = (Math.PI * 2 - gapAngle * segments) / segments;
+        const radius = size * 0.31;
+
+        for (let i = 0; i < segments; i++) {
+            const start = i * (span + gapAngle) - Math.PI * 0.5 + gapAngle * 0.5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, start, start + span);
+            ctx.stroke();
+        }
+
+        ctx.fillStyle = 'rgba(255, 64, 64, 1.0)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        return tex;
+    }
+
+    function createLaserFlareTexture(THREE) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        const cx = size * 0.5;
+        const cy = size * 0.5;
+        const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, size * 0.5);
+        grad.addColorStop(0.0, 'rgba(255, 235, 235, 1.0)');
+        grad.addColorStop(0.22, 'rgba(255, 42, 42, 0.95)');
+        grad.addColorStop(0.55, 'rgba(220, 12, 12, 0.38)');
+        grad.addColorStop(1.0, 'rgba(180, 0, 0, 0.0)');
+
         ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 42, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 52, 52, 0.88)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255, 70, 70, 0.78)';
-        ctx.lineWidth = 1.6;
-        const ticks = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
-        for (let i = 0; i < ticks.length; i++) {
-            const a = ticks[i];
-            ctx.beginPath();
-            ctx.moveTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20);
-            ctx.lineTo(cx + Math.cos(a) * 27, cy + Math.sin(a) * 27);
-            ctx.stroke();
-        }
-
-        ctx.fillStyle = '#ff6b6b';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(0, 0, size, size);
 
         const tex = new THREE.CanvasTexture(canvas);
         if (THREE.SRGBColorSpace) {
             tex.colorSpace = THREE.SRGBColorSpace;
         }
-        disposables.push(tex);
         return tex;
-    }
-
-    function createTurretScaleTexture(THREE, disposables, seedVal) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const w = 256;
-        const h = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        const rand = makeSeededRng(seedVal || 18202);
-        ctx.fillStyle = '#1e2126';
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.strokeStyle = '#d8dee6';
-        for (let i = 0; i < 32; i++) {
-            const x = (i / 32) * w;
-            const major = i % 4 === 0;
-            ctx.lineWidth = major ? 2.2 : 1.1;
-            ctx.beginPath();
-            ctx.moveTo(x, h * 0.25);
-            ctx.lineTo(x, major ? h * 0.65 : h * 0.48);
-            ctx.stroke();
-
-            if (major) {
-                ctx.fillStyle = '#e5ebf2';
-                ctx.font = 'bold 14px monospace';
-                ctx.textAlign = 'center';
-                ctx.fillText(String((i / 4) * 2), x, h * 0.88);
-            }
-        }
-
-        for (let i = 0; i < 180; i++) {
-            ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.22)';
-            ctx.fillRect(rand() * w, rand() * h, 2, 1);
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        disposables.push(tex);
-        return tex;
-    }
-
-    function createWarningStickerTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const w = 128;
-        const h = 64;
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        ctx.fillStyle = '#e6b800';
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.fillStyle = '#141517';
-        for (let x = -64; x < w + 64; x += 18) {
-            ctx.beginPath();
-            ctx.moveTo(x, h);
-            ctx.lineTo(x + 9, h);
-            ctx.lineTo(x + 21, 0);
-            ctx.lineTo(x + 12, 0);
-            ctx.closePath();
-            ctx.fill();
-        }
-
-        ctx.fillStyle = '#e6b800';
-        ctx.fillRect(14, 16, w - 28, h - 32);
-        ctx.strokeStyle = '#141517';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(14, 16, w - 28, h - 32);
-
-        ctx.fillStyle = '#141517';
-        ctx.font = 'bold 14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('LASER', w * 0.5, 37);
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        disposables.push(tex);
-        return tex;
-    }
-
-    function buildRedDotSightGroup(THREE, disposables) {
-        const group = new THREE.Group();
-        group.name = 'AttachmentRedDotSight';
-
-        const metalTex = createAnodizedMetalTextures(THREE, disposables, 18301, [38, 41, 46]);
-        const etchTex = createEtchingLabelTexture(THREE, disposables, 'HOLO-X1 1X', 'SN: TW-0842-RD', 18302);
-        const reticleTex = createHoloReticleTexture(THREE, disposables);
-
-        const bodyMat = new THREE.MeshStandardMaterial({
-            color: 0x2c3036,
-            map: metalTex.map,
-            roughnessMap: metalTex.roughnessMap,
-            metalness: 0.84,
-            roughness: 0.42
-        });
-
-        const clampMat = new THREE.MeshStandardMaterial({
-            color: 0x383d45,
-            map: metalTex.map,
-            roughnessMap: metalTex.roughnessMap,
-            metalness: 0.88,
-            roughness: 0.36
-        });
-
-        const etchMat = new THREE.MeshStandardMaterial({
-            map: etchTex,
-            roughnessMap: metalTex.roughnessMap,
-            metalness: 0.78,
-            roughness: 0.44
-        });
-
-        const lensMat = new THREE.MeshPhysicalMaterial({
-            color: 0xff3b3b,
-            transparent: true,
-            opacity: 0.24,
-            roughness: 0.08,
-            metalness: 0.15,
-            reflectivity: 0.9,
-            depthWrite: false,
-            side: THREE.DoubleSide
-        });
-
-        const reticleMat = new THREE.MeshBasicMaterial({
-            map: reticleTex,
-            transparent: true,
-            opacity: 0.92,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide
-        });
-
-        disposables.push(bodyMat, clampMat, etchMat, lensMat, reticleMat);
-
-        const regGeo = (g) => {
-            disposables.push(g);
-            return g;
-        };
-
-        const mountBase = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.036, 0.008, 0.068)), clampMat);
-        mountBase.position.set(0, 0.004, 0);
-        group.add(mountBase);
-
-        for (let i = -1; i <= 1; i++) {
-            const lug = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.038, 0.004, 0.006)), clampMat);
-            lug.position.set(0, 0.001, i * 0.02);
-            group.add(lug);
-        }
-
-        const boltGeo = regGeo(new THREE.CylinderGeometry(0.0032, 0.0032, 0.042, 8));
-        boltGeo.rotateZ(Math.PI * 0.5);
-        const boltMesh = new THREE.Mesh(boltGeo, clampMat);
-        boltMesh.position.set(0, 0.004, -0.014);
-        group.add(boltMesh);
-
-        const housingFloor = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.038, 0.007, 0.064)), bodyMat);
-        housingFloor.position.set(0, 0.0115, 0);
-        group.add(housingFloor);
-
-        const leftWall = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.0045, 0.024, 0.062)), bodyMat);
-        leftWall.position.set(-0.0168, 0.025, 0);
-        group.add(leftWall);
-
-        const rightWall = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.0045, 0.024, 0.062)), bodyMat);
-        rightWall.position.set(0.0168, 0.025, 0);
-        group.add(rightWall);
-
-        const hoodArch = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.038, 0.005, 0.056)), bodyMat);
-        hoodArch.position.set(0, 0.0375, 0);
-        group.add(hoodArch);
-
-        const sidePlate = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.0015, 0.011, 0.036)), etchMat);
-        sidePlate.position.set(-0.0195, 0.025, 0.004);
-        group.add(sidePlate);
-
-        const rearGlass = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(0.029, 0.021)), lensMat);
-        rearGlass.position.set(0, 0.025, 0.024);
-        group.add(rearGlass);
-
-        const frontGlass = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(0.029, 0.021)), lensMat);
-        frontGlass.position.set(0, 0.025, -0.024);
-        group.add(frontGlass);
-
-        const reticlePlane = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(0.024, 0.018)), reticleMat);
-        reticlePlane.position.set(0, 0.025, 0.0);
-        group.add(reticlePlane);
-
-        return group;
-    }
-
-    function buildLaserBoxGroup(THREE, disposables) {
-        const group = new THREE.Group();
-        group.name = 'AttachmentLaserBox';
-
-        const tanTex = createAnodizedMetalTextures(THREE, disposables, 18401, [148, 124, 86]);
-        const darkTex = createAnodizedMetalTextures(THREE, disposables, 18402, [34, 36, 40]);
-        const warnTex = createWarningStickerTexture(THREE, disposables);
-
-        const sandPolymerMat = new THREE.MeshStandardMaterial({
-            color: 0xb5986a,
-            map: tanTex.map,
-            roughnessMap: tanTex.roughnessMap,
-            metalness: 0.24,
-            roughness: 0.62
-        });
-
-        const metalTrimMat = new THREE.MeshStandardMaterial({
-            color: 0x353940,
-            map: darkTex.map,
-            roughnessMap: darkTex.roughnessMap,
-            metalness: 0.85,
-            roughness: 0.38
-        });
-
-        const rubberMat = new THREE.MeshStandardMaterial({
-            color: 0x1d1f22,
-            roughnessMap: darkTex.roughnessMap,
-            metalness: 0.08,
-            roughness: 0.86
-        });
-
-        const warnMat = new THREE.MeshStandardMaterial({
-            map: warnTex,
-            roughness: 0.5,
-            metalness: 0.1
-        });
-
-        const emitterRedMat = new THREE.MeshBasicMaterial({
-            color: 0xff2a2a
-        });
-
-        const emitterIrMat = new THREE.MeshStandardMaterial({
-            color: 0x2a1416,
-            emissive: 0x660808,
-            emissiveIntensity: 0.55,
-            roughness: 0.2,
-            metalness: 0.7
-        });
-
-        disposables.push(sandPolymerMat, metalTrimMat, rubberMat, warnMat, emitterRedMat, emitterIrMat);
-
-        const regGeo = (g) => {
-            disposables.push(g);
-            return g;
-        };
-
-        const mainBody = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.032, 0.026, 0.082)), sandPolymerMat);
-        group.add(mainBody);
-
-        const sideRailClamp = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.008, 0.014, 0.044)), metalTrimMat);
-        sideRailClamp.position.set(-0.018, -0.004, 0.004);
-        group.add(sideRailClamp);
-
-        const dialMesh = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.0085, 0.009, 0.007, 16)), metalTrimMat);
-        dialMesh.position.set(0, 0.016, 0.012);
-        group.add(dialMesh);
-
-        const fireBtnMesh = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.016, 0.005, 0.018)), rubberMat);
-        fireBtnMesh.position.set(0, 0.015, -0.014);
-        group.add(fireBtnMesh);
-
-        const warnSticker = new THREE.Mesh(regGeo(new THREE.PlaneGeometry(0.024, 0.012)), warnMat);
-        warnSticker.rotation.y = Math.PI * 0.5;
-        warnSticker.position.set(0.0164, 0.001, 0.006);
-        group.add(warnSticker);
-
-        const redEmitterGeo = regGeo(new THREE.CylinderGeometry(0.0038, 0.0038, 0.012, 12));
-        redEmitterGeo.rotateX(Math.PI * 0.5);
-        const redEmitter = new THREE.Mesh(redEmitterGeo, emitterRedMat);
-        redEmitter.position.set(0.0075, 0.002, -0.044);
-        group.add(redEmitter);
-
-        const irEmitterGeo = regGeo(new THREE.CylinderGeometry(0.0042, 0.0042, 0.011, 12));
-        irEmitterGeo.rotateX(Math.PI * 0.5);
-        const irEmitter = new THREE.Mesh(irEmitterGeo, emitterIrMat);
-        irEmitter.position.set(-0.0075, 0.002, -0.043);
-        group.add(irEmitter);
-
-        return {
-            group: group,
-            emitterMat: emitterRedMat
-        };
-    }
-
-    function buildSniperScopeGroup(THREE, disposables) {
-        const group = new THREE.Group();
-        group.name = 'AttachmentSniperScope';
-
-        const metalTex = createAnodizedMetalTextures(THREE, disposables, 18501, [34, 37, 42]);
-        const turretTex = createTurretScaleTexture(THREE, disposables, 18502);
-
-        const tubeMat = new THREE.MeshStandardMaterial({
-            color: 0x26292e,
-            map: metalTex.map,
-            roughnessMap: metalTex.roughnessMap,
-            metalness: 0.86,
-            roughness: 0.38
-        });
-
-        const ringMat = new THREE.MeshStandardMaterial({
-            color: 0x353941,
-            map: metalTex.map,
-            roughnessMap: metalTex.roughnessMap,
-            metalness: 0.88,
-            roughness: 0.35
-        });
-
-        const turretScaleMat = new THREE.MeshStandardMaterial({
-            map: turretTex,
-            roughnessMap: metalTex.roughnessMap,
-            metalness: 0.82,
-            roughness: 0.34
-        });
-
-        const emeraldLensMat = new THREE.MeshPhysicalMaterial({
-            color: 0x16b878,
-            emissive: 0x063d27,
-            emissiveIntensity: 0.35,
-            transparent: true,
-            opacity: 0.72,
-            roughness: 0.06,
-            metalness: 0.2,
-            reflectivity: 0.95
-        });
-
-        const honeycombMat = new THREE.MeshStandardMaterial({
-            color: 0x15171a,
-            metalness: 0.75,
-            roughness: 0.52,
-            wireframe: true
-        });
-
-        disposables.push(tubeMat, ringMat, turretScaleMat, emeraldLensMat, honeycombMat);
-
-        const regGeo = (g) => {
-            disposables.push(g);
-            return g;
-        };
-
-        const tubeGeo = regGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.165, 20));
-        tubeGeo.rotateX(Math.PI * 0.5);
-        const mainTube = new THREE.Mesh(tubeGeo, tubeMat);
-        mainTube.position.set(0, 0.022, 0);
-        group.add(mainTube);
-
-        const bellGeo = regGeo(new THREE.CylinderGeometry(0.022, 0.015, 0.042, 20));
-        bellGeo.rotateX(Math.PI * 0.5);
-        const frontBell = new THREE.Mesh(bellGeo, tubeMat);
-        frontBell.position.set(0, 0.022, -0.095);
-        group.add(frontBell);
-
-        const shadeGeo = regGeo(new THREE.CylinderGeometry(0.0225, 0.0225, 0.044, 20));
-        shadeGeo.rotateX(Math.PI * 0.5);
-        const sunshade = new THREE.Mesh(shadeGeo, tubeMat);
-        sunshade.position.set(0, 0.022, -0.132);
-        group.add(sunshade);
-
-        const honeycombGeo = regGeo(new THREE.CylinderGeometry(0.0205, 0.0205, 0.008, 16));
-        honeycombGeo.rotateX(Math.PI * 0.5);
-        const honeycomb = new THREE.Mesh(honeycombGeo, honeycombMat);
-        honeycomb.position.set(0, 0.022, -0.151);
-        group.add(honeycomb);
-
-        const lensGeo = regGeo(new THREE.CircleGeometry(0.0195, 20));
-        const frontLens = new THREE.Mesh(lensGeo, emeraldLensMat);
-        frontLens.rotation.y = Math.PI;
-        frontLens.position.set(0, 0.022, -0.114);
-        group.add(frontLens);
-
-        const rearBellGeo = regGeo(new THREE.CylinderGeometry(0.015, 0.019, 0.036, 20));
-        rearBellGeo.rotateX(Math.PI * 0.5);
-        const rearBell = new THREE.Mesh(rearBellGeo, tubeMat);
-        rearBell.position.set(0, 0.022, 0.092);
-        group.add(rearBell);
-
-        const elevTurret = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.014, 18)), turretScaleMat);
-        elevTurret.position.set(0, 0.042, 0.005);
-        group.add(elevTurret);
-
-        const windTurret = new THREE.Mesh(regGeo(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 18)));
-        windTurret.geometry.rotateZ(Math.PI * 0.5);
-        windTurret.material = turretScaleMat;
-        windTurret.position.set(0.021, 0.022, 0.005);
-        group.add(windTurret);
-
-        const ringOffsets = [-0.045, 0.045];
-        for (let i = 0; i < ringOffsets.length; i++) {
-            const zPos = ringOffsets[i];
-            const ringBase = new THREE.Mesh(regGeo(new THREE.BoxGeometry(0.042, 0.012, 0.02)), ringMat);
-            ringBase.position.set(0, 0.005, zPos);
-            group.add(ringBase);
-
-            const ringCapGeo = regGeo(new THREE.CylinderGeometry(0.0185, 0.0185, 0.018, 18, 1, true, -Math.PI * 0.5, Math.PI));
-            ringCapGeo.rotateZ(-Math.PI * 0.5);
-            ringCapGeo.rotateY(Math.PI * 0.5);
-            const ringCap = new THREE.Mesh(ringCapGeo, ringMat);
-            ringCap.position.set(0, 0.022, zPos);
-            group.add(ringCap);
-
-            for (let b = -1; b <= 1; b += 2) {
-                const boltGeo = regGeo(new THREE.CylinderGeometry(0.0024, 0.0024, 0.046, 8));
-                boltGeo.rotateZ(Math.PI * 0.5);
-                const bolt = new THREE.Mesh(boltGeo, ringMat);
-                bolt.position.set(0, 0.022 + b * 0.009, zPos);
-                group.add(bolt);
-            }
-        }
-
-        return group;
-    }
-
-    function resolveWeaponBodyAnchor(weaponId, fallbackParent) {
-        const keys = WEAPON_MODULE_KEYS[weaponId] || [weaponId];
-        for (let i = 0; i < keys.length; i = i + 1) {
-            const mod = TacticalWarfare[keys[i]];
-            if (!mod) continue;
-            const candidate = mod.gunGroup
-                || mod.weaponGroup
-                || mod.modelGroup
-                || mod.receiverGroup
-                || mod.rootGroup
-                || null;
-            if (candidate && candidate.isObject3D) {
-                return candidate;
-            }
-        }
-        return fallbackParent || null;
-    }
-
-    function attachToParent(child, targetParent) {
-        if (!child || !targetParent) return;
-        if (child.parent !== targetParent) {
-            if (child.parent) {
-                child.parent.remove(child);
-            }
-            targetParent.add(child);
-        }
     }
 
     class WeaponOpticsLaser {
         constructor() {
             this.initialized = false;
-            this.worldScene = null;
+            this.scene = null;
             this.weaponParent = null;
             this.camera = null;
             this.physics = null;
-            this.rendererCore = null;
 
             this.activeWeaponId = 'M4A1';
+            this.opticId = 'none';
+            this.laserId = 'none';
             this.isAiming = false;
-            this.laserActive = true;
-            this.baseFov = 75;
+            this._wasAiming = false;
 
-            this._weaponLoadouts = {
-                M4A1: { optic: null, laser: null },
-                MP5: { optic: null, laser: null },
-                MP5SD: { optic: null, laser: null },
-                AX50: { optic: null, laser: null },
-                X16: { optic: null, laser: null }
-            };
+            this._opticGroup = null;
+            this._holoAssembly = null;
+            this._sniperScopeAssembly = null;
+            this._holoReticleMesh = null;
+            this._sightCenterAnchor = null;
 
-            this.opticMountGroup = null;
-            this.redDotMeshGroup = null;
-            this.sniperScopeMeshGroup = null;
+            this._laserGroup = null;
+            this._laserBeam = null;
+            this._laserCoreBeam = null;
+            this._laserBeamMat = null;
+            this._laserCoreMat = null;
+            this._laserDotGroup = null;
+            this._laserDotCore = null;
+            this._laserDotFlareSprite = null;
+            this._laserDotFlareMat = null;
+            this._laserDotLight = null;
 
-            this.peqGroup = null;
-            this.laserBoxMeshGroup = null;
-            this.peqMat = null;
-
-            this.beamLine = null;
-            this.beamGeometry = null;
-            this.beamMaterial = null;
-            this.spotMesh = null;
-            this.spotGeometry = null;
-            this.spotMaterial = null;
-
-            this._disposables = [];
-            this._rayOrigin = null;
-            this._rayDir = null;
+            this._geometries = [];
+            this._materials = [];
+            this._textures = [];
             this._unsubscribers = [];
+
+            this._scopeOverlayEl = null;
+            this._baseFov = null;
+            this._aimOffsetLocal = null;
+            this._tmpOrigin = null;
+            this._tmpDir = null;
+            this._tmpHit = null;
+            this._tmpNormal = null;
+            this._tmpQuat = null;
+            this._tmpUp = null;
         }
 
-        _syncLoadoutFromGameState(weaponId) {
-            if (!GameState || typeof GameState.getWeaponAttachments !== 'function') {
-                return;
-            }
-            const targetWeapon = weaponId || this.activeWeaponId || 'M4A1';
-            const stateAtt = GameState.getWeaponAttachments(targetWeapon);
-            if (!stateAtt) return;
+        _trackGeo(geo) {
+            if (geo) this._geometries.push(geo);
+            return geo;
+        }
 
-            this._weaponLoadouts[targetWeapon] = {
-                optic: normalizeAttachmentId(stateAtt.optic),
-                laser: normalizeAttachmentId(stateAtt.laser)
-            };
+        _trackMat(mat) {
+            if (mat) this._materials.push(mat);
+            return mat;
+        }
+
+        _trackTex(tex) {
+            if (tex) this._textures.push(tex);
+            return tex;
         }
 
         init(options) {
             const THREE = global.THREE;
-            if (!THREE) {
-                throw new Error('18_weapon_optics_laser.js 需要 THREE 全域物件');
-            }
+            if (!THREE) return this;
 
             const opts = options || {};
-            this.rendererCore = opts.rendererCore || TacticalWarfare.RendererCore || null;
-            this.worldScene = opts.worldScene || (this.rendererCore && this.rendererCore.getScene()) || null;
-            this.weaponParent = opts.weaponParent || (this.rendererCore && this.rendererCore.getWeaponCamera()) || null;
-            this.camera = opts.camera || (this.rendererCore && this.rendererCore.getCamera()) || null;
+            const rc = opts.rendererCore || TacticalWarfare.RendererCore || null;
+            this.scene = opts.worldScene || opts.scene || (rc && typeof rc.getScene === 'function' ? rc.getScene() : null);
+            this.camera = opts.camera || (rc && typeof rc.getCamera === 'function' ? rc.getCamera() : null);
+            this.weaponParent = opts.weaponParent || (rc && typeof rc.getWeaponCamera === 'function' ? rc.getWeaponCamera() : this.camera);
             this.physics = opts.physics || TacticalWarfare.PhysicsCollision || null;
 
-            if (!this.worldScene || !this.weaponParent) {
-                throw new Error('18_weapon_optics_laser.js 找不到有效的世界場景或武器相機');
+            if (this.camera && typeof this.camera.fov === 'number' && this._baseFov === null) {
+                this._baseFov = this.camera.fov;
             }
 
-            if (GameState && typeof GameState.get === 'function') {
-                const savedFov = GameState.get('settings.baseFov', 75);
-                if (typeof savedFov === 'number') this.baseFov = savedFov;
-                const savedWeapon = GameState.get('weapon.currentId', null)
-                    || GameState.get('weapons.activeId', null)
-                    || this.activeWeaponId;
-                this.activeWeaponId = savedWeapon;
-            }
-
-            this._rayOrigin = new THREE.Vector3();
-            this._rayDir = new THREE.Vector3();
+            this._aimOffsetLocal = new THREE.Vector3();
+            this._tmpOrigin = new THREE.Vector3();
+            this._tmpDir = new THREE.Vector3();
+            this._tmpHit = new THREE.Vector3();
+            this._tmpNormal = new THREE.Vector3(0, 1, 0);
+            this._tmpQuat = new THREE.Quaternion();
+            this._tmpUp = new THREE.Vector3(0, 0, -1);
 
             this.clear();
-            this._buildOpticsModules();
-            this._buildPeqModule();
-            this._buildWorldLaserBeamAndSpot();
-            this._syncLoadoutFromGameState(this.activeWeaponId);
-            this.setWeapon(this.activeWeaponId);
+            this._buildOpticAssemblies(THREE);
+            this._buildPeq15AndDotAssemblies(THREE);
+            this._ensureSniperScopeReticleOverlay();
+            this._syncAttachmentsFromState();
+            this._reparentToActiveWeapon();
 
             if (!this.initialized) {
                 this._bindEvents();
@@ -851,83 +320,859 @@
             return this;
         }
 
-        _buildOpticsModules() {
-            const THREE = global.THREE;
-
-            this.opticMountGroup = new THREE.Group();
-            this.opticMountGroup.name = 'WeaponOpticsMountGroup';
-
-            this.redDotMeshGroup = buildRedDotSightGroup(THREE, this._disposables);
-            this.sniperScopeMeshGroup = buildSniperScopeGroup(THREE, this._disposables);
-
-            this.opticMountGroup.add(this.redDotMeshGroup);
-            this.opticMountGroup.add(this.sniperScopeMeshGroup);
-            this.weaponParent.add(this.opticMountGroup);
-        }
-
-        _buildPeqModule() {
-            const THREE = global.THREE;
-
-            this.peqGroup = new THREE.Group();
-            this.peqGroup.name = 'WeaponPeqLaserModule';
-
-            const builtLaser = buildLaserBoxGroup(THREE, this._disposables);
-            this.laserBoxMeshGroup = builtLaser.group;
-            this.peqMat = builtLaser.emitterMat;
-
-            this.peqGroup.add(this.laserBoxMeshGroup);
-            this.weaponParent.add(this.peqGroup);
-        }
-
-        _buildWorldLaserBeamAndSpot() {
-            const THREE = global.THREE;
-            const preset = this.getPreset(this.activeWeaponId);
-
-            const beamPositions = new Float32Array(6);
-            this.beamGeometry = new THREE.BufferGeometry();
-            this.beamGeometry.setAttribute('position', new THREE.BufferAttribute(beamPositions, 3));
-
-            this.beamMaterial = new THREE.LineBasicMaterial({
-                color: preset.laserColor,
-                transparent: true,
-                opacity: 0.42,
-                depthWrite: false
+        _buildOpticAssemblies(THREE) {
+            const blackMaps = createAnodizedMetalMaps(THREE, {
+                seed: 8801,
+                baseRgb: [32, 36, 42],
+                contrastAmp: 18,
+                label: 'HWS EXPS3-0 // L3HARRIS',
+                subLabel: '65 MOA RING + 1 MOA DOT'
+            });
+            const fdeMaps = createAnodizedMetalMaps(THREE, {
+                seed: 8802,
+                baseRgb: [162, 128, 78],
+                contrastAmp: 16,
+                label: '5-25x56 FFP MIL-R',
+                subLabel: '0.1 MIL CW // ZERO STOP'
+            });
+            const steelMaps = createAnodizedMetalMaps(THREE, {
+                seed: 8803,
+                baseRgb: [176, 184, 196],
+                contrastAmp: 12
             });
 
-            this.beamLine = new THREE.Line(this.beamGeometry, this.beamMaterial);
-            this.beamLine.name = 'TacticalLaserBeam';
-            this.beamLine.frustumCulled = false;
-            this.beamLine.visible = false;
-            this.worldScene.add(this.beamLine);
+            this._trackTex(blackMaps.map);
+            this._trackTex(blackMaps.roughnessMap);
+            this._trackTex(fdeMaps.map);
+            this._trackTex(fdeMaps.roughnessMap);
+            this._trackTex(steelMaps.map);
+            this._trackTex(steelMaps.roughnessMap);
 
-            this.spotGeometry = new THREE.SphereGeometry(0.045, 10, 10);
-            this.spotMaterial = new THREE.MeshBasicMaterial({
-                color: preset.laserColor,
+            const hoodMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: blackMaps.map,
+                roughnessMap: blackMaps.roughnessMap,
+                roughness: 0.28,
+                metalness: 0.92,
+                envMapIntensity: 1.6
+            }));
+
+            const scopeTubeMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: fdeMaps.map,
+                roughnessMap: fdeMaps.roughnessMap,
+                roughness: 0.26,
+                metalness: 0.89,
+                envMapIntensity: 1.55
+            }));
+
+            const hardwareMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: steelMaps.map,
+                roughnessMap: steelMaps.roughnessMap,
+                roughness: 0.22,
+                metalness: 0.95,
+                envMapIntensity: 1.7
+            }));
+
+            const cavityMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0x0b0e12,
+                roughness: 0.42,
+                metalness: 0.85
+            }));
+
+            const holoGlassMat = this._trackMat(new THREE.MeshPhysicalMaterial({
+                color: 0xd9f2ff,
                 transparent: true,
-                opacity: 0.9,
-                depthWrite: false
+                opacity: 0.12,
+                roughness: 0.04,
+                metalness: 0.08,
+                ior: 1.52,
+                reflectivity: 0.6,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            }));
+
+            const scopeLensMat = this._trackMat(new THREE.MeshPhysicalMaterial({
+                color: 0x2c6e58,
+                emissive: 0x081a14,
+                transparent: true,
+                opacity: 0.22,
+                roughness: 0.05,
+                metalness: 0.12,
+                depthWrite: false,
+                side: THREE.DoubleSide
+            }));
+
+            const holoRingTex = this._trackTex(createHoloRingTexture(THREE));
+            const holoReticleMat = this._trackMat(new THREE.MeshBasicMaterial({
+                map: holoRingTex,
+                color: 0xff3636,
+                transparent: true,
+                opacity: 0.96,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide
+            }));
+
+            const opticGroup = new THREE.Group();
+            opticGroup.name = 'WeaponOpticPrecisionGroup';
+            opticGroup.visible = false;
+
+            const qdMountBase = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.032, 0.007, 0.072)),
+                hoodMat
+            );
+            qdMountBase.position.set(0, 0.0035, 0);
+            opticGroup.add(qdMountBase);
+
+            for (const lx of [-0.017, 0.017]) {
+                const qdLever = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.004, 0.006, 0.026)),
+                    hardwareMat
+                );
+                qdLever.position.set(lx, 0.005, 0.004);
+                opticGroup.add(qdLever);
+            }
+
+            const holoAssembly = new THREE.Group();
+            holoAssembly.name = 'HoloExps3Assembly';
+
+            const lowerChassis = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.036, 0.010, 0.078)),
+                hoodMat
+            );
+            lowerChassis.position.set(0, 0.011, 0);
+            holoAssembly.add(lowerChassis);
+
+            const hoodTop = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.038, 0.006, 0.064)),
+                hoodMat
+            );
+            hoodTop.position.set(0, 0.040, -0.004);
+            holoAssembly.add(hoodTop);
+
+            for (const side of [-1, 1]) {
+                const sideWall = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.0045, 0.026, 0.064)),
+                    hoodMat
+                );
+                sideWall.position.set(side * 0.0168, 0.025, -0.004);
+                holoAssembly.add(sideWall);
+
+                const frontStrut = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.0045, 0.024, 0.008)),
+                    hoodMat
+                );
+                frontStrut.position.set(side * 0.0165, 0.024, -0.032);
+                frontStrut.rotation.x = -0.22;
+                holoAssembly.add(frontStrut);
+            }
+
+            const rearHoodBlock = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.036, 0.018, 0.014)),
+                hoodMat
+            );
+            rearHoodBlock.position.set(0, 0.023, 0.030);
+            holoAssembly.add(rearHoodBlock);
+
+            const buttonDefs = [
+                { x: -0.010, z: 0.028, name: 'HoloBtnDown' },
+                { x: 0.010, z: 0.028, name: 'HoloBtnUp' },
+                { x: 0.0, z: 0.034, name: 'HoloBtnNv' }
+            ];
+            for (let b = 0; b < buttonDefs.length; b++) {
+                const bd = buttonDefs[b];
+                const btn = new THREE.Mesh(
+                    this._trackGeo(new THREE.CylinderGeometry(0.0042, 0.0046, 0.004, 14)).rotateX(Math.PI / 2),
+                    hardwareMat
+                );
+                btn.name = bd.name;
+                btn.position.set(bd.x, 0.023, bd.z);
+                holoAssembly.add(btn);
+            }
+
+            const windageTurret = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.006, 14)).rotateZ(Math.PI / 2),
+                hardwareMat
+            );
+            windageTurret.position.set(0.021, 0.022, -0.008);
+            holoAssembly.add(windageTurret);
+
+            const elevationTurret = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0052, 0.0052, 0.006, 14)),
+                hardwareMat
+            );
+            elevationTurret.position.set(0.012, 0.043, -0.014);
+            holoAssembly.add(elevationTurret);
+
+            const holoGlass = new THREE.Mesh(
+                this._trackGeo(new THREE.PlaneGeometry(0.027, 0.021)),
+                holoGlassMat
+            );
+            holoGlass.name = 'HoloHighTransmittanceGlass';
+            holoGlass.position.set(0, 0.025, -0.006);
+            holoGlass.renderOrder = 10;
+            holoAssembly.add(holoGlass);
+
+            const holoReticle = new THREE.Mesh(
+                this._trackGeo(new THREE.PlaneGeometry(0.016, 0.016)),
+                holoReticleMat
+            );
+            holoReticle.name = 'HoloFloatingRedRingReticle';
+            holoReticle.position.set(0, 0.025, -0.006);
+            holoReticle.renderOrder = 12;
+            holoAssembly.add(holoReticle);
+            this._holoReticleMesh = holoReticle;
+
+            opticGroup.add(holoAssembly);
+            this._holoAssembly = holoAssembly;
+
+            const sniperAssembly = new THREE.Group();
+            sniperAssembly.name = 'SniperScope5_25Assembly';
+            sniperAssembly.visible = false;
+
+            for (const rz of [-0.044, 0.036]) {
+                const ringLower = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.030, 0.012, 0.018)),
+                    hoodMat
+                );
+                ringLower.position.set(0, 0.012, rz);
+                sniperAssembly.add(ringLower);
+
+                const ringUpper = new THREE.Mesh(
+                    this._trackGeo(new THREE.BoxGeometry(0.030, 0.010, 0.018)),
+                    hoodMat
+                );
+                ringUpper.position.set(0, 0.035, rz);
+                sniperAssembly.add(ringUpper);
+
+                for (const sx of [-0.0165, 0.0165]) {
+                    const bolt = new THREE.Mesh(
+                        this._trackGeo(new THREE.CylinderGeometry(0.0022, 0.0022, 0.004, 10)).rotateZ(Math.PI / 2),
+                        hardwareMat
+                    );
+                    bolt.position.set(sx, 0.023, rz);
+                    sniperAssembly.add(bolt);
+                }
+            }
+
+            const mainTube = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.135, 20)).rotateX(Math.PI / 2),
+                scopeTubeMat
+            );
+            mainTube.position.set(0, 0.024, -0.006);
+            sniperAssembly.add(mainTube);
+
+            const ocularBell = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0165, 0.0142, 0.046, 20)).rotateX(Math.PI / 2),
+                scopeTubeMat
+            );
+            ocularBell.position.set(0, 0.024, 0.078);
+            sniperAssembly.add(ocularBell);
+
+            const magRing = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0175, 0.0175, 0.011, 20)).rotateX(Math.PI / 2),
+                hoodMat
+            );
+            magRing.position.set(0, 0.024, 0.062);
+            sniperAssembly.add(magRing);
+
+            const magThrowLever = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.004, 0.005, 0.018)),
+                hardwareMat
+            );
+            magThrowLever.position.set(-0.019, 0.027, 0.062);
+            magThrowLever.rotation.z = 0.35;
+            sniperAssembly.add(magThrowLever);
+
+            const objectiveBell = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0235, 0.0145, 0.068, 22)).rotateX(Math.PI / 2),
+                scopeTubeMat
+            );
+            objectiveBell.position.set(0, 0.024, -0.105);
+            sniperAssembly.add(objectiveBell);
+
+            const sunshade = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.044, 22)).rotateX(Math.PI / 2),
+                hoodMat
+            );
+            sunshade.position.set(0, 0.024, -0.158);
+            sniperAssembly.add(sunshade);
+
+            const objBore = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0205, 0.0205, 0.006, 20)).rotateX(Math.PI / 2),
+                cavityMat
+            );
+            objBore.position.set(0, 0.024, -0.180);
+            sniperAssembly.add(objBore);
+
+            const objGlass = new THREE.Mesh(
+                this._trackGeo(new THREE.CircleGeometry(0.020, 20)),
+                scopeLensMat
+            );
+            objGlass.position.set(0, 0.024, -0.177);
+            sniperAssembly.add(objGlass);
+
+            const elevTower = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0115, 0.0115, 0.016, 18)),
+                hoodMat
+            );
+            elevTower.position.set(0, 0.044, -0.008);
+            sniperAssembly.add(elevTower);
+
+            const elevCap = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0122, 0.0122, 0.005, 18)),
+                hardwareMat
+            );
+            elevCap.position.set(0, 0.053, -0.008);
+            sniperAssembly.add(elevCap);
+
+            const windTower = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.015, 18)).rotateZ(Math.PI / 2),
+                hoodMat
+            );
+            windTower.position.set(0.021, 0.024, -0.008);
+            sniperAssembly.add(windTower);
+
+            const parallaxKnob = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 18)).rotateZ(Math.PI / 2),
+                hoodMat
+            );
+            parallaxKnob.position.set(-0.021, 0.024, -0.088);
+            sniperAssembly.add(parallaxKnob);
+
+            opticGroup.add(sniperAssembly);
+            this._sniperScopeAssembly = sniperAssembly;
+
+            const sightCenterAnchor = new THREE.Object3D();
+            sightCenterAnchor.name = 'OpticOpticalAxisCenterAnchor';
+            sightCenterAnchor.position.set(0, 0.024, -0.004);
+            opticGroup.add(sightCenterAnchor);
+            this._sightCenterAnchor = sightCenterAnchor;
+
+            this._opticGroup = opticGroup;
+        }
+
+        _buildPeq15AndDotAssemblies(THREE) {
+            const peqMaps = createAnodizedMetalMaps(THREE, {
+                seed: 9901,
+                baseRgb: [152, 118, 70],
+                contrastAmp: 17,
+                label: 'AN/PEQ-15 ATPIAL',
+                subLabel: 'IR/VIS LASER + ILLUM'
+            });
+            const darkMaps = createAnodizedMetalMaps(THREE, {
+                seed: 9902,
+                baseRgb: [28, 32, 38],
+                contrastAmp: 14
             });
 
-            this.spotMesh = new THREE.Mesh(this.spotGeometry, this.spotMaterial);
-            this.spotMesh.name = 'TacticalLaserSpot';
-            this.spotMesh.visible = false;
-            this.worldScene.add(this.spotMesh);
+            this._trackTex(peqMaps.map);
+            this._trackTex(peqMaps.roughnessMap);
+            this._trackTex(darkMaps.map);
+            this._trackTex(darkMaps.roughnessMap);
 
-            this._disposables.push(this.beamGeometry, this.beamMaterial, this.spotGeometry, this.spotMaterial);
+            const peqBodyMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: peqMaps.map,
+                roughnessMap: peqMaps.roughnessMap,
+                roughness: 0.30,
+                metalness: 0.86,
+                envMapIntensity: 1.5
+            }));
+
+            const clampMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                map: darkMaps.map,
+                roughnessMap: darkMaps.roughnessMap,
+                roughness: 0.25,
+                metalness: 0.94,
+                envMapIntensity: 1.65
+            }));
+
+            const boreMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0x090b0e,
+                roughness: 0.45,
+                metalness: 0.8
+            }));
+
+            const redEmitterMat = this._trackMat(new THREE.MeshBasicMaterial({
+                color: 0xff2222
+            }));
+
+            const irLensMat = this._trackMat(new THREE.MeshStandardMaterial({
+                color: 0x2a0912,
+                emissive: 0x160308,
+                roughness: 0.14,
+                metalness: 0.35
+            }));
+
+            this._laserBeamMat = this._trackMat(new THREE.MeshBasicMaterial({
+                color: 0xff1a1a,
+                transparent: true,
+                opacity: 0.36,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide
+            }));
+
+            this._laserCoreMat = this._trackMat(new THREE.MeshBasicMaterial({
+                color: 0xff6b6b,
+                transparent: true,
+                opacity: 0.72,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide
+            }));
+
+            const laserGroup = new THREE.Group();
+            laserGroup.name = 'Peq15RightSideLaserGroup';
+            laserGroup.visible = false;
+
+            const railClamp = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.036, 0.008, 0.068)),
+                clampMat
+            );
+            railClamp.position.set(0, 0.004, 0);
+            laserGroup.add(railClamp);
+
+            const thumbScrew = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, 0.012, 12)).rotateZ(Math.PI / 2),
+                clampMat
+            );
+            thumbScrew.position.set(0.022, 0.005, -0.008);
+            laserGroup.add(thumbScrew);
+
+            const bodyMain = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.044, 0.022, 0.088)),
+                peqBodyMat
+            );
+            bodyMain.position.set(0, 0.018, 0.002);
+            laserGroup.add(bodyMain);
+
+            const frontBezel = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.046, 0.024, 0.010)),
+                clampMat
+            );
+            frontBezel.position.set(0, 0.018, -0.044);
+            laserGroup.add(frontBezel);
+
+            const fireButton = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.026, 0.005, 0.028)),
+                clampMat
+            );
+            fireButton.position.set(0, 0.031, 0.016);
+            laserGroup.add(fireButton);
+
+            const modeDial = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0075, 0.0075, 0.006, 16)),
+                clampMat
+            );
+            modeDial.position.set(0, 0.031, -0.014);
+            laserGroup.add(modeDial);
+
+            const dialTab = new THREE.Mesh(
+                this._trackGeo(new THREE.BoxGeometry(0.003, 0.003, 0.014)),
+                peqBodyMat
+            );
+            dialTab.position.set(0, 0.034, -0.014);
+            dialTab.rotation.y = 0.45;
+            laserGroup.add(dialTab);
+
+            for (const bx of [-0.012, 0.012]) {
+                const bore = new THREE.Mesh(
+                    this._trackGeo(new THREE.CylinderGeometry(0.0046, 0.0046, 0.006, 14)).rotateX(Math.PI / 2),
+                    boreMat
+                );
+                bore.position.set(bx, 0.018, -0.049);
+                laserGroup.add(bore);
+            }
+
+            const visLaserAperture = new THREE.Mesh(
+                this._trackGeo(new THREE.CircleGeometry(0.0028, 12)),
+                redEmitterMat
+            );
+            visLaserAperture.position.set(-0.012, 0.018, -0.0522);
+            laserGroup.add(visLaserAperture);
+
+            const irLaserAperture = new THREE.Mesh(
+                this._trackGeo(new THREE.CircleGeometry(0.0032, 12)),
+                irLensMat
+            );
+            irLaserAperture.position.set(0.012, 0.018, -0.0522);
+            laserGroup.add(irLaserAperture);
+
+            const irIlluminator = new THREE.Mesh(
+                this._trackGeo(new THREE.CylinderGeometry(0.0068, 0.0068, 0.008, 16)).rotateX(Math.PI / 2),
+                irLensMat
+            );
+            irIlluminator.position.set(0, 0.018, -0.049);
+            laserGroup.add(irIlluminator);
+
+            const outerBeamGeo = this._trackGeo(new THREE.CylinderGeometry(0.0014, 0.0014, 1, 8)).rotateX(Math.PI / 2);
+            outerBeamGeo.translate(0, 0, -0.5);
+            const outerBeam = new THREE.Mesh(outerBeamGeo, this._laserBeamMat);
+            outerBeam.name = 'Peq15FineRedLaserBeam';
+            outerBeam.position.set(-0.012, 0.018, -0.053);
+            outerBeam.frustumCulled = false;
+            outerBeam.renderOrder = 15;
+            laserGroup.add(outerBeam);
+
+            const innerCoreGeo = this._trackGeo(new THREE.CylinderGeometry(0.00055, 0.00055, 1, 6)).rotateX(Math.PI / 2);
+            innerCoreGeo.translate(0, 0, -0.5);
+            const innerCoreBeam = new THREE.Mesh(innerCoreGeo, this._laserCoreMat);
+            innerCoreBeam.name = 'Peq15FineRedLaserCore';
+            innerCoreBeam.position.set(-0.012, 0.018, -0.053);
+            innerCoreBeam.frustumCulled = false;
+            innerCoreBeam.renderOrder = 16;
+            laserGroup.add(innerCoreBeam);
+
+            this._laserGroup = laserGroup;
+            this._laserBeam = outerBeam;
+            this._laserCoreBeam = innerCoreBeam;
+
+            const dotGroup = new THREE.Group();
+            dotGroup.name = 'Peq15ImpactRedDotGroup';
+            dotGroup.visible = false;
+
+            const dotCoreMat = this._trackMat(new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.98,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            }));
+            const dotCore = new THREE.Mesh(
+                this._trackGeo(new THREE.SphereGeometry(0.0065, 12, 12)),
+                dotCoreMat
+            );
+            dotCore.renderOrder = 20;
+            dotGroup.add(dotCore);
+
+            const flareTex = this._trackTex(createLaserFlareTexture(THREE));
+            const flareMat = this._trackMat(new THREE.SpriteMaterial({
+                map: flareTex,
+                color: 0xff2828,
+                transparent: true,
+                opacity: 0.92,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending
+            }));
+            const flareSprite = new THREE.Sprite(flareMat);
+            flareSprite.scale.set(0.065, 0.065, 1);
+            flareSprite.renderOrder = 21;
+            dotGroup.add(flareSprite);
+
+            if (typeof THREE.PointLight === 'function') {
+                const dotLight = new THREE.PointLight(0xff2424, 1.35, 1.4, 2.0);
+                dotLight.position.set(0, 0.015, 0);
+                dotGroup.add(dotLight);
+                this._laserDotLight = dotLight;
+            }
+
+            this._laserDotGroup = dotGroup;
+            this._laserDotCore = dotCore;
+            this._laserDotFlareSprite = flareSprite;
+            this._laserDotFlareMat = flareMat;
+        }
+
+        _ensureSniperScopeReticleOverlay() {
+            if (typeof global.document === 'undefined') return;
+            if (this._scopeOverlayEl) return;
+
+            const doc = global.document;
+            const el = doc.createElement('div');
+            el.id = 'tw-sniper-mil-reticle-overlay';
+            el.style.cssText = [
+                'position:fixed',
+                'inset:0',
+                'pointer-events:none',
+                'z-index:38',
+                'display:none',
+                'align-items:center',
+                'justify-content:center',
+                'background:radial-gradient(circle at center, rgba(0,0,0,0) 28%, rgba(0,0,0,0.82) 45%, rgba(0,0,0,0.98) 63%)'
+            ].join(';');
+
+            const milTicks = [-4, -3, -2, -1, 1, 2, 3, 4];
+            let svgMarks = '';
+            for (let i = 0; i < milTicks.length; i++) {
+                const m = milTicks[i];
+                const offset = m * 24;
+                const major = Math.abs(m) === 2 || Math.abs(m) === 4;
+                const hLen = major ? 7 : 4;
+                svgMarks += '<line x1="' + (200 + offset) + '" y1="' + (200 - hLen) + '" x2="' + (200 + offset) + '" y2="' + (200 + hLen) + '" stroke="rgba(225,232,240,0.88)" stroke-width="1.2"/>';
+                svgMarks += '<line x1="' + (200 - hLen) + '" y1="' + (200 + offset) + '" x2="' + (200 + hLen) + '" y2="' + (200 + offset) + '" stroke="rgba(225,232,240,0.88)" stroke-width="1.2"/>';
+            }
+
+            el.innerHTML = [
+                '<div style="position:relative;width:54vmin;height:54vmin;border-radius:50%;border:2px solid rgba(255,255,255,0.28);box-shadow:0 0 0 9999px rgba(0,0,0,0.75);overflow:hidden;">',
+                '<svg viewBox="0 0 400 400" style="width:100%;height:100%;">',
+                '<line x1="0" y1="200" x2="88" y2="200" stroke="rgba(18,22,28,0.95)" stroke-width="3.2"/>',
+                '<line x1="312" y1="200" x2="400" y2="200" stroke="rgba(18,22,28,0.95)" stroke-width="3.2"/>',
+                '<line x1="200" y1="0" x2="200" y2="88" stroke="rgba(18,22,28,0.95)" stroke-width="3.2"/>',
+                '<line x1="200" y1="312" x2="200" y2="400" stroke="rgba(18,22,28,0.95)" stroke-width="3.2"/>',
+                '<line x1="88" y1="200" x2="312" y2="200" stroke="rgba(225,232,240,0.78)" stroke-width="1.1"/>',
+                '<line x1="200" y1="88" x2="200" y2="312" stroke="rgba(225,232,240,0.78)" stroke-width="1.1"/>',
+                svgMarks,
+                '<circle cx="200" cy="200" r="22" fill="none" stroke="rgba(255,52,52,0.55)" stroke-width="1"/>',
+                '<circle cx="200" cy="200" r="2.3" fill="#ff2e2e"/>',
+                '</svg>',
+                '</div>'
+            ].join('');
+
+            doc.body.appendChild(el);
+            this._scopeOverlayEl = el;
+        }
+
+        _syncAttachmentsFromState() {
+            if (!GameState || typeof GameState.get !== 'function') return;
+            const att = typeof GameState.getWeaponAttachments === 'function'
+                ? GameState.getWeaponAttachments(this.activeWeaponId)
+                : null;
+            const nextOptic = (att && att.optic) || GameState.get('gunsmith.optic', this.opticId) || 'none';
+            const nextLaser = (att && att.laser) || GameState.get('gunsmith.laser', this.laserId) || 'none';
+            this.opticId = String(nextOptic);
+            this.laserId = String(nextLaser);
+        }
+
+        _isSniperScopeEquipped() {
+            const o = String(this.opticId || '').toLowerCase();
+            return o.indexOf('sniper') !== -1 || o.indexOf('scope') !== -1 || o.indexOf('8x') !== -1 || o.indexOf('6x') !== -1 || o.indexOf('5-25') !== -1;
+        }
+
+        _reparentToActiveWeapon() {
+            if (!this._opticGroup || !this._laserGroup) return;
+
+            const phase = GameState && typeof GameState.get === 'function'
+                ? String(GameState.get('phase', 'lobby')).toLowerCase()
+                : 'lobby';
+            const inCombat = phase === 'combat';
+
+            const wMod = resolveWeaponModule(this.activeWeaponId);
+            const mountTarget = (wMod && (wMod.weaponBodyGroup || wMod.rootGroup)) || null;
+            const cfg = MOUNT_CONFIGS[this.activeWeaponId] || MOUNT_CONFIGS.M4A1;
+
+            const hasOptic = Boolean(inCombat && mountTarget && this.opticId && this.opticId !== 'none');
+            const hasLaser = Boolean(inCombat && mountTarget && this.laserId && this.laserId !== 'none');
+
+            this._opticGroup.visible = hasOptic;
+            this._laserGroup.visible = hasLaser;
+
+            if (mountTarget) {
+                if (this._opticGroup.parent !== mountTarget) {
+                    if (this._opticGroup.parent) this._opticGroup.parent.remove(this._opticGroup);
+                    mountTarget.add(this._opticGroup);
+                }
+                if (this._laserGroup.parent !== mountTarget) {
+                    if (this._laserGroup.parent) this._laserGroup.parent.remove(this._laserGroup);
+                    mountTarget.add(this._laserGroup);
+                }
+
+                this._opticGroup.position.set(cfg.opticPos.x, cfg.opticPos.y, cfg.opticPos.z);
+                this._opticGroup.scale.setScalar(cfg.opticScale);
+
+                const isSniper = this.activeWeaponId === 'AX50' && this._isSniperScopeEquipped();
+                if (this._holoAssembly) this._holoAssembly.visible = !isSniper;
+                if (this._sniperScopeAssembly) this._sniperScopeAssembly.visible = isSniper;
+
+                if (this._sightCenterAnchor) {
+                    if (isSniper) {
+                        this._sightCenterAnchor.position.set(0, 0.024, 0.032);
+                    } else {
+                        this._sightCenterAnchor.position.set(
+                            cfg.sightCenterLocal.x,
+                            cfg.sightCenterLocal.y,
+                            cfg.sightCenterLocal.z
+                        );
+                    }
+                }
+
+                this._laserGroup.position.set(cfg.laserPos.x, cfg.laserPos.y, cfg.laserPos.z);
+                this._laserGroup.rotation.set(cfg.laserRot.x, cfg.laserRot.y, cfg.laserRot.z);
+                this._laserGroup.scale.setScalar(cfg.laserScale);
+            } else {
+                if (this._opticGroup.parent) this._opticGroup.parent.remove(this._opticGroup);
+                if (this._laserGroup.parent) this._laserGroup.parent.remove(this._laserGroup);
+                this._opticGroup.visible = false;
+                this._laserGroup.visible = false;
+            }
+
+            if (this._laserDotGroup) {
+                const worldParent = this.scene || null;
+                if (hasLaser && worldParent) {
+                    if (this._laserDotGroup.parent !== worldParent) {
+                        if (this._laserDotGroup.parent) this._laserDotGroup.parent.remove(this._laserDotGroup);
+                        worldParent.add(this._laserDotGroup);
+                    }
+                } else {
+                    this._laserDotGroup.visible = false;
+                }
+            }
+        }
+
+        _alignAdsToOpticalCenter(dt) {
+            const wMod = resolveWeaponModule(this.activeWeaponId);
+            if (!wMod || !wMod.rootGroup || !this._opticGroup || !this._opticGroup.visible || !this._sightCenterAnchor) {
+                this._wasAiming = this.isAiming;
+                return;
+            }
+
+            const specs = wMod.constructor && wMod.constructor.name === 'WeaponM4Urgi'
+                ? global.TacticalWarfare && global.TacticalWarfare.M4_URGI_SPECS
+                : null;
+
+            wMod.rootGroup.updateMatrixWorld(true);
+            this._sightCenterAnchor.getWorldPosition(this._tmpOrigin);
+
+            const parentObj = wMod.rootGroup.parent;
+            if (parentObj && typeof parentObj.worldToLocal === 'function') {
+                parentObj.worldToLocal(this._tmpOrigin);
+            }
+
+            if (this.isAiming) {
+                const aimZ = specs && specs.adsPosition ? specs.adsPosition.z : -0.295;
+                const deltaX = -this._tmpOrigin.x;
+                const deltaY = -this._tmpOrigin.y;
+                const deltaZ = aimZ - this._tmpOrigin.z;
+
+                const alpha = clamp(1 - Math.exp(-26 * dt), 0, 1);
+                wMod.rootGroup.position.x = lerp(wMod.rootGroup.position.x, wMod.rootGroup.position.x + deltaX, alpha);
+                wMod.rootGroup.position.y = lerp(wMod.rootGroup.position.y, wMod.rootGroup.position.y + deltaY, alpha);
+                wMod.rootGroup.position.z = lerp(wMod.rootGroup.position.z, wMod.rootGroup.position.z + deltaZ, alpha);
+            }
+
+            this._wasAiming = this.isAiming;
+        }
+
+        _updateScopeReticleAndFov(dt) {
+            const isSniper = this.activeWeaponId === 'AX50' && this._isSniperScopeEquipped();
+            const showReticleOverlay = Boolean(this.isAiming && isSniper);
+
+            if (this._scopeOverlayEl) {
+                this._scopeOverlayEl.style.display = showReticleOverlay ? 'flex' : 'none';
+            }
+
+            if (this.camera && typeof this.camera.fov === 'number') {
+                if (this._baseFov === null) {
+                    this._baseFov = this.camera.fov;
+                }
+                const targetFov = showReticleOverlay
+                    ? Math.max(12, this._baseFov * 0.24)
+                    : (this.isAiming ? this._baseFov * 0.74 : this._baseFov);
+
+                const nextFov = lerp(this.camera.fov, targetFov, clamp(1 - Math.exp(-18 * dt), 0, 1));
+                if (Math.abs(nextFov - this.camera.fov) > 0.01) {
+                    this.camera.fov = nextFov;
+                    if (typeof this.camera.updateProjectionMatrix === 'function') {
+                        this.camera.updateProjectionMatrix();
+                    }
+                }
+            }
+
+            if (this._holoReticleMesh && this._holoReticleMesh.visible) {
+                const pulse = 1.0 + Math.sin(performance.now() * 0.012) * 0.035;
+                this._holoReticleMesh.scale.setScalar(pulse);
+            }
+        }
+
+        _updatePeq15LaserAndDot(dt) {
+            if (!this._laserGroup || !this._laserGroup.visible || !this._laserBeam) {
+                if (this._laserDotGroup) this._laserDotGroup.visible = false;
+                return;
+            }
+
+            this._laserGroup.updateMatrixWorld(true);
+            this._laserBeam.getWorldPosition(this._tmpOrigin);
+
+            this._tmpDir.set(0, 0, -1);
+            this._laserBeam.parent.localToWorld(this._tmpDir).sub(this._tmpOrigin).normalize();
+
+            let beamLen = 45;
+            let hitPoint = null;
+            let hitNormal = null;
+
+            if (this.physics && typeof this.physics.raycastCombat === 'function') {
+                const res = this.physics.raycastCombat(this._tmpOrigin, this._tmpDir, {
+                    maxDistance: 90,
+                    checkEnemies: true,
+                    checkExplosives: true,
+                    checkWorld: true
+                });
+                if (res && typeof res.distance === 'number' && res.distance > 0) {
+                    beamLen = clamp(res.distance, 0.15, 90);
+                    if (res.point) {
+                        this._tmpHit.set(res.point.x, res.point.y, res.point.z);
+                        hitPoint = this._tmpHit;
+                    }
+                    if (res.normal) {
+                        this._tmpNormal.set(res.normal.x, res.normal.y, res.normal.z).normalize();
+                        hitNormal = this._tmpNormal;
+                    }
+                }
+            }
+
+            this._laserBeam.scale.set(1, 1, beamLen);
+            if (this._laserCoreBeam) {
+                this._laserCoreBeam.scale.set(1, 1, beamLen);
+            }
+
+            const shimmer = 0.88 + Math.sin(performance.now() * 0.028) * 0.12;
+            if (this._laserBeamMat) this._laserBeamMat.opacity = 0.36 * shimmer;
+            if (this._laserCoreMat) this._laserCoreMat.opacity = 0.72 * shimmer;
+
+            if (this._laserDotGroup) {
+                if (hitPoint) {
+                    this._laserDotGroup.visible = true;
+                    this._laserDotGroup.position.copy(hitPoint);
+                    if (hitNormal) {
+                        this._laserDotGroup.position.addScaledVector(hitNormal, 0.004);
+                    }
+
+                    const dotScale = clamp(0.75 + beamLen * 0.022, 0.75, 2.4) * shimmer;
+                    if (this._laserDotCore) {
+                        this._laserDotCore.scale.setScalar(dotScale);
+                    }
+                    if (this._laserDotFlareSprite) {
+                        const flareSize = 0.068 * dotScale;
+                        this._laserDotFlareSprite.scale.set(flareSize, flareSize, 1);
+                    }
+                    if (this._laserDotLight) {
+                        this._laserDotLight.intensity = 1.45 * shimmer;
+                    }
+                } else {
+                    this._laserDotGroup.visible = false;
+                }
+            }
+        }
+
+        setWeapon(weaponId) {
+            if (!weaponId) return;
+            this.activeWeaponId = String(weaponId);
+            this._syncAttachmentsFromState();
+            this._reparentToActiveWeapon();
+        }
+
+        setAttachments(patch) {
+            if (!patch) return;
+            if (patch.optic !== undefined) this.opticId = String(patch.optic || 'none');
+            if (patch.laser !== undefined) this.laserId = String(patch.laser || 'none');
+            this._reparentToActiveWeapon();
+        }
+
+        setAiming(aiming) {
+            this.isAiming = Boolean(aiming);
         }
 
         _bindEvents() {
-            if (!EventBus || !Events) {
-                return;
-            }
+            if (!EventBus || !Events) return;
 
             if (Events.WEAPON_EQUIP) {
                 this._unsubscribers.push(
                     EventBus.on(Events.WEAPON_EQUIP, (payload) => {
-                        const weaponId = payload && (payload.weaponId || payload.id);
-                        if (weaponId) {
-                            this.setWeapon(weaponId);
-                        }
+                        const wId = payload && (payload.weaponId || payload.id);
+                        if (wId) this.setWeapon(wId);
                     })
                 );
             }
@@ -935,12 +1180,11 @@
             if (Events.GUNSMITH_ATTACHMENT_CHANGE) {
                 this._unsubscribers.push(
                     EventBus.on(Events.GUNSMITH_ATTACHMENT_CHANGE, (payload) => {
-                        if (!payload) return;
-                        const wId = payload.weaponId || this.activeWeaponId;
-                        if (payload.slot === 'optic' || payload.slot === 'laser') {
-                            this.setSlotAttachment(wId, payload.slot, payload.attachmentId);
-                        } else if (payload.attachmentId !== undefined) {
-                            this.setAttachment(wId, payload.attachmentId);
+                        if (payload) {
+                            this.setAttachments(payload);
+                        } else {
+                            this._syncAttachmentsFromState();
+                            this._reparentToActiveWeapon();
                         }
                     })
                 );
@@ -950,348 +1194,96 @@
                 this._unsubscribers.push(
                     EventBus.on(Events.STATE_CHANGED, (payload) => {
                         if (!payload || typeof payload.path !== 'string') return;
-                        if (payload.path === 'gunsmith.optic') {
-                            this.setSlotAttachment(payload.weaponId || this.activeWeaponId, 'optic', payload.value);
-                        } else if (payload.path === 'gunsmith.laser') {
-                            this.setSlotAttachment(payload.weaponId || this.activeWeaponId, 'laser', payload.value);
-                        } else if (payload.path === 'weapon.currentId' || payload.path === 'weapons.activeId') {
-                            if (payload.value) {
-                                this.setWeapon(payload.value);
-                            }
-                        }
-                    })
-                );
-            }
-
-            if (Events.WEAPON_AIM_CHANGE) {
-                this._unsubscribers.push(
-                    EventBus.on(Events.WEAPON_AIM_CHANGE, (payload) => {
-                        if (payload && typeof payload.aiming === 'boolean') {
-                            this.setAiming(payload.aiming);
-                        }
-                    })
-                );
-            }
-
-            if (Events.SETTINGS_CHANGED) {
-                this._unsubscribers.push(
-                    EventBus.on(Events.SETTINGS_CHANGED, (payload) => {
-                        if (payload && typeof payload.baseFov === 'number') {
-                            this.baseFov = payload.baseFov;
-                            this._applyTargetFov();
+                        if (payload.path.indexOf('gunsmith.') === 0 || payload.path === 'phase') {
+                            this._syncAttachmentsFromState();
+                            this._reparentToActiveWeapon();
                         }
                     })
                 );
             }
         }
 
-        _syncWeaponAttachmentMeshes() {
-            const preset = this.getPreset(this.activeWeaponId);
-            const loadout = this._weaponLoadouts[preset.weaponId] || {
-                optic: null,
-                laser: null
-            };
-
-            const activeOpticId = normalizeAttachmentId(loadout.optic);
-            const activeLaserId = normalizeAttachmentId(loadout.laser);
-            const bodyAnchor = resolveWeaponBodyAnchor(preset.weaponId, this.weaponParent);
-
-            attachToParent(this.opticMountGroup, bodyAnchor);
-            attachToParent(this.peqGroup, bodyAnchor);
-
-            if (this.opticMountGroup) {
-                this.opticMountGroup.position.set(
-                    preset.opticLocalPos.x,
-                    preset.opticLocalPos.y,
-                    preset.opticLocalPos.z
-                );
-                this.opticMountGroup.visible = Boolean(activeOpticId);
-            }
-
-            if (this.redDotMeshGroup) {
-                this.redDotMeshGroup.visible = activeOpticId === 'red_dot';
-            }
-
-            if (this.sniperScopeMeshGroup) {
-                this.sniperScopeMeshGroup.visible = activeOpticId === 'sniper_scope';
-            }
-
-            const hasLaserAttachment = activeLaserId === 'laser_box';
-            this.laserActive = hasLaserAttachment;
-
-            if (this.peqGroup) {
-                this.peqGroup.position.set(
-                    preset.laserLocalPos.x,
-                    preset.laserLocalPos.y,
-                    preset.laserLocalPos.z
-                );
-                this.peqGroup.visible = hasLaserAttachment;
-            }
-
-            if (this.laserBoxMeshGroup) {
-                this.laserBoxMeshGroup.visible = hasLaserAttachment;
-            }
-
-            if (this.peqMat) {
-                this.peqMat.color.setHex(preset.laserColor);
-            }
-            if (this.beamMaterial) {
-                this.beamMaterial.color.setHex(preset.laserColor);
-            }
-            if (this.spotMaterial) {
-                this.spotMaterial.color.setHex(preset.laserColor);
-            }
-
-            if (!this.laserActive) {
-                if (this.beamLine) this.beamLine.visible = false;
-                if (this.spotMesh) this.spotMesh.visible = false;
-            }
-        }
-
-        setWeapon(weaponId) {
-            const preset = OPTICS_PRESETS[weaponId] || OPTICS_PRESETS.M4A1;
-            this.activeWeaponId = preset.weaponId;
-            this._syncLoadoutFromGameState(preset.weaponId);
-            this._syncWeaponAttachmentMeshes();
-            this._applyTargetFov();
-        }
-
-        setSlotAttachment(weaponId, slotName, attachmentId) {
-            if (slotName !== 'optic' && slotName !== 'laser') {
-                return false;
-            }
-            const targetWeapon = (OPTICS_PRESETS[weaponId] || OPTICS_PRESETS[this.activeWeaponId] || OPTICS_PRESETS.M4A1).weaponId;
-            if (!this._weaponLoadouts[targetWeapon]) {
-                this._weaponLoadouts[targetWeapon] = { optic: null, laser: null };
-            }
-            this._weaponLoadouts[targetWeapon][slotName] = normalizeAttachmentId(attachmentId);
-
-            if (targetWeapon === this.activeWeaponId) {
-                this._syncWeaponAttachmentMeshes();
-                this._applyTargetFov();
-            }
-            return true;
-        }
-
-        setAttachment(weaponId, attachmentId) {
-            const targetWeapon = (OPTICS_PRESETS[weaponId] || OPTICS_PRESETS[this.activeWeaponId] || OPTICS_PRESETS.M4A1).weaponId;
-            if (!this._weaponLoadouts[targetWeapon]) {
-                this._weaponLoadouts[targetWeapon] = { optic: null, laser: null };
-            }
-
-            const normalized = normalizeAttachmentId(attachmentId);
-            if (!normalized) {
-                this._weaponLoadouts[targetWeapon].optic = null;
-                this._weaponLoadouts[targetWeapon].laser = null;
-            } else {
-                const item = ATTACHMENTS_CATALOG[normalized];
-                if (!item) return false;
-                if (item.slot === 'optic') {
-                    this._weaponLoadouts[targetWeapon].optic = item.id;
-                } else if (item.slot === 'laser') {
-                    this._weaponLoadouts[targetWeapon].laser = item.id;
-                }
-            }
-
-            if (targetWeapon === this.activeWeaponId) {
-                this._syncWeaponAttachmentMeshes();
-                this._applyTargetFov();
-            }
-            return true;
-        }
-
-        getAttachments(weaponId) {
-            const targetWeapon = (OPTICS_PRESETS[weaponId] || OPTICS_PRESETS[this.activeWeaponId] || OPTICS_PRESETS.M4A1).weaponId;
-            const current = this._weaponLoadouts[targetWeapon] || { optic: null, laser: null };
-            return {
-                weaponId: targetWeapon,
-                optic: current.optic,
-                laser: current.laser
-            };
-        }
-
-        getPreset(weaponId) {
-            const basePreset = OPTICS_PRESETS[weaponId || this.activeWeaponId] || OPTICS_PRESETS.M4A1;
-            const loadout = this._weaponLoadouts[basePreset.weaponId];
-            if (!loadout) return basePreset;
-
-            let adsFov = basePreset.adsFov;
-            let zoomFactor = basePreset.zoomFactor;
-            let opticName = basePreset.opticName;
-
-            if (loadout.optic === 'red_dot') {
-                adsFov = 52;
-                zoomFactor = 1.45;
-                opticName = ATTACHMENTS_CATALOG.red_dot.name;
-            } else if (loadout.optic === 'sniper_scope') {
-                adsFov = 20;
-                zoomFactor = 3.8;
-                opticName = ATTACHMENTS_CATALOG.sniper_scope.name;
-            } else if (!loadout.optic && basePreset.weaponId !== 'X16') {
-                adsFov = 60;
-                zoomFactor = 1.25;
-                opticName = 'Iron Sights';
-            }
-
-            return Object.assign({}, basePreset, {
-                opticName: opticName,
-                adsFov: adsFov,
-                zoomFactor: zoomFactor,
-                laserEnabled: loadout.laser === 'laser_box'
-            });
-        }
-
-        setAiming(aiming) {
-            this.isAiming = Boolean(aiming);
-            this._applyTargetFov();
-        }
-
-        setLaserEnabled(enabled) {
-            const preset = this.getPreset(this.activeWeaponId);
-            const hasLaser = Boolean(this._weaponLoadouts[preset.weaponId] && this._weaponLoadouts[preset.weaponId].laser === 'laser_box');
-            this.laserActive = Boolean(enabled) && hasLaser;
-            if (this.peqGroup) {
-                this.peqGroup.visible = this.laserActive;
-            }
-            if (!this.laserActive) {
-                if (this.beamLine) this.beamLine.visible = false;
-                if (this.spotMesh) this.spotMesh.visible = false;
-            }
-        }
-
-        _applyTargetFov() {
-            if (!this.rendererCore || typeof this.rendererCore.setTargetFov !== 'function') {
-                return;
-            }
-            const preset = this.getPreset(this.activeWeaponId);
-            if (this.isAiming) {
-                this.rendererCore.setTargetFov(preset.adsFov, 15);
-            } else {
-                const hipFov = clamp(this.baseFov + (preset.hipFovOffset || 0), 55, 110);
-                this.rendererCore.setTargetFov(hipFov, 12);
-            }
-        }
-
-        update(deltaTime, viewOrigin, viewForward) {
-            this._syncWeaponAttachmentMeshes();
-
-            if (!this.laserActive || !this.beamLine || !this.spotMesh || !viewOrigin || !viewForward) {
-                if (this.beamLine) this.beamLine.visible = false;
-                if (this.spotMesh) this.spotMesh.visible = false;
-                return;
-            }
-
-            const preset = this.getPreset(this.activeWeaponId);
-            const maxRange = preset.laserMaxRange || 80;
-
-            this._rayOrigin.set(viewOrigin.x, viewOrigin.y, viewOrigin.z);
-            this._rayDir.set(viewForward.x, viewForward.y, viewForward.z);
-            if (this._rayDir.lengthSq() < 1e-8) {
-                this._rayDir.set(0, 0, -1);
-            } else {
-                this._rayDir.normalize();
-            }
-
-            let endX = this._rayOrigin.x + this._rayDir.x * maxRange;
-            let endY = this._rayOrigin.y + this._rayDir.y * maxRange;
-            let endZ = this._rayOrigin.z + this._rayDir.z * maxRange;
-            let hitNormal = null;
-            let hitDist = maxRange;
-
-            if (this.physics && typeof this.physics.raycastCombat === 'function') {
-                const hit = this.physics.raycastCombat(this._rayOrigin, this._rayDir, {
-                    maxDistance: maxRange,
-                    checkEnemies: true,
-                    checkExplosives: true,
-                    checkWorld: true
-                });
-                if (hit && hit.point) {
-                    endX = hit.point.x;
-                    endY = hit.point.y;
-                    endZ = hit.point.z;
-                    hitNormal = hit.normal || null;
-                    hitDist = typeof hit.distance === 'number' ? hit.distance : maxRange;
-                }
-            }
-
-            const startX = this._rayOrigin.x + 0.14;
-            const startY = this._rayOrigin.y - 0.12;
-            const startZ = this._rayOrigin.z;
-
-            const posAttr = this.beamGeometry.getAttribute('position');
-            posAttr.setXYZ(0, startX, startY, startZ);
-            posAttr.setXYZ(1, endX, endY, endZ);
-            posAttr.needsUpdate = true;
-            this.beamLine.visible = true;
-
-            const offsetN = 0.015;
-            const nx = hitNormal ? hitNormal.x : -this._rayDir.x;
-            const ny = hitNormal ? hitNormal.y : -this._rayDir.y;
-            const nz = hitNormal ? hitNormal.z : -this._rayDir.z;
-
-            this.spotMesh.position.set(endX + nx * offsetN, endY + ny * offsetN, endZ + nz * offsetN);
-            const spotScale = clamp(0.65 + hitDist * 0.025, 0.7, 3.2);
-            this.spotMesh.scale.set(spotScale, spotScale, spotScale);
-            this.spotMesh.visible = true;
+        update(deltaTime) {
+            const dt = clamp(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
+            this._reparentToActiveWeapon();
+            this._alignAdsToOpticalCenter(dt);
+            this._updateScopeReticleAndFov(dt);
+            this._updatePeq15LaserAndDot(dt);
         }
 
         clear() {
-            if (this.opticMountGroup && this.opticMountGroup.parent) {
-                this.opticMountGroup.parent.remove(this.opticMountGroup);
+            if (this._opticGroup && this._opticGroup.parent) {
+                this._opticGroup.parent.remove(this._opticGroup);
             }
-            if (this.peqGroup && this.peqGroup.parent) {
-                this.peqGroup.parent.remove(this.peqGroup);
+            if (this._laserGroup && this._laserGroup.parent) {
+                this._laserGroup.parent.remove(this._laserGroup);
             }
-            if (this.beamLine && this.beamLine.parent) {
-                this.beamLine.parent.remove(this.beamLine);
-            }
-            if (this.spotMesh && this.spotMesh.parent) {
-                this.spotMesh.parent.remove(this.spotMesh);
+            if (this._laserDotGroup && this._laserDotGroup.parent) {
+                this._laserDotGroup.parent.remove(this._laserDotGroup);
             }
 
-            for (let i = 0; i < this._disposables.length; i++) {
-                const item = this._disposables[i];
-                if (item && typeof item.dispose === 'function') {
-                    item.dispose();
+            this._opticGroup = null;
+            this._holoAssembly = null;
+            this._sniperScopeAssembly = null;
+            this._holoReticleMesh = null;
+            this._sightCenterAnchor = null;
+
+            this._laserGroup = null;
+            this._laserBeam = null;
+            this._laserCoreBeam = null;
+            this._laserBeamMat = null;
+            this._laserCoreMat = null;
+            this._laserDotGroup = null;
+            this._laserDotCore = null;
+            this._laserDotFlareSprite = null;
+            this._laserDotFlareMat = null;
+            this._laserDotLight = null;
+
+            for (let i = 0; i < this._geometries.length; i++) {
+                if (this._geometries[i] && typeof this._geometries[i].dispose === 'function') {
+                    this._geometries[i].dispose();
                 }
             }
-            this._disposables = [];
+            this._geometries = [];
 
-            this.opticMountGroup = null;
-            this.redDotMeshGroup = null;
-            this.sniperScopeMeshGroup = null;
-            this.laserBoxMeshGroup = null;
-            this.peqGroup = null;
-            this.peqMat = null;
-            this.beamLine = null;
-            this.beamGeometry = null;
-            this.beamMaterial = null;
-            this.spotMesh = null;
-            this.spotGeometry = null;
-            this.spotMaterial = null;
+            for (let i = 0; i < this._textures.length; i++) {
+                if (this._textures[i] && typeof this._textures[i].dispose === 'function') {
+                    this._textures[i].dispose();
+                }
+            }
+            this._textures = [];
+
+            for (let i = 0; i < this._materials.length; i++) {
+                if (this._materials[i] && typeof this._materials[i].dispose === 'function') {
+                    this._materials[i].dispose();
+                }
+            }
+            this._materials = [];
         }
 
         dispose() {
-            for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
+            for (let i = 0; i < this._unsubscribers.length; i++) {
                 if (typeof this._unsubscribers[i] === 'function') {
                     this._unsubscribers[i]();
                 }
             }
             this._unsubscribers = [];
             this.clear();
+            if (this._scopeOverlayEl && this._scopeOverlayEl.parentNode) {
+                this._scopeOverlayEl.parentNode.removeChild(this._scopeOverlayEl);
+            }
+            this._scopeOverlayEl = null;
             this.initialized = false;
         }
     }
 
-    const weaponOpticsLaserInstance = new WeaponOpticsLaser();
+    const opticsLaserInstance = new WeaponOpticsLaser();
 
     const moduleExport = {
         WeaponOpticsLaserClass: WeaponOpticsLaser,
-        instance: weaponOpticsLaserInstance,
-        OPTICS_PRESETS: OPTICS_PRESETS,
-        ATTACHMENTS_CATALOG: ATTACHMENTS_CATALOG
+        instance: opticsLaserInstance
     };
 
-    TacticalWarfare.WeaponOpticsLaser = weaponOpticsLaserInstance;
+    TacticalWarfare.WeaponOpticsLaser = opticsLaserInstance;
     TacticalWarfare.registerModule('18_weapon_optics_laser', moduleExport);
 })(window);
