@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 34_ui_combat_hud.js
- * 戰術作戰 HUD 介面、動態準星、命中回饋、戰術雷達與自定義 UI 控制器
+ * 戰術作戰 HUD 介面、動態準星、命中回饋與戰術雷達渲染控制器
  * ============================================================================
  */
 (function (global) {
@@ -48,7 +48,7 @@
 
             if (doc && this._container && !this._rootEl) {
                 this._buildDom(doc);
-                this._bindHudControls(doc);
+                this._bindEditorPanelEvents();
             }
 
             const phase = GameState && typeof GameState.get === 'function'
@@ -88,16 +88,15 @@
                 '<div data-hud="damage-vignette" style="position:fixed;inset:0;opacity:0;transition:opacity 0.08s ease;background:radial-gradient(circle,transparent 52%,rgba(220,38,38,0.52) 100%);"></div>',
 
                 // 左上：戰術雷達
-                '<div data-hud="radar-box" data-custom-ui="hud_radar" style="position:fixed;top:16px;left:16px;width:136px;height:136px;border-radius:50%;background:rgba(10,16,24,0.72);border:1.5px solid rgba(56,239,125,0.45);overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,0.45);pointer-events:auto;">',
+                '<div data-hud="radar-box" data-custom-ui="hud_radar" style="position:fixed;top:16px;left:16px;width:136px;height:136px;border-radius:50%;background:rgba(10,16,24,0.72);border:1.5px solid rgba(56,239,125,0.45);overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,0.45);">',
                 '<canvas data-hud="radar-canvas" width="136" height="136" style="width:100%;height:100%;display:block;"></canvas>',
                 '</div>',
 
                 // 右上：波次與擊殺分數
-                '<div data-hud="wave-box" data-custom-ui="hud_wave" style="position:fixed;top:16px;right:18px;text-align:right;background:rgba(10,16,24,0.68);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px 14px;pointer-events:auto;">',
+                '<div data-hud="wave-box" data-custom-ui="hud_wave" style="position:fixed;top:74px;right:18px;text-align:right;background:rgba(10,16,24,0.68);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px 14px;">',
                 '<div style="font-size:11px;letter-spacing:0.08em;color:#94a3b8;">WAVE & SCORE</div>',
                 '<div style="font-size:16px;font-weight:700;margin-top:2px;">W-<span data-hud="wave-num">1</span> · <span style="color:#f59e0b;" data-hud="score-num">0</span> PTS</div>',
                 '<div style="font-size:11px;color:#cbd5e1;margin-top:2px;">HOSTILES: <span data-hud="enemy-count">0</span></div>',
-                '<div style="font-size:10px;color:#38bdf8;margin-top:2px;">STANCE: <span data-hud="stance-val">STAND</span></div>',
                 '</div>',
 
                 // 中央：動態準星與命中標記
@@ -111,41 +110,25 @@
                 '</div>',
 
                 // 左下：生命值與護甲
-                '<div data-hud="vitals-box" data-custom-ui="hud_vitals" style="position:fixed;bottom:18px;left:18px;width:240px;background:rgba(10,16,24,0.72);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:10px 14px;pointer-events:auto;">',
+                '<div data-hud="vitals-box" data-custom-ui="hud_vitals" style="position:fixed;bottom:18px;left:18px;width:240px;background:rgba(10,16,24,0.72);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:10px 14px;">',
                 '<div style="display:flex;justify-content:space-between;font-size:11px;color:#93c5fd;margin-bottom:3px;"><span>ARMOR</span><span data-hud="armor-val">100</span></div>',
                 '<div style="height:6px;background:rgba(255,255,255,0.12);border-radius:3px;overflow:hidden;margin-bottom:8px;"><div data-hud="armor-bar" style="height:100%;width:100%;background:#38bdf8;transition:width 0.12s ease;"></div></div>',
                 '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#86efac;margin-bottom:3px;"><span>HP</span><span data-hud="hp-val">100</span></div>',
                 '<div style="height:8px;background:rgba(255,255,255,0.12);border-radius:4px;overflow:hidden;"><div data-hud="hp-bar" style="height:100%;width:100%;background:#22c55e;transition:width 0.12s ease;"></div></div>',
                 '</div>',
 
-                // 姿態與自定義 UI 快捷列
-                '<div data-hud="stance-bar" data-custom-ui="hud_stance_bar" style="position:fixed;bottom:126px;right:18px;display:flex;gap:6px;flex-wrap:wrap;max-width:290px;justify-content:flex-end;pointer-events:auto;">',
-                '<button type="button" data-action="jump" style="background:rgba(15,23,42,0.82);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">JUMP</button>',
-                '<button type="button" data-action="crouchToggle" style="background:rgba(15,23,42,0.82);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">CROUCH/SLIDE</button>',
-                '<button type="button" data-action="proneToggle" style="background:rgba(15,23,42,0.82);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">PRONE</button>',
-                '<button type="button" data-action="dive" style="background:rgba(15,23,42,0.82);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">DIVE</button>',
-                '<button type="button" data-hud="edit-ui-btn" style="background:rgba(37,99,235,0.82);color:#ffffff;border:1px solid rgba(147,197,253,0.5);border-radius:6px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;">EDIT UI</button>',
-                '</div>',
-
-                // 自定義 UI 精簡調整面板
-                '<div data-hud="custom-ui-panel" style="position:fixed;top:116px;right:18px;width:220px;background:rgba(15,23,42,0.92);border:1px solid rgba(148,163,184,0.35);border-radius:8px;padding:10px 12px;display:none;pointer-events:auto;font-size:11px;">',
-                '<div style="font-weight:700;margin-bottom:6px;color:#38bdf8;">CUSTOM UI LAYOUT</div>',
-                '<div style="color:#cbd5e1;margin-bottom:8px;">拖曳 HUD 區塊調整位置，或重設為預設配置。</div>',
-                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">',
-                '<span>HUD SCALE</span>',
-                '<input type="range" data-hud="hud-scale-input" min="0.7" max="1.35" step="0.05" value="1" style="width:105px;" />',
-                '</div>',
-                '<div style="display:flex;gap:6px;">',
-                '<button type="button" data-hud="reset-ui-btn" style="flex:1;background:rgba(239,68,68,0.8);color:#fff;border:none;border-radius:5px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">RESET</button>',
-                '<button type="button" data-hud="done-ui-btn" style="flex:1;background:rgba(34,197,94,0.8);color:#fff;border:none;border-radius:5px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">DONE</button>',
-                '</div>',
-                '</div>',
-
                 // 右下：武器名稱與彈匣／備彈
-                '<div data-hud="weapon-box" data-custom-ui="hud_weapon" style="position:fixed;bottom:18px;right:18px;text-align:right;background:rgba(10,16,24,0.72);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:10px 16px;pointer-events:auto;">',
+                '<div data-hud="weapon-box" data-custom-ui="hud_weapon" style="position:fixed;bottom:118px;right:18px;text-align:right;background:rgba(10,16,24,0.72);border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:10px 16px;">',
                 '<div data-hud="weapon-name" style="font-size:12px;letter-spacing:0.08em;color:#fbbf24;font-weight:700;">M4A1 URGI</div>',
                 '<div style="font-size:24px;font-weight:800;line-height:1.15;margin-top:2px;"><span data-hud="ammo-mag">30</span><span style="font-size:14px;color:#94a3b8;font-weight:600;"> / <span data-hud="ammo-reserve">150</span></span></div>',
                 '<div data-hud="reload-hint" style="font-size:11px;color:#f87171;height:14px;margin-top:2px;"></div>',
+                '</div>',
+
+                // 自定義 UI 編輯工具列（僅在「設定」中開啟 UI 編輯時顯示）
+                '<div data-hud="custom-ui-toolbar" style="position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:600;display:none;align-items:center;gap:8px;background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.6);border-radius:8px;padding:8px 14px;pointer-events:auto;font-size:12px;">',
+                '<span style="color:#38bdf8;font-weight:700;">UI 編輯模式（拖曳 HUD 與按鍵）</span>',
+                '<button type="button" data-hud="reset-ui-btn" style="background:rgba(239,68,68,0.85);color:#fff;border:none;border-radius:5px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">重設位置</button>',
+                '<button type="button" data-hud="done-ui-btn" style="background:rgba(34,197,94,0.85);color:#fff;border:none;border-radius:5px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">完成</button>',
                 '</div>'
             ].join('');
 
@@ -160,7 +143,6 @@
                 waveNum: root.querySelector('[data-hud="wave-num"]'),
                 scoreNum: root.querySelector('[data-hud="score-num"]'),
                 enemyCount: root.querySelector('[data-hud="enemy-count"]'),
-                stanceVal: root.querySelector('[data-hud="stance-val"]'),
                 crosshairWrap: root.querySelector('[data-hud="crosshair-wrap"]'),
                 chTop: root.querySelector('[data-hud="ch-top"]'),
                 chBottom: root.querySelector('[data-hud="ch-bottom"]'),
@@ -173,64 +155,20 @@
                 armorBar: root.querySelector('[data-hud="armor-bar"]'),
                 hpVal: root.querySelector('[data-hud="hp-val"]'),
                 hpBar: root.querySelector('[data-hud="hp-bar"]'),
-                stanceBar: root.querySelector('[data-hud="stance-bar"]'),
-                editUiBtn: root.querySelector('[data-hud="edit-ui-btn"]'),
-                customUiPanel: root.querySelector('[data-hud="custom-ui-panel"]'),
-                hudScaleInput: root.querySelector('[data-hud="hud-scale-input"]'),
-                resetUiBtn: root.querySelector('[data-hud="reset-ui-btn"]'),
-                doneUiBtn: root.querySelector('[data-hud="done-ui-btn"]'),
                 weaponBox: root.querySelector('[data-hud="weapon-box"]'),
                 weaponName: root.querySelector('[data-hud="weapon-name"]'),
                 ammoMag: root.querySelector('[data-hud="ammo-mag"]'),
                 ammoReserve: root.querySelector('[data-hud="ammo-reserve"]'),
-                reloadHint: root.querySelector('[data-hud="reload-hint"]')
+                reloadHint: root.querySelector('[data-hud="reload-hint"]'),
+                customUiToolbar: root.querySelector('[data-hud="custom-ui-toolbar"]'),
+                resetUiBtn: root.querySelector('[data-hud="reset-ui-btn"]'),
+                doneUiBtn: root.querySelector('[data-hud="done-ui-btn"]')
             };
         }
 
-        _bindHudControls() {
+        _bindEditorPanelEvents() {
             const e = this._els;
             const customizer = TacticalWarfare.UiHudCustomizer;
-
-            if (e.stanceBar) {
-                const actionBtns = e.stanceBar.querySelectorAll('[data-action]');
-                for (let i = 0; i < actionBtns.length; i = i + 1) {
-                    const btn = actionBtns[i];
-                    const act = btn.getAttribute('data-action');
-                    btn.addEventListener('pointerdown', (ev) => {
-                        ev.stopPropagation();
-                        if (customizer && typeof customizer.editMode === 'boolean' && customizer.editMode) {
-                            return;
-                        }
-                        if (customizer && typeof customizer.triggerAction === 'function') {
-                            customizer.triggerAction(act);
-                        }
-                    });
-                }
-            }
-
-            const setEditPanelOpen = (open) => {
-                if (customizer && typeof customizer.setEditMode === 'function') {
-                    customizer.setEditMode(open);
-                }
-                if (e.customUiPanel) {
-                    e.customUiPanel.style.display = open ? 'block' : 'none';
-                }
-            };
-
-            if (e.editUiBtn) {
-                e.editUiBtn.addEventListener('pointerdown', (ev) => {
-                    ev.stopPropagation();
-                    const isOpen = e.customUiPanel && e.customUiPanel.style.display === 'block';
-                    setEditPanelOpen(!isOpen);
-                });
-            }
-
-            if (e.doneUiBtn) {
-                e.doneUiBtn.addEventListener('pointerdown', (ev) => {
-                    ev.stopPropagation();
-                    setEditPanelOpen(false);
-                });
-            }
 
             if (e.resetUiBtn) {
                 e.resetUiBtn.addEventListener('pointerdown', (ev) => {
@@ -238,20 +176,30 @@
                     if (customizer && typeof customizer.resetToDefault === 'function') {
                         customizer.resetToDefault(true);
                     }
-                    if (e.hudScaleInput) {
-                        e.hudScaleInput.value = '1';
-                    }
                 });
             }
 
-            if (e.hudScaleInput) {
-                e.hudScaleInput.addEventListener('input', () => {
-                    const sc = parseFloat(e.hudScaleInput.value) || 1.0;
-                    if (customizer && typeof customizer.applyPatch === 'function') {
-                        customizer.applyPatch({ panels: { hudScale: sc } }, true);
-                    }
+            if (e.doneUiBtn) {
+                e.doneUiBtn.addEventListener('pointerdown', (ev) => {
+                    ev.stopPropagation();
+                    this.setUiEditMode(false);
                 });
             }
+        }
+
+        /**
+         * 供「設定」選單呼叫：開啟或關閉 UI 編輯模式
+         */
+        setUiEditMode(active) {
+            const enabled = Boolean(active);
+            const customizer = TacticalWarfare.UiHudCustomizer;
+            if (customizer && typeof customizer.setEditMode === 'function') {
+                customizer.setEditMode(enabled);
+            }
+            if (this._els.customUiToolbar) {
+                this._els.customUiToolbar.style.display = enabled ? 'flex' : 'none';
+            }
+            return enabled;
         }
 
         _bindEvents() {
@@ -300,11 +248,8 @@
             if (this._rootEl) {
                 this._rootEl.style.display = this.visible ? 'block' : 'none';
             }
-            if (!this.visible && this._els.customUiPanel) {
-                this._els.customUiPanel.style.display = 'none';
-                if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.setEditMode === 'function') {
-                    TacticalWarfare.UiHudCustomizer.setEditMode(false);
-                }
+            if (!this.visible) {
+                this.setUiEditMode(false);
             }
         }
 
@@ -339,16 +284,6 @@
             e.hpBar.style.width = hp + '%';
             e.armorVal.textContent = String(Math.round(armor));
             e.armorBar.style.width = armor + '%';
-
-            if (e.stanceVal) {
-                let stance = 'STAND';
-                if (p.isDiving) stance = 'DIVE';
-                else if (p.isProne) stance = 'PRONE';
-                else if (p.isSliding) stance = 'SLIDE';
-                else if (p.isCrouching) stance = 'CROUCH';
-                else if (p.isSprinting) stance = 'SPRINT';
-                e.stanceVal.textContent = stance;
-            }
 
             const activeId = w.activeId || 'M4A1';
             const spec = TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.getWeaponSpec === 'function'
