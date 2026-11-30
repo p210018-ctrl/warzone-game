@@ -2,6 +2,25 @@
 (function (global) {
   'use strict';
 
+  const TacticalWarfare = global.TacticalWarfare || null;
+  const Events = (TacticalWarfare && TacticalWarfare.Events) || {};
+  const EventBus = (TacticalWarfare && TacticalWarfare.EventBus) || null;
+
+  const SHAKE_PRESETS = Object.freeze({
+    fire_default: { trauma: 0.22, kickX: 0, kickY: 28, zoomPunch: 0.015 },
+    fire_m4a1: { trauma: 0.20, kickX: 0, kickY: 26, zoomPunch: 0.012 },
+    fire_mp5: { trauma: 0.16, kickX: 0, kickY: 20, zoomPunch: 0.010 },
+    fire_ax50: { trauma: 0.56, kickX: 0, kickY: 78, zoomPunch: 0.045 },
+    fire_x16: { trauma: 0.18, kickX: 0, kickY: 24, zoomPunch: 0.012 },
+    dive_start: { trauma: 0.34, kickX: 0, kickY: -36, zoomPunch: -0.025 },
+    dive_land: { trauma: 0.52, kickX: 0, kickY: 54, zoomPunch: 0.035 },
+    slide_start: { trauma: 0.24, kickX: 0, kickY: 18, zoomPunch: -0.015 },
+    prone_down: { trauma: 0.22, kickX: 0, kickY: 22, zoomPunch: 0.012 },
+    jump_land: { trauma: 0.20, kickX: 0, kickY: 20, zoomPunch: 0.012 },
+    player_hit: { trauma: 0.45, kickX: 0, kickY: 42, zoomPunch: 0.025 },
+    explosion: { trauma: 0.85, kickX: 0, kickY: 95, zoomPunch: 0.06 }
+  });
+
   /**
    * 簡易平滑 1D 雜訊（避免 Math.random() 造成生硬跳動）
    */
@@ -62,11 +81,11 @@
 
       // --- Trauma 震動參數（shake = trauma^2）---
       this.trauma = 0;
-      this.traumaDecay = options.traumaDecay ?? 1.6; // 每秒衰減量
+      this.traumaDecay = options.traumaDecay ?? 1.85; // 每秒衰減量
       this.maxShakeX = options.maxShakeX ?? 24;      // 最大水平震幅（px）
       this.maxShakeY = options.maxShakeY ?? 24;      // 最大垂直震幅（px）
       this.maxShakeAngle = options.maxShakeAngle ?? 0.045; // 最大旋轉震幅（rad）
-      this.shakeFrequency = options.shakeFrequency ?? 28;  // 震動頻率
+      this.shakeFrequency = options.shakeFrequency ?? 30;  // 震動頻率
       this._noiseTime = 0;
 
       // 當前震動輸出
@@ -87,6 +106,148 @@
       this.finalY = this.y;
       this.finalZoom = this.zoom;
       this.finalRotation = this.rotation;
+
+      this._unsubscribers = [];
+      this._lastWasDiving = false;
+      this._lastWasProne = false;
+      this._lastWasSliding = false;
+      this._lastWasGrounded = true;
+
+      if (EventBus && Events) {
+        this._bindGameEvents();
+      }
+    }
+
+    _bindGameEvents() {
+      const fireEvt = Events.WEAPON_FIRE || Events.FIRE_WEAPON || 'weapon:fire';
+      if (EventBus.on) {
+        this._unsubscribers.push(
+          EventBus.on(fireEvt, (payload) => {
+            const wId = payload && (payload.weaponId || payload.id);
+            this.shakeOnFire(wId);
+          })
+        );
+
+        if (Events.EXPLOSION_TRIGGERED) {
+          this._unsubscribers.push(
+            EventBus.on(Events.EXPLOSION_TRIGGERED, (payload) => {
+              const scale = payload && typeof payload.intensity === 'number' ? payload.intensity : 1.0;
+              this.triggerActionShake('explosion', scale);
+            })
+          );
+        }
+
+        if (Events.EXPLOSION) {
+          this._unsubscribers.push(
+            EventBus.on(Events.EXPLOSION, (payload) => {
+              const scale = payload && typeof payload.intensity === 'number' ? payload.intensity : 1.0;
+              this.triggerActionShake('explosion', scale);
+            })
+          );
+        }
+
+        if (Events.PLAYER_DAMAGE || Events.PLAYER_HIT) {
+          const hitEvt = Events.PLAYER_DAMAGE || Events.PLAYER_HIT;
+          this._unsubscribers.push(
+            EventBus.on(hitEvt, (payload) => {
+              const dmg = payload && typeof payload.damage === 'number' ? payload.damage : 25;
+              const scale = clamp(dmg / 35, 0.45, 1.5);
+              this.triggerActionShake('player_hit', scale);
+            })
+          );
+        }
+      }
+    }
+
+    /**
+     * 相容外部呼叫 addShake(amount)
+     */
+    addShake(amount = 0.3, kickX = 0, kickY = 0) {
+      this.addTrauma(amount);
+      if (kickX || kickY) {
+        this.kick(kickX, kickY);
+      }
+    }
+
+    /**
+     * 依動作名稱觸發震動（支援 fire / diveStart / diveLand / slide / prone / jumpLand / hit / explosion）
+     */
+    triggerActionShake(action, scale = 1.0) {
+      const s = clamp(typeof scale === 'number' ? scale : 1.0, 0.1, 2.5);
+      const key = String(action || '').toLowerCase();
+      const preset = SHAKE_PRESETS[key] || SHAKE_PRESETS.fire_default;
+
+      this.addTrauma(preset.trauma * s);
+      if (preset.kickX || preset.kickY) {
+        this.kick(preset.kickX * s, preset.kickY * s);
+      }
+      if (preset.zoomPunch) {
+        this.punchZoom(preset.zoomPunch * s);
+      }
+    }
+
+    /**
+     * 開槍震動（依武器型號微調）
+     */
+    shakeOnFire(weaponId, scale = 1.0) {
+      const id = String(weaponId || '').toUpperCase();
+      const presetKey =
+        id === 'AX50'
+          ? 'fire_ax50'
+          : id === 'MP5'
+          ? 'fire_mp5'
+          : id === 'X16'
+          ? 'fire_x16'
+          : id === 'M4A1'
+          ? 'fire_m4a1'
+          : 'fire_default';
+      this.triggerActionShake(presetKey, scale);
+    }
+
+    /**
+     * 飛撲起撲震動
+     */
+    shakeOnDiveStart(scale = 1.0) {
+      this.triggerActionShake('dive_start', scale);
+    }
+
+    /**
+     * 飛撲著地震動
+     */
+    shakeOnDiveLand(scale = 1.0) {
+      this.triggerActionShake('dive_land', scale);
+    }
+
+    /**
+     * 滑鏟／趴下／落地狀態變化震動偵測
+     */
+    syncMovementActionShakes(moveState) {
+      if (!moveState) return;
+      const isDiving = Boolean(moveState.isDiving);
+      const isProne = Boolean(moveState.isProne);
+      const isSliding = Boolean(moveState.isSliding);
+      const isGrounded = moveState.isGrounded !== false;
+
+      if (isDiving && !this._lastWasDiving) {
+        this.shakeOnDiveStart(1.0);
+      } else if (!isDiving && this._lastWasDiving && isGrounded) {
+        this.shakeOnDiveLand(1.0);
+      } else if (!this._lastWasGrounded && isGrounded && !isDiving) {
+        this.triggerActionShake('jump_land', 0.85);
+      }
+
+      if (isProne && !this._lastWasProne && !this._lastWasDiving) {
+        this.triggerActionShake('prone_down', 0.9);
+      }
+
+      if (isSliding && !this._lastWasSliding) {
+        this.triggerActionShake('slide_start', 0.9);
+      }
+
+      this._lastWasDiving = isDiving;
+      this._lastWasProne = isProne;
+      this._lastWasSliding = isSliding;
+      this._lastWasGrounded = isGrounded;
     }
 
     /**
@@ -232,6 +393,16 @@
       this.finalY = this.y + this.kickY + this.shakeOffsetY;
       this.finalZoom = Math.max(0.1, this.zoom + this.zoomPunch);
       this.finalRotation = this.rotation + this.shakeAngle;
+
+      // 8. 若存在 3D 渲染相機，同步微幅俯仰／滾動震動
+      const rendererCore = TacticalWarfare && TacticalWarfare.RendererCore;
+      const cam = rendererCore && (typeof rendererCore.getCamera === 'function' ? rendererCore.getCamera() : rendererCore.camera);
+      if (cam && cam.rotation && (this.trauma > 0 || Math.abs(this.kickY) > 0.01)) {
+        const pitchShake = clamp((this.shakeOffsetY / Math.max(1, this.maxShakeY)) * 0.018 + (this.kickY / 1200), -0.04, 0.04);
+        const rollShake = clamp(this.shakeAngle * 0.65, -0.035, 0.035);
+        cam.rotation.x += pitchShake;
+        cam.rotation.z += rollShake;
+      }
     }
 
     /**
@@ -294,10 +465,35 @@
         y: (dx * sin + dy * cos) * this.finalZoom + this.viewportHeight * 0.5
       };
     }
+
+    dispose() {
+      for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
+        if (typeof this._unsubscribers[i] === 'function') {
+          this._unsubscribers[i]();
+        }
+      }
+      this._unsubscribers = [];
+    }
   }
+
+  const cameraRigInstance = new CameraRig();
 
   // 掛載至全域（支援傳統 script 依序載入與 CommonJS）
   global.CameraRig = CameraRig;
+  global.CameraRigShake = cameraRigInstance;
+
+  if (TacticalWarfare) {
+    TacticalWarfare.CameraRig = CameraRig;
+    TacticalWarfare.CameraRigShake = cameraRigInstance;
+    if (typeof TacticalWarfare.registerModule === 'function') {
+      TacticalWarfare.registerModule('04_camera_rig_shake', {
+        CameraRig: CameraRig,
+        instance: cameraRigInstance,
+        SHAKE_PRESETS: SHAKE_PRESETS
+      });
+    }
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = CameraRig;
   }
