@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 26_enemy_soldier_mesh.js
- * 敵軍士兵多層級 3D 模型、命中節點與肢體步態動畫系統
+ * 敵軍特勤士兵（SAS / SDU 戰術風格）多層級 3D 模型、命中節點與肢體步態動畫系統
  * ============================================================================
  */
 (function (global) {
@@ -24,12 +24,15 @@
         torsoCenterY: 1.12,
         torsoHalfHeight: 0.34,
         palette: Object.freeze({
-            armor: 0x3b2f2f,
-            uniform: 0x4a4339,
-            helmet: 0x2a2623,
-            visor: 0xff3b30,
-            limb: 0x36312b,
-            rifle: 0x1b1e23,
+            armor: 0x1e2229,       // 戰術背心／護具深炭黑
+            uniform: 0x2a2f37,     // SDU / SAS 深灰作戰服
+            balaclava: 0x15181d,   // 深黑戰術頭套
+            helmet: 0x191c22,      // 特勤頭盔外殼
+            visor: 0x2d3748,       // 戰術燻黑護目鏡
+            opticDot: 0xff3b30,    // 微弱紅點指示燈
+            limb: 0x242830,        // 四肢作戰服
+            pouch: 0x1b1e24,       // 彈匣袋／戰術腰帶
+            rifle: 0x14171c,       // 突擊步槍深黑金屬
             hitFlash: 0xff9e7d
         })
     });
@@ -63,6 +66,7 @@
             this._walkPhase = Math.random() * Math.PI * 2;
             this._hitFlashTimer = 0;
             this._deathTimer = 0;
+            this._flashedMeshes = [];
 
             this.rootGroup = new THREE.Group();
             this.rootGroup.name = 'EnemySoldier_' + this.id;
@@ -83,76 +87,335 @@
             const THREE = global.THREE;
             const m = this.materials;
 
-            const torsoGeo = new THREE.BoxGeometry(0.48, 0.62, 0.26);
-            this.torsoMesh = new THREE.Mesh(torsoGeo, m.armor);
+            // --- 1. 軀幹、戰術背心與腰帶 ---
+            const shirtTorsoGeo = new THREE.BoxGeometry(0.44, 0.56, 0.23);
+            this.torsoMesh = new THREE.Mesh(shirtTorsoGeo, m.uniform);
             this.torsoMesh.position.set(0, 1.14, 0);
             this.torsoMesh.castShadow = true;
             this.torsoMesh.receiveShadow = true;
             this.bodyPivot.add(this.torsoMesh);
 
+            // 立領
+            const collarMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.115, 0.125, 0.08, 16),
+                m.uniform
+            );
+            collarMesh.position.set(0, 1.43, -0.01);
+            this.bodyPivot.add(collarMesh);
+
+            // 戰術攜行背心（Plate Carrier）
+            const carrierFront = new THREE.Mesh(
+                new THREE.BoxGeometry(0.40, 0.44, 0.07),
+                m.armor
+            );
+            carrierFront.position.set(0, 1.18, -0.125);
+            carrierFront.castShadow = true;
+            this.bodyPivot.add(carrierFront);
+
+            const carrierBack = new THREE.Mesh(
+                new THREE.BoxGeometry(0.40, 0.46, 0.065),
+                m.armor
+            );
+            carrierBack.position.set(0, 1.18, 0.125);
+            carrierBack.castShadow = true;
+            this.bodyPivot.add(carrierBack);
+
+            // 肩部快拆肩墊
+            for (const side of [-1, 1]) {
+                const shoulderPad = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.11, 0.045, 0.24),
+                    m.armor
+                );
+                shoulderPad.position.set(side * 0.14, 1.40, 0);
+                shoulderPad.rotation.z = -side * 0.14;
+                this.bodyPivot.add(shoulderPad);
+            }
+
+            // 前胸 3 聯彈匣袋
+            for (const offsetX of [-0.11, 0, 0.11]) {
+                const magPouch = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.085, 0.16, 0.045),
+                    m.pouch
+                );
+                magPouch.position.set(offsetX, 1.13, -0.172);
+                this.bodyPivot.add(magPouch);
+            }
+
+            // 戰術腰帶與胯部護具
+            const beltMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.46, 0.085, 0.25),
+                m.pouch
+            );
+            beltMesh.position.set(0, 0.85, 0);
+            beltMesh.castShadow = true;
+            this.bodyPivot.add(beltMesh);
+
+            const hipPouch = new THREE.Mesh(
+                new THREE.BoxGeometry(0.07, 0.11, 0.12),
+                m.pouch
+            );
+            hipPouch.position.set(-0.245, 0.84, 0.02);
+            this.bodyPivot.add(hipPouch);
+
+            // --- 2. 頭部、頭套、特勤頭盔與護目鏡 ---
             this.headGroup = new THREE.Group();
             this.headGroup.position.set(0, SOLDIER_SPECS.headCenterY, 0);
             this.bodyPivot.add(this.headGroup);
 
-            const headGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
-            this.headMesh = new THREE.Mesh(headGeo, m.helmet);
+            const balaclavaGeo = new THREE.SphereGeometry(0.135, 18, 16);
+            balaclavaGeo.scale(0.95, 1.12, 1.05);
+            this.headMesh = new THREE.Mesh(balaclavaGeo, m.balaclava);
+            this.headMesh.position.set(0, -0.01, 0);
             this.headMesh.castShadow = true;
             this.headGroup.add(this.headMesh);
 
-            const visorGeo = new THREE.BoxGeometry(0.24, 0.065, 0.04);
-            const visorMesh = new THREE.Mesh(visorGeo, m.visor);
-            visorMesh.position.set(0, 0.01, -0.145);
-            this.headGroup.add(visorMesh);
+            // 特勤頭盔圓頂
+            const helmetDome = new THREE.Mesh(
+                new THREE.SphereGeometry(0.152, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+                m.helmet
+            );
+            helmetDome.position.set(0, 0.025, 0.005);
+            helmetDome.castShadow = true;
+            this.headGroup.add(helmetDome);
 
-            const armGeo = new THREE.BoxGeometry(0.14, 0.52, 0.14);
+            // 頭盔前額夜視儀安裝座（NVG Shroud）
+            const nvgMount = new THREE.Mesh(
+                new THREE.BoxGeometry(0.065, 0.055, 0.035),
+                m.armor
+            );
+            nvgMount.position.set(0, 0.065, -0.142);
+            nvgMount.rotation.x = -0.15;
+            this.headGroup.add(nvgMount);
 
+            // 頭盔側邊耳罩與配件軌
+            for (const side of [-1, 1]) {
+                const earCup = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.052, 0.052, 0.032, 14).rotateZ(Math.PI / 2),
+                    m.armor
+                );
+                earCup.position.set(side * 0.145, -0.005, 0.01);
+                this.headGroup.add(earCup);
+
+                const sideRail = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.018, 0.026, 0.13),
+                    m.pouch
+                );
+                sideRail.position.set(side * 0.152, 0.038, -0.005);
+                this.headGroup.add(sideRail);
+            }
+
+            // 戰術護目鏡
+            const goggleFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(0.23, 0.058, 0.032),
+                m.pouch
+            );
+            goggleFrame.position.set(0, 0.015, -0.128);
+            this.headGroup.add(goggleFrame);
+
+            const goggleLens = new THREE.Mesh(
+                new THREE.BoxGeometry(0.205, 0.042, 0.012),
+                m.visor
+            );
+            goggleLens.position.set(0, 0.015, -0.143);
+            this.headGroup.add(goggleLens);
+
+            const sideIndicator = new THREE.Mesh(
+                new THREE.SphereGeometry(0.011, 8, 8),
+                m.opticDot
+            );
+            sideIndicator.position.set(0.158, 0.042, -0.055);
+            this.headGroup.add(sideIndicator);
+
+            // --- 3. 左臂、右臂與突擊步槍 ---
+            const upperArmGeo = new THREE.BoxGeometry(0.12, 0.28, 0.12);
+            const forearmGeo = new THREE.BoxGeometry(0.11, 0.26, 0.11);
+            const elbowPadGeo = new THREE.BoxGeometry(0.128, 0.08, 0.128);
+            const gloveGeo = new THREE.BoxGeometry(0.105, 0.11, 0.105);
+
+            // 左臂（扶托護木）
             this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.32, 1.38, 0);
-            const lArm = new THREE.Mesh(armGeo, m.limb);
-            lArm.position.set(0, -0.22, -0.06);
-            lArm.rotation.x = -0.55;
-            this.leftArmPivot.add(lArm);
+            this.leftArmPivot.position.set(-0.29, 1.35, 0);
+
+            const lUpper = new THREE.Mesh(upperArmGeo, m.limb);
+            lUpper.position.set(0, -0.13, 0);
+            lUpper.rotation.x = -0.58;
+            lUpper.castShadow = true;
+            this.leftArmPivot.add(lUpper);
+
+            const lElbow = new THREE.Mesh(elbowPadGeo, m.armor);
+            lElbow.position.set(0.01, -0.24, -0.11);
+            this.leftArmPivot.add(lElbow);
+
+            const lFore = new THREE.Mesh(forearmGeo, m.limb);
+            lFore.position.set(0.04, -0.28, -0.24);
+            lFore.rotation.x = -1.12;
+            lFore.rotation.y = 0.22;
+            lFore.castShadow = true;
+            this.leftArmPivot.add(lFore);
+
+            const lGlove = new THREE.Mesh(gloveGeo, m.pouch);
+            lGlove.position.set(0.06, -0.32, -0.36);
+            this.leftArmPivot.add(lGlove);
+
             this.bodyPivot.add(this.leftArmPivot);
 
+            // 右臂 + 戰術突擊步槍
             this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.32, 1.38, 0);
-            const rArm = new THREE.Mesh(armGeo, m.limb);
-            rArm.position.set(0, -0.22, -0.08);
-            rArm.rotation.x = -0.65;
-            this.rightArmPivot.add(rArm);
+            this.rightArmPivot.position.set(0.29, 1.35, 0);
 
-            const rifleGeo = new THREE.BoxGeometry(0.06, 0.08, 0.68);
-            const rifleMesh = new THREE.Mesh(rifleGeo, m.rifle);
-            rifleMesh.position.set(-0.06, -0.34, -0.34);
-            this.rightArmPivot.add(rifleMesh);
+            const rUpper = new THREE.Mesh(upperArmGeo, m.limb);
+            rUpper.position.set(0, -0.13, 0.02);
+            rUpper.rotation.x = -0.45;
+            rUpper.castShadow = true;
+            this.rightArmPivot.add(rUpper);
+
+            const rElbow = new THREE.Mesh(elbowPadGeo, m.armor);
+            rElbow.position.set(0, -0.24, -0.05);
+            this.rightArmPivot.add(rElbow);
+
+            const rFore = new THREE.Mesh(forearmGeo, m.limb);
+            rFore.position.set(-0.02, -0.29, -0.18);
+            rFore.rotation.x = -1.05;
+            rFore.rotation.y = -0.18;
+            rFore.castShadow = true;
+            this.rightArmPivot.add(rFore);
+
+            const rGlove = new THREE.Mesh(gloveGeo, m.pouch);
+            rGlove.position.set(-0.04, -0.32, -0.29);
+            this.rightArmPivot.add(rGlove);
+
+            // 突擊步槍組件（機匣、護木、槍管、瞄具座、槍托、彈匣）
+            const rifleGroup = new THREE.Group();
+            rifleGroup.position.set(-0.06, -0.31, -0.32);
+            rifleGroup.rotation.y = 0.08;
+
+            const receiver = new THREE.Mesh(
+                new THREE.BoxGeometry(0.055, 0.075, 0.26),
+                m.rifle
+            );
+            receiver.castShadow = true;
+            rifleGroup.add(receiver);
+
+            const handguard = new THREE.Mesh(
+                new THREE.BoxGeometry(0.052, 0.062, 0.28),
+                m.armor
+            );
+            handguard.position.set(0, 0.005, -0.25);
+            handguard.castShadow = true;
+            rifleGroup.add(handguard);
+
+            const barrel = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.012, 0.014, 0.20, 10).rotateX(Math.PI / 2),
+                m.rifle
+            );
+            barrel.position.set(0, 0.008, -0.46);
+            rifleGroup.add(barrel);
+
+            const opticBody = new THREE.Mesh(
+                new THREE.BoxGeometry(0.042, 0.036, 0.085),
+                m.pouch
+            );
+            opticBody.position.set(0, 0.054, -0.02);
+            rifleGroup.add(opticBody);
+
+            const stockMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.048, 0.095, 0.18),
+                m.armor
+            );
+            stockMesh.position.set(0, -0.015, 0.20);
+            rifleGroup.add(stockMesh);
+
+            const magMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.036, 0.14, 0.065),
+                m.pouch
+            );
+            magMesh.position.set(0, -0.095, -0.05);
+            magMesh.rotation.x = 0.18;
+            rifleGroup.add(magMesh);
+
+            this.rightArmPivot.add(rifleGroup);
             this.bodyPivot.add(this.rightArmPivot);
 
-            const legGeo = new THREE.BoxGeometry(0.17, 0.78, 0.18);
+            // --- 4. 左右腿、護膝與作戰靴 ---
+            const thighGeo = new THREE.BoxGeometry(0.165, 0.40, 0.175);
+            const shinGeo = new THREE.BoxGeometry(0.145, 0.36, 0.155);
+            const kneePadGeo = new THREE.BoxGeometry(0.155, 0.095, 0.045);
+            const bootGeo = new THREE.BoxGeometry(0.155, 0.11, 0.24);
 
             this.leftLegPivot = new THREE.Group();
-            this.leftLegPivot.position.set(-0.13, 0.82, 0);
-            const lLeg = new THREE.Mesh(legGeo, m.uniform);
-            lLeg.position.set(0, -0.39, 0);
-            lLeg.castShadow = true;
-            this.leftLegPivot.add(lLeg);
+            this.leftLegPivot.position.set(-0.125, 0.82, 0);
+
+            const lThigh = new THREE.Mesh(thighGeo, m.uniform);
+            lThigh.position.set(0, -0.19, 0);
+            lThigh.castShadow = true;
+            this.leftLegPivot.add(lThigh);
+
+            const lKnee = new THREE.Mesh(kneePadGeo, m.armor);
+            lKnee.position.set(0, -0.38, -0.085);
+            this.leftLegPivot.add(lKnee);
+
+            const lShin = new THREE.Mesh(shinGeo, m.uniform);
+            lShin.position.set(0, -0.55, 0);
+            lShin.castShadow = true;
+            this.leftLegPivot.add(lShin);
+
+            const lBoot = new THREE.Mesh(bootGeo, m.pouch);
+            lBoot.position.set(0, -0.765, -0.035);
+            lBoot.castShadow = true;
+            this.leftLegPivot.add(lBoot);
+
             this.bodyPivot.add(this.leftLegPivot);
 
             this.rightLegPivot = new THREE.Group();
-            this.rightLegPivot.position.set(0.13, 0.82, 0);
-            const rLeg = new THREE.Mesh(legGeo, m.uniform);
-            rLeg.position.set(0, -0.39, 0);
-            rLeg.castShadow = true;
-            this.rightLegPivot.add(rLeg);
+            this.rightLegPivot.position.set(0.125, 0.82, 0);
+
+            const rThigh = new THREE.Mesh(thighGeo, m.uniform);
+            rThigh.position.set(0, -0.19, 0);
+            rThigh.castShadow = true;
+            this.rightLegPivot.add(rThigh);
+
+            const rKnee = new THREE.Mesh(kneePadGeo, m.armor);
+            rKnee.position.set(0, -0.38, -0.085);
+            this.rightLegPivot.add(rKnee);
+
+            const rShin = new THREE.Mesh(shinGeo, m.uniform);
+            rShin.position.set(0, -0.55, 0);
+            rShin.castShadow = true;
+            this.rightLegPivot.add(rShin);
+
+            const rBoot = new THREE.Mesh(bootGeo, m.pouch);
+            rBoot.position.set(0, -0.765, -0.035);
+            rBoot.castShadow = true;
+            this.rightLegPivot.add(rBoot);
+
             this.bodyPivot.add(this.rightLegPivot);
+
+            this._flashTargets = [
+                { mesh: this.torsoMesh, origMat: m.uniform },
+                { mesh: carrierFront, origMat: m.armor },
+                { mesh: carrierBack, origMat: m.armor },
+                { mesh: this.headMesh, origMat: m.balaclava },
+                { mesh: helmetDome, origMat: m.helmet }
+            ];
         }
 
         triggerHitFlash() {
             this._hitFlashTimer = 0.09;
-            if (this.torsoMesh && this.materials.hitFlash) {
-                this.torsoMesh.material = this.materials.hitFlash;
+            if (!this.materials || !this.materials.hitFlash) return;
+            for (let i = 0; i < this._flashTargets.length; i = i + 1) {
+                const item = this._flashTargets[i];
+                if (item && item.mesh) {
+                    item.mesh.material = this.materials.hitFlash;
+                }
             }
-            if (this.headMesh && this.materials.hitFlash) {
-                this.headMesh.material = this.materials.hitFlash;
+        }
+
+        _restoreFlashMaterials() {
+            for (let i = 0; i < this._flashTargets.length; i = i + 1) {
+                const item = this._flashTargets[i];
+                if (item && item.mesh && item.origMat) {
+                    item.mesh.material = item.origMat;
+                }
             }
         }
 
@@ -179,8 +442,7 @@
             if (this._hitFlashTimer > 0) {
                 this._hitFlashTimer = Math.max(0, this._hitFlashTimer - dt);
                 if (this._hitFlashTimer <= 0) {
-                    if (this.torsoMesh) this.torsoMesh.material = this.materials.armor;
-                    if (this.headMesh) this.headMesh.material = this.materials.helmet;
+                    this._restoreFlashMaterials();
                 }
             }
 
@@ -272,12 +534,21 @@
 
             const p = SOLDIER_SPECS.palette;
             this._materials = {
-                armor: new THREE.MeshStandardMaterial({ color: p.armor, roughness: 0.58, metalness: 0.35 }),
-                uniform: new THREE.MeshStandardMaterial({ color: p.uniform, roughness: 0.78, metalness: 0.12 }),
-                helmet: new THREE.MeshStandardMaterial({ color: p.helmet, roughness: 0.45, metalness: 0.55 }),
-                visor: new THREE.MeshBasicMaterial({ color: p.visor }),
-                limb: new THREE.MeshStandardMaterial({ color: p.limb, roughness: 0.72, metalness: 0.15 }),
-                rifle: new THREE.MeshStandardMaterial({ color: p.rifle, roughness: 0.35, metalness: 0.82 }),
+                armor: new THREE.MeshStandardMaterial({ color: p.armor, roughness: 0.52, metalness: 0.42 }),
+                uniform: new THREE.MeshStandardMaterial({ color: p.uniform, roughness: 0.76, metalness: 0.14 }),
+                balaclava: new THREE.MeshStandardMaterial({ color: p.balaclava, roughness: 0.85, metalness: 0.08 }),
+                helmet: new THREE.MeshStandardMaterial({ color: p.helmet, roughness: 0.38, metalness: 0.62 }),
+                visor: new THREE.MeshPhysicalMaterial({
+                    color: p.visor,
+                    roughness: 0.14,
+                    metalness: 0.75,
+                    clearcoat: 0.8,
+                    clearcoatRoughness: 0.1
+                }),
+                opticDot: new THREE.MeshBasicMaterial({ color: p.opticDot }),
+                limb: new THREE.MeshStandardMaterial({ color: p.limb, roughness: 0.72, metalness: 0.16 }),
+                pouch: new THREE.MeshStandardMaterial({ color: p.pouch, roughness: 0.65, metalness: 0.25 }),
+                rifle: new THREE.MeshStandardMaterial({ color: p.rifle, roughness: 0.32, metalness: 0.85 }),
                 hitFlash: new THREE.MeshBasicMaterial({ color: p.hitFlash })
             };
 
