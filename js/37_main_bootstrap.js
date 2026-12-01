@@ -194,35 +194,208 @@
             }
         }
 
-        _resolveObstacleCollisionForPos(phys, pos, vel, radius, height) {
-            if (!phys || !pos) return false;
+        _collectCollisionBoxes(phys) {
+            const boxes = [];
+            const seen = new Set();
+
+            const addRawBox = (item) => {
+                if (!item || seen.has(item)) return;
+                seen.add(item);
+
+                if (item.active === false || item.enabled === false || item.isObstacle === false) return;
+
+                let b = item.box || item.aabb || item.bounds || item;
+                if (typeof b.minX === 'number' && typeof b.maxX === 'number' && typeof b.minZ === 'number' && typeof b.maxZ === 'number') {
+                    boxes.push({
+                        minX: b.minX,
+                        maxX: b.maxX,
+                        minY: typeof b.minY === 'number' ? b.minY : -10,
+                        maxY: typeof b.maxY === 'number' ? b.maxY : 50,
+                        minZ: b.minZ,
+                        maxZ: b.maxZ
+                    });
+                    return;
+                }
+
+                const pos = item.position || (item.mesh && item.mesh.position);
+                const size = item.size || item.halfExtents || item.extents;
+                if (pos && typeof pos.x === 'number' && typeof pos.z === 'number') {
+                    if (size) {
+                        const hx = typeof size.x === 'number' ? (size.x > 4 ? size.x * 0.5 : size.x) : 0.6;
+                        const hz = typeof size.z === 'number' ? (size.z > 4 ? size.z * 0.5 : size.z) : 0.6;
+                        const hy = typeof size.y === 'number' ? size.y : 3.0;
+                        const baseY = typeof pos.y === 'number' ? pos.y : 0;
+                        boxes.push({
+                            minX: pos.x - hx,
+                            maxX: pos.x + hx,
+                            minY: baseY,
+                            maxY: baseY + hy,
+                            minZ: pos.z - hz,
+                            maxZ: pos.z + hz
+                        });
+                        return;
+                    }
+                    const rad = typeof item.radius === 'number' ? item.radius : (typeof item.halfExtent === 'number' ? item.halfExtent : 0.55);
+                    const h = typeof item.height === 'number' ? item.height : 2.5;
+                    const baseY = typeof pos.y === 'number' ? pos.y : 0;
+                    boxes.push({
+                        minX: pos.x - rad,
+                        maxX: pos.x + rad,
+                        minY: baseY,
+                        maxY: baseY + h,
+                        minZ: pos.z - rad,
+                        maxZ: pos.z + rad
+                    });
+                }
+            };
+
+            const addCollection = (col) => {
+                if (!col) return;
+                if (Array.isArray(col)) {
+                    for (let i = 0; i < col.length; i = i + 1) {
+                        addRawBox(col[i]);
+                    }
+                } else if (typeof col.forEach === 'function') {
+                    col.forEach((v) => addRawBox(v));
+                }
+            };
+
+            if (phys) {
+                if (typeof phys.getObstacles === 'function') addCollection(phys.getObstacles());
+                if (typeof phys.getColliders === 'function') addCollection(phys.getColliders());
+                if (typeof phys.getBoxes === 'function') addCollection(phys.getBoxes());
+                addCollection(phys.obstacles);
+                addCollection(phys.colliders);
+                addCollection(phys.boxes);
+                addCollection(phys.staticBoxes);
+            }
+
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod) {
+                if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
+                if (typeof bldgMod.getObstacles === 'function') addCollection(bldgMod.getObstacles());
+                if (typeof bldgMod.getBuildings === 'function') addCollection(bldgMod.getBuildings());
+                addCollection(bldgMod.colliders);
+                addCollection(bldgMod.obstacles);
+                addCollection(bldgMod.buildings);
+            }
+
+            const propsMod = TacticalWarfare.MapPropsCovers;
+            if (propsMod) {
+                if (typeof propsMod.getColliders === 'function') addCollection(propsMod.getColliders());
+                if (typeof propsMod.getObstacles === 'function') addCollection(propsMod.getObstacles());
+                if (typeof propsMod.getCovers === 'function') addCollection(propsMod.getCovers());
+                addCollection(propsMod.colliders);
+                addCollection(propsMod.obstacles);
+                addCollection(propsMod.covers);
+            }
+
+            return boxes;
+        }
+
+        _pushCircleOutOfAabb(pos, vel, radius, height, boxes) {
+            if (!pos || !Array.isArray(boxes) || boxes.length === 0) return false;
+            let moved = false;
+            const feetY = typeof pos.y === 'number' ? pos.y : 0;
+            const topY = feetY + (height || 1.84);
+
+            for (let pass = 0; pass < 2; pass = pass + 1) {
+                for (let i = 0; i < boxes.length; i = i + 1) {
+                    const b = boxes[i];
+                    if (topY < b.minY || feetY > b.maxY) continue;
+
+                    const closestX = clamp(pos.x, b.minX, b.maxX);
+                    const closestZ = clamp(pos.z, b.minZ, b.maxZ);
+                    const dx = pos.x - closestX;
+                    const dz = pos.z - closestZ;
+                    const distSq = dx * dx + dz * dz;
+
+                    if (distSq < radius * radius) {
+                        moved = true;
+                        const dist = Math.sqrt(distSq);
+                        let nx = 0;
+                        let nz = 0;
+                        let pen = 0;
+
+                        if (dist > 1e-5) {
+                            nx = dx / dist;
+                            nz = dz / dist;
+                            pen = radius - dist;
+                        } else {
+                            // 圓心已落在包圍盒內部時，往最近的邊界推出
+                            const dLeft = Math.abs(pos.x - b.minX);
+                            const dRight = Math.abs(b.maxX - pos.x);
+                            const dBack = Math.abs(pos.z - b.minZ);
+                            const dFront = Math.abs(b.maxZ - pos.z);
+                            const minEdge = Math.min(dLeft, dRight, dBack, dFront);
+
+                            if (minEdge === dLeft) {
+                                nx = -1;
+                                pen = dLeft + radius;
+                            } else if (minEdge === dRight) {
+                                nx = 1;
+                                pen = dRight + radius;
+                            } else if (minEdge === dBack) {
+                                nz = -1;
+                                pen = dBack + radius;
+                            } else {
+                                nz = 1;
+                                pen = dFront + radius;
+                            }
+                        }
+
+                        pos.x += nx * (pen + 0.004);
+                        pos.z += nz * (pen + 0.004);
+
+                        if (vel && typeof vel.x === 'number' && typeof vel.z === 'number') {
+                            const vn = vel.x * nx + vel.z * nz;
+                            if (vn < 0) {
+                                vel.x -= nx * vn;
+                                vel.z -= nz * vn;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return moved;
+        }
+
+        _resolveObstacleCollisionForPos(phys, pos, vel, radius, height, boxes) {
+            if (!phys && !boxes) return false;
             let adjusted = false;
 
-            if (typeof phys.resolveCircleObstacles === 'function') {
-                const res = phys.resolveCircleObstacles(pos, radius, vel, height || 1.84);
-                if (res && typeof res.x === 'number' && typeof res.z === 'number') {
-                    if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
-                        pos.x = res.x;
-                        pos.z = res.z;
+            if (phys) {
+                if (typeof phys.resolveCircleObstacles === 'function') {
+                    const res = phys.resolveCircleObstacles(pos, radius, vel, height || 1.84);
+                    if (res && typeof res.x === 'number' && typeof res.z === 'number') {
+                        if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
+                            pos.x = res.x;
+                            pos.z = res.z;
+                            adjusted = true;
+                        }
+                    } else if (res === true) {
                         adjusted = true;
                     }
-                } else if (res === true) {
-                    adjusted = true;
-                }
-            } else if (typeof phys.resolveWorldCollision === 'function') {
-                const res = phys.resolveWorldCollision(pos, radius, vel, height || 1.84);
-                if (res && typeof res.x === 'number' && typeof res.z === 'number') {
-                    if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
-                        pos.x = res.x;
-                        pos.z = res.z;
+                } else if (typeof phys.resolveWorldCollision === 'function') {
+                    const res = phys.resolveWorldCollision(pos, radius, vel, height || 1.84);
+                    if (res && typeof res.x === 'number' && typeof res.z === 'number') {
+                        if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
+                            pos.x = res.x;
+                            pos.z = res.z;
+                            adjusted = true;
+                        }
+                    } else if (res === true) {
                         adjusted = true;
                     }
-                } else if (res === true) {
-                    adjusted = true;
+                } else if (typeof phys.pushOutOfObstacles === 'function') {
+                    const moved = phys.pushOutOfObstacles(pos, radius, vel);
+                    if (moved) adjusted = true;
                 }
-            } else if (typeof phys.pushOutOfObstacles === 'function') {
-                const moved = phys.pushOutOfObstacles(pos, radius, vel);
-                if (moved) adjusted = true;
+            }
+
+            if (this._pushCircleOutOfAabb(pos, vel, radius, height || 1.84, boxes)) {
+                adjusted = true;
             }
 
             const groundMod = TacticalWarfare.MapTerrainGround;
@@ -245,11 +418,12 @@
         _resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (!phys || !meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return;
+            if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return;
 
             const allSoldiers = meshMgr.getAllSoldiers();
             if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return;
 
+            const boxes = this._collectCollisionBoxes(phys);
             const aliveSoldiers = [];
             for (let i = 0; i < allSoldiers.length; i = i + 1) {
                 const s = allSoldiers[i];
@@ -266,8 +440,8 @@
             const playerVel = (moveRes && moveRes.velocity)
                 || (playerMod && playerMod.velocity)
                 || null;
-            const playerRadius = (phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
-            const enemyRadius = (phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48;
+            const playerRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
+            const enemyRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48;
 
             let playerMoved = false;
             const prevPX = playerPos ? playerPos.x : 0;
@@ -281,7 +455,7 @@
                 const prevAX = posA.x;
                 const prevAZ = posA.z;
 
-                if (typeof phys.resolveEntityPairSeparation === 'function' && playerPos) {
+                if (phys && typeof phys.resolveEntityPairSeparation === 'function' && playerPos) {
                     const hitPlayer = phys.resolveEntityPairSeparation(
                         playerPos,
                         playerVel,
@@ -304,7 +478,7 @@
                     const prevBX = posB.x;
                     const prevBZ = posB.z;
 
-                    if (typeof phys.resolveEntityPairSeparation === 'function') {
+                    if (phys && typeof phys.resolveEntityPairSeparation === 'function') {
                         phys.resolveEntityPairSeparation(
                             posA,
                             velA,
@@ -316,14 +490,14 @@
                         );
                     }
 
-                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.84);
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.84, boxes);
                     if (obsB || posB.x !== prevBX || posB.z !== prevBZ) {
                         this._syncEnemyMeshPosition(sB, posB);
                         this._writeBackEnemyPositionToSources(sB.id, posB);
                     }
                 }
 
-                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.84);
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.84, boxes);
                 if (obsA || posA.x !== prevAX || posA.z !== prevAZ) {
                     this._syncEnemyMeshPosition(sA, posA);
                     this._writeBackEnemyPositionToSources(sA.id, posA);
