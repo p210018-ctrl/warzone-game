@@ -1,7 +1,8 @@
 /**
  * ============================================================================
  * 26_enemy_soldier_mesh.js
- * 寫實平滑關節過渡（移除球狀關節）與立體分件作戰靴建模
+ * FMA 頭盔全配件（側導軌/電筒/線材/電池包/雙筒夜視儀）、前後相連戰術背心、
+ * 一體化戰術腰掛與貼合肩甲重做版
  * ============================================================================
  */
 (function (global) {
@@ -17,33 +18,39 @@
     const GameState = TacticalWarfare.GameState;
 
     const SOLDIER_SPECS = Object.freeze({
-        radius: 0.44,
-        totalHeight: 1.84,
-        headCenterY: 1.58,
-        headRadius: 0.18,
-        torsoCenterY: 1.13,
-        torsoHalfHeight: 0.35,
+        radius: 0.46,
+        totalHeight: 1.92,
+        headCenterY: 1.65,
+        headRadius: 0.19,
+        torsoCenterY: 1.18,
+        torsoHalfHeight: 0.37,
         palette: Object.freeze({
-            armorOlive: 0x555d3f,
-            armorTan: 0x7b6847,
-            uniformCharcoal: 0x252320,
-            uniformSlate: 0x2f2c28,
-            balaclava: 0x181614,
-            helmetOlive: 0x3d4330,
-            helmetTan: 0x6c5b3f,
-            nvgHousing: 0x2c2924,
-            nvgOptic: 0x23584b,
-            goggleFrame: 0x201d1a,
-            goggleAmber: 0xc58723,
-            pouchDark: 0x2d2821,
-            pouchTan: 0x675539,
-            gloveDark: 0x211f1c,
-            gloveArmor: 0x5c4e36,
-            bootUpper: 0x2b2620,
-            bootToe: 0x3b342a,
-            bootMidsole: 0x22201d,
-            bootSole: 0x141311,
+            armorOlive: 0x4f573b,
+            armorTan: 0x766445,
+            vestShell: 0x3b3831,
+            vestWebbing: 0x5c5342,
+            uniformCharcoal: 0x23211e,
+            uniformSlate: 0x2d2a26,
+            balaclava: 0x161412,
+            helmetOlive: 0x3a402e,
+            helmetTan: 0x6b5a3e,
+            railBlack: 0x1d1f22,
+            nvgHousing: 0x25272b,
+            nvgAccent: 0x3a3e45,
+            nvgOptic: 0x1f594b,
+            goggleFrame: 0x1d1b18,
+            goggleAmber: 0xc98922,
+            pouchDark: 0x2a2620,
+            pouchTan: 0x665438,
+            gloveDark: 0x1f1d1a,
+            gloveArmor: 0x5a4c35,
+            bootUpper: 0x28241e,
+            bootToe: 0x383228,
+            bootMidsole: 0x201e1b,
+            bootSole: 0x131210,
             bootLace: 0x9c8b70,
+            cableDark: 0x151618,
+            flashlightBeam: 0xffe8a3,
             m4Receiver: 0x22252a,
             m4SandRail: 0xb58f57,
             m4Barrel: 0x343942,
@@ -328,6 +335,27 @@
             side: ThreeMod.DoubleSide
         });
 
+        const vestShellMat = new ThreeMod.MeshStandardMaterial({
+            map: vestTex.map,
+            normalMap: vestTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.45, 1.45),
+            roughnessMap: vestTex.roughnessMap,
+            color: p.vestShell,
+            roughness: 0.72,
+            metalness: 0.18,
+            side: ThreeMod.DoubleSide
+        });
+
+        const vestWebbingMat = new ThreeMod.MeshStandardMaterial({
+            map: vestTex.map,
+            normalMap: vestTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.3, 1.3),
+            color: p.vestWebbing,
+            roughness: 0.62,
+            metalness: 0.24,
+            side: ThreeMod.DoubleSide
+        });
+
         const armorOliveMat = new ThreeMod.MeshStandardMaterial({
             map: vestTex.map,
             normalMap: vestTex.normalMap,
@@ -353,10 +381,10 @@
         const helmetMat = new ThreeMod.MeshStandardMaterial({
             map: vestTex.map,
             normalMap: vestTex.normalMap,
-            normalScale: new ThreeMod.Vector2(1.3, 1.3),
+            normalScale: new ThreeMod.Vector2(1.35, 1.35),
             color: p.helmetOlive,
-            roughness: 0.5,
-            metalness: 0.42,
+            roughness: 0.48,
+            metalness: 0.44,
             side: ThreeMod.DoubleSide
         });
 
@@ -367,25 +395,37 @@
             metalness: 0.36
         });
 
+        const railBlackMat = new ThreeMod.MeshStandardMaterial({
+            color: p.railBlack,
+            roughness: 0.34,
+            metalness: 0.82
+        });
+
         const nvgHousingMat = new ThreeMod.MeshStandardMaterial({
             color: p.nvgHousing,
-            roughness: 0.36,
-            metalness: 0.78
+            roughness: 0.32,
+            metalness: 0.82
+        });
+
+        const nvgAccentMat = new ThreeMod.MeshStandardMaterial({
+            color: p.nvgAccent,
+            roughness: 0.28,
+            metalness: 0.88
         });
 
         const nvgOpticMat = new ThreeMod.MeshPhysicalMaterial({
             color: p.nvgOptic,
-            emissive: 0x0b261f,
-            emissiveIntensity: 0.4,
-            roughness: 0.1,
-            metalness: 0.88,
-            clearcoat: 0.92
+            emissive: 0x0d3329,
+            emissiveIntensity: 0.48,
+            roughness: 0.08,
+            metalness: 0.9,
+            clearcoat: 0.95
         });
 
         const goggleFrameMat = new ThreeMod.MeshStandardMaterial({
             color: p.goggleFrame,
-            roughness: 0.54,
-            metalness: 0.28
+            roughness: 0.52,
+            metalness: 0.3
         });
 
         const goggleAmberMat = new ThreeMod.MeshPhysicalMaterial({
@@ -472,6 +512,16 @@
             metalness: 0.1
         });
 
+        const cableDarkMat = new ThreeMod.MeshStandardMaterial({
+            color: p.cableDark,
+            roughness: 0.48,
+            metalness: 0.22
+        });
+
+        const flashlightBeamMat = new ThreeMod.MeshBasicMaterial({
+            color: p.flashlightBeam
+        });
+
         const m4ReceiverMat = new ThreeMod.MeshStandardMaterial({
             color: p.m4Receiver,
             roughness: 0.32,
@@ -503,11 +553,15 @@
             uniformMat,
             sleeveMat,
             balaclavaMat,
+            vestShellMat,
+            vestWebbingMat,
             armorOliveMat,
             armorTanMat,
             helmetMat,
             helmetTanMat,
+            railBlackMat,
             nvgHousingMat,
+            nvgAccentMat,
             nvgOpticMat,
             goggleFrameMat,
             goggleAmberMat,
@@ -520,6 +574,8 @@
             bootMidsoleMat,
             bootSoleMat,
             bootLaceMat,
+            cableDarkMat,
+            flashlightBeamMat,
             m4ReceiverMat,
             m4SandRailMat,
             m4BarrelMat,
@@ -531,11 +587,15 @@
             uniform: uniformMat,
             sleeve: sleeveMat,
             balaclava: balaclavaMat,
+            vestShell: vestShellMat,
+            vestWebbing: vestWebbingMat,
             armorOlive: armorOliveMat,
             armorTan: armorTanMat,
             helmet: helmetMat,
             helmetTan: helmetTanMat,
+            railBlack: railBlackMat,
             nvgHousing: nvgHousingMat,
+            nvgAccent: nvgAccentMat,
             nvgOptic: nvgOpticMat,
             goggleFrame: goggleFrameMat,
             goggleAmber: goggleAmberMat,
@@ -548,6 +608,8 @@
             bootMidsole: bootMidsoleMat,
             bootSole: bootSoleMat,
             bootLace: bootLaceMat,
+            cableDark: cableDarkMat,
+            flashlightBeam: flashlightBeamMat,
             m4Receiver: m4ReceiverMat,
             m4SandRail: m4SandRailMat,
             m4Barrel: m4BarrelMat,
@@ -556,7 +618,139 @@
         };
     }
 
-    // 連續一體式作戰靴本體（從腳跟跟腱、足弓、腳背到圓潤鞋頭一氣呵成，不再用球或方塊硬湊）
+    // 前後左右環繞包覆的戰術背心本體（Plate Carrier 胸板、背板與兩側腰封一體成形）
+    function createWrapAroundVestGeo(ThreeMod, geoBucket) {
+        const nu = 28;
+        const nv = 48;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+
+        for (let i = 0; i < nu; i++) {
+            const t = i / (nu - 1);
+            const yPos = lerpNum(-0.24, 0.24, t);
+
+            // 背心上下收口與胸部／背部插板輪廓
+            const topShoulderCut = t > 0.82 ? lerpNum(1.0, 0.68, (t - 0.82) / 0.18) : 1.0;
+            const botHemCut = t < 0.16 ? lerpNum(0.92, 1.0, t / 0.16) : 1.0;
+
+            for (let j = 0; j < nv; j++) {
+                const th = (j / nv) * Math.PI * 2.0;
+                const cosT = Math.cos(th); // 側向（+X 右 / -X 左）
+                const sinT = Math.sin(th); // sinT < 0 為前胸，sinT > 0 為後背
+
+                // 前後防彈插板厚度隆起，側面腰封貼合腰圍
+                const frontBulge = sinT < -0.1 ? Math.pow(-sinT, 1.25) * 0.024 * Math.sin(clampNum((t - 0.08) / 0.84, 0, 1) * Math.PI) : 0;
+                const backBulge = sinT > 0.1 ? Math.pow(sinT, 1.25) * 0.022 * Math.sin(clampNum((t - 0.08) / 0.84, 0, 1) * Math.PI) : 0;
+                const sideCummerbund = Math.abs(cosT) > 0.55 ? 0.008 * Math.sin(t * 28.0) : 0;
+
+                const rx = (0.214 * topShoulderCut * botHemCut + sideCummerbund) * cosT;
+                const rz = (0.162 * topShoulderCut * botHemCut + frontBulge + backBulge) * sinT;
+
+                const vIdx = i * nv + j;
+                positions[vIdx * 3] = rx;
+                positions[vIdx * 3 + 1] = yPos;
+                positions[vIdx * 3 + 2] = rz;
+
+                uvs[vIdx * 2] = j / nv;
+                uvs[vIdx * 2 + 1] = t;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv; j++) {
+                const jn = (j + 1) % nv;
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + jn;
+                const d = i * nv + jn;
+                indices.push(a, d, b, b, d, c);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    // 貼合肩部與袖口的弧形作戰肩甲（不再是突出的大球）
+    function createContouredShoulderPauldronGeo(ThreeMod, geoBucket, sideSign) {
+        const nu = 16;
+        const nv = 22;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+        const sgn = sideSign >= 0 ? 1 : -1;
+
+        for (let i = 0; i < nu; i++) {
+            const v = i / (nu - 1); // 0 上緣肩線 -> 1 下緣袖口包覆
+            const y = lerpNum(0.036, -0.072, v);
+            const rOuter = lerpNum(0.066, 0.056, v) * (1.0 - 0.08 * Math.pow(v - 0.4, 2));
+            const rInner = rOuter - 0.012;
+
+            for (let j = 0; j < nv; j++) {
+                const u = j / (nv - 1);
+                // 弧度包覆肩膀外側、前側與後側（避開內側腋下）
+                const ang = sgn * lerpNum(-1.15, 1.15, u);
+                const rib = 0.0022 * Math.sin(v * 22.0 + u * 6.0);
+
+                const x = sgn * Math.cos(ang * 0.65) * (rOuter + rib) * 0.85;
+                const z = Math.sin(ang) * (rOuter + rib) * 0.92;
+
+                const vIdx = i * nv + j;
+                positions[vIdx * 3] = x;
+                positions[vIdx * 3 + 1] = y;
+                positions[vIdx * 3 + 2] = z;
+
+                uvs[vIdx * 2] = u;
+                uvs[vIdx * 2 + 1] = v;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv - 1; j++) {
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + (j + 1);
+                const d = i * nv + (j + 1);
+                indices.push(a, d, b, b, d, c);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    // 貼合頭盔側面的 FMA 弧形導軌（ARC Rail）
+    function createFmaSideRailGeo(ThreeMod, geoBucket, sideSign) {
+        const sgn = sideSign >= 0 ? 1 : -1;
+        const pts = [];
+        const steps = 14;
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const ang = lerpNum(-0.62, 0.58, t);
+            const y = 0.032 + 0.014 * Math.sin(t * Math.PI);
+            const x = sgn * (0.146 * Math.cos(ang * 0.35));
+            const z = 0.012 + 0.148 * Math.sin(ang);
+            pts.push(new ThreeMod.Vector3(x, y, z));
+        }
+        const curve = new ThreeMod.CatmullRomCurve3(pts);
+        const geo = new ThreeMod.TubeGeometry(curve, 16, 0.011, 8, false);
+        geo.scale(0.85, 1.25, 1.0);
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    // 連續一體式作戰靴本體
     function createSculptedCombatBootGeo(ThreeMod, geoBucket) {
         const nu = 28;
         const nv = 32;
@@ -564,18 +758,15 @@
         const uvs = new Float32Array(nu * nv * 2);
         const indices = [];
 
-        // s 從 0（腳後跟最尾端 z = +0.068）到 1（鞋頭最前端 z = -0.172）
         for (let i = 0; i < nu; i++) {
             const s = i / (nu - 1);
             const zCenter = lerpNum(0.068, -0.172, s);
 
-            // 腳掌寬度曲線：後跟圓收 -> 足弓微收 -> 前掌微寬 -> 鞋頭圓弧收攏
             const heelRound = Math.sin(clampNum(s / 0.22, 0, 1) * Math.PI * 0.5);
             const toeRound = Math.cos(clampNum((s - 0.68) / 0.32, 0, 1) * Math.PI * 0.5);
             const archDip = 1.0 - 0.08 * Math.exp(-Math.pow((s - 0.42) / 0.14, 2));
             const halfW = 0.052 * (0.45 + 0.55 * heelRound) * toeRound * archDip;
 
-            // 鞋高曲線：後跟鞋口高 -> 足弓與腳背斜坡 -> 鞋頭低平圓弧
             const collarHeight = lerpNum(0.088, 0.036, smoothstepNum(0.12, 0.72, s));
             const toeCapLift = 0.008 * Math.sin(clampNum((s - 0.55) / 0.45, 0, 1) * Math.PI);
             const topY = collarHeight + toeCapLift;
@@ -587,11 +778,9 @@
                 const cosT = Math.cos(th);
                 const sinT = Math.sin(th);
 
-                // sinT > 0 為上半鞋面（腳背／鞋口），sinT < 0 為下半側壁與底面
                 const yMid = (topY + botY) * 0.5;
                 const yHalf = Math.max(0.008, (topY - botY) * 0.5);
 
-                // 腳背中央微拱起，左右側壁略外鼓
                 const instepRidge = (sinT > 0 ? Math.pow(sinT, 1.35) * 0.011 * (1.0 - 0.4 * Math.abs(s - 0.48)) : 0);
                 const sideBulge = Math.abs(cosT) * 0.004 * Math.sin(s * Math.PI);
                 const crease = 0.0014 * Math.sin(s * 34.0 + cosT * 5.0);
@@ -621,7 +810,6 @@
             }
         }
 
-        // 前後端面封口，確保任何角度都完整封閉
         const frontCenterIdx = nu * nv;
         const backCenterIdx = nu * nv + 1;
         const posArr = new Float32Array((nu * nv + 2) * 3);
@@ -657,7 +845,6 @@
         return geo;
     }
 
-    // 貼合鞋底形狀的流線外底與中底（使用圓潤輪廓擠出並加高前端上翹防撞邊）
     function createBootSoleContourGeo(ThreeMod, geoBucket, scaleW, extraThickness) {
         const shape = new ThreeMod.Shape();
         const w = 0.054 * (scaleW || 1.0);
@@ -686,7 +873,6 @@
         return geo;
     }
 
-    // 寫實關節過渡段（不以球體硬塞，改用平滑收束與微摺皺的連續過渡段連接上下肢）
     function createSmoothJointTransitionGeo(ThreeMod, geoBucket, radiusBase, length, seedOffset) {
         const nu = 18;
         const nv = 24;
@@ -698,7 +884,6 @@
         for (let i = 0; i < nu; i++) {
             const t = i / (nu - 1);
             const y = (t - 0.5) * length;
-            // 中段微微收束或自然過渡，兩端平滑接縫
             const pinch = 1.0 - 0.07 * Math.sin(t * Math.PI);
             const r = radiusBase * pinch;
 
@@ -748,14 +933,14 @@
 
         for (let i = 0; i < nu; i++) {
             const t = i / (nu - 1);
-            const yPos = (t - 0.5) * 0.64;
+            const yPos = (t - 0.5) * 0.66;
 
-            const waistPinch = 1.0 - 0.11 * Math.exp(-Math.pow((t - 0.32) / 0.15, 2));
-            const chestExpand = 1.0 + 0.19 * Math.exp(-Math.pow((t - 0.72) / 0.18, 2));
-            const shoulderTaper = t > 0.84 ? lerpNum(1.0, 0.56, (t - 0.84) / 0.16) : 1.0;
+            const waistPinch = 1.0 - 0.10 * Math.exp(-Math.pow((t - 0.32) / 0.15, 2));
+            const chestExpand = 1.0 + 0.18 * Math.exp(-Math.pow((t - 0.72) / 0.18, 2));
+            const shoulderTaper = t > 0.84 ? lerpNum(1.0, 0.58, (t - 0.84) / 0.16) : 1.0;
 
-            const rxBase = 0.202 * waistPinch * chestExpand * shoulderTaper;
-            const rzBase = 0.148 * waistPinch * (1.0 + 0.15 * Math.sin(t * Math.PI)) * shoulderTaper;
+            const rxBase = 0.206 * waistPinch * chestExpand * shoulderTaper;
+            const rzBase = 0.152 * waistPinch * (1.0 + 0.15 * Math.sin(t * Math.PI)) * shoulderTaper;
 
             for (let j = 0; j < nv; j++) {
                 const th = (j / nv) * Math.PI * 2.0;
@@ -763,13 +948,13 @@
                 const sinT = Math.sin(th);
 
                 const pecSculpt = (sinT < -0.18 && t > 0.52 && t < 0.86)
-                    ? 0.013 * Math.cos(cosT * 1.55) * Math.sin(((t - 0.52) / 0.34) * Math.PI)
+                    ? 0.012 * Math.cos(cosT * 1.55) * Math.sin(((t - 0.52) / 0.34) * Math.PI)
                     : 0;
 
                 const waistCrease = Math.exp(-Math.pow((t - 0.26) / 0.14, 2))
-                    * (0.008 * Math.sin(th * 6.0 + t * 22.0) + 0.005 * Math.cos(th * 9.0 - t * 14.0));
+                    * (0.007 * Math.sin(th * 6.0 + t * 22.0) + 0.005 * Math.cos(th * 9.0 - t * 14.0));
                 const sideFold = Math.abs(cosT) * (0.005 * Math.sin(t * 34.0 + th * 3.0));
-                const asymNoise = (fbm2D(cosT * 2.4 + 2.0, t * 5.2, 1103, 3) - 0.5) * 0.009;
+                const asymNoise = (fbm2D(cosT * 2.4 + 2.0, t * 5.2, 1103, 3) - 0.5) * 0.008;
 
                 const radialDelta = pecSculpt + waistCrease + sideFold + asymNoise;
                 const vIdx = i * nv + j;
@@ -1009,30 +1194,32 @@
 
     function createEnemyGeometriesBundle(ThreeMod, geoBucket) {
         const torsoGeo = createWrinkledTorsoGeo(ThreeMod, geoBucket);
+        const wrapVestGeo = createWrapAroundVestGeo(ThreeMod, geoBucket);
 
-        const lUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.25, 0.062, 0.056, 0.052, 0.048, 1);
-        const rUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.25, 0.061, 0.055, 0.051, 0.047, 2);
-        const lForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.23, 0.052, 0.047, 0.040, 0.036, 3);
-        const rForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.23, 0.051, 0.046, 0.039, 0.035, 4);
+        const lShoulderPauldronGeo = createContouredShoulderPauldronGeo(ThreeMod, geoBucket, -1);
+        const rShoulderPauldronGeo = createContouredShoulderPauldronGeo(ThreeMod, geoBucket, 1);
 
-        const lThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.37, 0.088, 0.080, 0.072, 0.066, 5);
-        const rThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.37, 0.087, 0.079, 0.071, 0.065, 6);
-        const lShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.33, 0.068, 0.063, 0.050, 0.047, 7);
-        const rShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.33, 0.067, 0.062, 0.049, 0.046, 8);
+        const lFmaRailGeo = createFmaSideRailGeo(ThreeMod, geoBucket, -1);
+        const rFmaRailGeo = createFmaSideRailGeo(ThreeMod, geoBucket, 1);
 
-        // 寫實關節過渡段（取代整顆球連接）
+        const lUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.25, 0.064, 0.058, 0.053, 0.049, 1);
+        const rUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.25, 0.063, 0.057, 0.052, 0.048, 2);
+        const lForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.23, 0.053, 0.048, 0.041, 0.037, 3);
+        const rForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.23, 0.052, 0.047, 0.040, 0.036, 4);
+
+        const lThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.37, 0.090, 0.082, 0.074, 0.068, 5);
+        const rThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.37, 0.089, 0.081, 0.073, 0.067, 6);
+        const lShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.33, 0.069, 0.064, 0.051, 0.048, 7);
+        const rShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.33, 0.068, 0.063, 0.050, 0.047, 8);
+
         const elbowTransitionGeo = createSmoothJointTransitionGeo(ThreeMod, geoBucket, 0.049, 0.065, 11);
         const kneeTransitionGeo = createSmoothJointTransitionGeo(ThreeMod, geoBucket, 0.065, 0.085, 23);
 
-        // 分體式護肘／護膝硬殼（貼合前側，不再是一顆完整球體）
         const elbowCapGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.058, 0.056, 0.052, Math.PI * 0.68, Math.PI, 0.0015);
         const kneeCapGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.092, 0.098, 0.072, Math.PI * 0.72, Math.PI, 0.002);
 
-        const frontPlateGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.33, 0.34, 0.225, Math.PI * 0.72, Math.PI, 0.0025);
-        const backPlateGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.34, 0.36, 0.222, Math.PI * 0.74, 0, 0.0025);
         const groinApronGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.17, 0.13, 0.165, Math.PI * 0.46, Math.PI, 0.004);
 
-        // 立體分件作戰靴：一體式塑形靴身 + 分層中底與外底 + 鞋跟護片 + 鞋舌與鞋帶
         const bootBodyGeo = createSculptedCombatBootGeo(ThreeMod, geoBucket);
         const bootMidsoleGeo = createBootSoleContourGeo(ThreeMod, geoBucket, 1.0, 0.011);
         const bootOutsoleGeo = createBootSoleContourGeo(ThreeMod, geoBucket, 1.04, 0.010);
@@ -1046,6 +1233,11 @@
 
         geoBucket.push(
             torsoGeo,
+            wrapVestGeo,
+            lShoulderPauldronGeo,
+            rShoulderPauldronGeo,
+            lFmaRailGeo,
+            rFmaRailGeo,
             lUpperArmGeo,
             rUpperArmGeo,
             lForearmGeo,
@@ -1058,8 +1250,6 @@
             kneeTransitionGeo,
             elbowCapGeo,
             kneeCapGeo,
-            frontPlateGeo,
-            backPlateGeo,
             groinApronGeo,
             bootBodyGeo,
             bootMidsoleGeo,
@@ -1074,6 +1264,11 @@
 
         return {
             torsoGeo: torsoGeo,
+            wrapVestGeo: wrapVestGeo,
+            lShoulderPauldronGeo: lShoulderPauldronGeo,
+            rShoulderPauldronGeo: rShoulderPauldronGeo,
+            lFmaRailGeo: lFmaRailGeo,
+            rFmaRailGeo: rFmaRailGeo,
             lUpperArmGeo: lUpperArmGeo,
             rUpperArmGeo: rUpperArmGeo,
             lForearmGeo: lForearmGeo,
@@ -1086,8 +1281,6 @@
             kneeTransitionGeo: kneeTransitionGeo,
             elbowCapGeo: elbowCapGeo,
             kneeCapGeo: kneeCapGeo,
-            frontPlateGeo: frontPlateGeo,
-            backPlateGeo: backPlateGeo,
             groinApronGeo: groinApronGeo,
             bootBodyGeo: bootBodyGeo,
             bootMidsoleGeo: bootMidsoleGeo,
@@ -1101,7 +1294,6 @@
         };
     }
 
-    // 完整立體作戰靴組件（外底、中底、塑形靴身、後跟護片、鞋舌、鞋眼扣與鞋帶）
     function buildCompleteCombatBoot(ThreeMod, legPivot, g, m) {
         const bootRoot = new ThreeMod.Group();
         bootRoot.position.set(0, -0.71, 0);
@@ -1146,7 +1338,7 @@
 
     function buildSculptedHand(ThreeMod, parentGroup, sideSign, geos, mats, gripCurl) {
         const handGroup = new ThreeMod.Group();
-        handGroup.scale.set(1.04, 1.04, 1.04);
+        handGroup.scale.set(1.06, 1.06, 1.06);
         parentGroup.add(handGroup);
 
         const cuffBand = new ThreeMod.Mesh(
@@ -1376,6 +1568,8 @@
 
             this.rootGroup = new THREE.Group();
             this.rootGroup.name = 'EnemySoldier_' + this.id;
+            // 整體模型比例微放大（1.08x），使 FMA 頭盔配件、戰術背心與腰掛細節更清晰
+            this.rootGroup.scale.set(1.08, 1.08, 1.08);
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
 
@@ -1394,13 +1588,32 @@
             const m = this.materials;
             const g = this.geometries;
 
-            // --- 1. 褶皺軀幹、護領、防彈插板、MOLLE 織帶、戰術袋與扣具細節 ---
+            // --- 1. 褶皺軀幹、前後相連戰術背心、雙肩寬帶、MOLLE 織帶與一體化戰術腰掛 ---
             this.torsoMesh = new THREE.Mesh(g.torsoGeo, m.uniform);
             this.torsoMesh.position.set(0, 1.13, 0);
             this.torsoMesh.castShadow = true;
             this.torsoMesh.receiveShadow = true;
             this.bodyPivot.add(this.torsoMesh);
 
+            // 前後左右環繞包覆的戰術背心主體（胸板＋背板＋側腰封一體連接）
+            const wrapVest = new THREE.Mesh(g.wrapVestGeo, m.vestShell);
+            wrapVest.position.set(0, 1.16, 0);
+            wrapVest.castShadow = true;
+            wrapVest.receiveShadow = true;
+            this.bodyPivot.add(wrapVest);
+
+            // 背心前後上下緣補強包邊
+            for (const yEdge of [0.92, 1.40]) {
+                const vestTrim = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.214, 0.214, 0.016, 28, 1, true),
+                    m.vestWebbing
+                );
+                vestTrim.scale.set(1.01, 1.0, 0.82);
+                vestTrim.position.set(0, yEdge, 0);
+                this.bodyPivot.add(vestTrim);
+            }
+
+            // 護領與頸部皺褶
             const neckMesh = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.074, 0.092, 0.13, 18),
                 m.balaclava
@@ -1411,172 +1624,174 @@
             for (let c = 0; c < 3; c++) {
                 const foldRing = new THREE.Mesh(
                     new THREE.TorusGeometry(0.095 - c * 0.004, 0.011, 10, 22).rotateX(Math.PI / 2),
-                    c === 0 ? m.armorTan : m.balaclava
+                    c === 0 ? m.vestWebbing : m.balaclava
                 );
                 foldRing.position.set(0, 1.41 + c * 0.016, 0.004);
                 foldRing.rotation.z = (c - 1) * 0.04;
                 this.bodyPivot.add(foldRing);
             }
 
-            const frontPlate = new THREE.Mesh(g.frontPlateGeo, m.armorOlive);
-            frontPlate.position.set(0, 1.21, -0.006);
-            frontPlate.castShadow = true;
-            this.bodyPivot.add(frontPlate);
+            // 胸前 MOLLE 織帶排與戰術行政袋／魔鬼氈章細節
+            for (let row = 0; row < 4; row++) {
+                const molleFront = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.26, 0.011, 0.012),
+                    m.vestWebbing
+                );
+                molleFront.position.set(0, 1.12 + row * 0.036, -0.184);
+                this.bodyPivot.add(molleFront);
 
-            const plateTopTrim = new THREE.Mesh(
-                new THREE.BoxGeometry(0.24, 0.014, 0.016),
+                const molleBack = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.26, 0.011, 0.012),
+                    m.vestWebbing
+                );
+                molleBack.position.set(0, 1.12 + row * 0.036, 0.184);
+                this.bodyPivot.add(molleBack);
+            }
+
+            // 胸前中央行政袋＋圓形／方型特勤章
+            const adminPouch = new THREE.Mesh(
+                new THREE.BoxGeometry(0.118, 0.105, 0.026),
+                m.pouchTan
+            );
+            adminPouch.position.set(0, 1.285, -0.188);
+            this.bodyPivot.add(adminPouch);
+
+            const unitPatch = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.036, 0.036, 0.008, 20).rotateX(Math.PI / 2),
+                m.pouchDark
+            );
+            unitPatch.position.set(0, 1.285, -0.203);
+            this.bodyPivot.add(unitPatch);
+
+            const patchRing = new THREE.Mesh(
+                new THREE.TorusGeometry(0.034, 0.004, 8, 20),
                 m.armorTan
             );
-            plateTopTrim.position.set(0, 1.375, -0.172);
-            this.bodyPivot.add(plateTopTrim);
+            patchRing.position.set(0, 1.285, -0.207);
+            this.bodyPivot.add(patchRing);
 
-            const plateBotTrim = new THREE.Mesh(
-                new THREE.BoxGeometry(0.26, 0.014, 0.016),
-                m.armorTan
-            );
-            plateBotTrim.position.set(0, 1.045, -0.176);
-            this.bodyPivot.add(plateBotTrim);
+            // 左右雙肩寬幅肩帶（連接胸板與背板）＋快拆扣具＋PTT 無線電線材
+            for (const side of [-1, 1]) {
+                const shoulderStrap = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.066, 0.022, 0.34),
+                    m.vestWebbing
+                );
+                shoulderStrap.position.set(side * 0.116, 1.402, 0.0);
+                shoulderStrap.rotation.z = side * 0.14;
+                this.bodyPivot.add(shoulderStrap);
 
-            const backPlate = new THREE.Mesh(g.backPlateGeo, m.armorOlive);
-            backPlate.position.set(0, 1.21, 0.008);
-            backPlate.castShadow = true;
-            this.bodyPivot.add(backPlate);
-
-            for (let row = 0; row < 3; row++) {
-                const molleStrip = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.28, 0.012, 0.014),
+                const quickBuckle = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.068, 0.026, 0.042),
                     m.armorTan
                 );
-                molleStrip.position.set(0, 1.24 + row * 0.032, -0.175);
-                this.bodyPivot.add(molleStrip);
+                quickBuckle.position.set(side * 0.116, 1.396, -0.095);
+                quickBuckle.rotation.z = side * 0.14;
+                this.bodyPivot.add(quickBuckle);
+
+                // 側腰封 MOLLE 彈匣／無線電包（直接附著於環繞背心側圍）
+                const sidePouch = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.034, 0.126, 0.064),
+                    side > 0 ? m.pouchTan : m.pouchDark
+                );
+                sidePouch.position.set(side * 0.216, 1.135, -0.024);
+                sidePouch.rotation.y = side * 0.25;
+                this.bodyPivot.add(sidePouch);
             }
 
-            for (const side of [-1, 1]) {
-                const buckle = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.056, 0.022, 0.096),
-                    side > 0 ? m.armorTan : m.pouchTan
-                );
-                buckle.position.set(side * 0.118, 1.388, -0.018);
-                buckle.rotation.set(side * 0.03, 0, side * 0.22);
-                this.bodyPivot.add(buckle);
-
-                const deltoidPad = new THREE.Mesh(
-                    new THREE.SphereGeometry(0.076, 18, 14),
-                    side > 0 ? m.armorTan : m.armorOlive
-                );
-                deltoidPad.scale.set(1.04, 0.76, 0.92);
-                deltoidPad.position.set(side * 0.236, 1.335, side > 0 ? -0.006 : 0.004);
-                deltoidPad.castShadow = true;
-                this.bodyPivot.add(deltoidPad);
-
-                const deltoidTrim = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.066, 0.008, 10, 20).rotateY(Math.PI / 2),
-                    side > 0 ? m.armorOlive : m.armorTan
-                );
-                deltoidTrim.scale.set(0.92, 0.76, 1.0);
-                deltoidTrim.position.set(side * 0.240, 1.332, side > 0 ? -0.006 : 0.004);
-                this.bodyPivot.add(deltoidTrim);
-
-                const vestSideMag = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.032, 0.116, 0.056),
-                    side > 0 ? m.pouchDark : m.pouchTan
-                );
-                vestSideMag.position.set(side * 0.214, 1.12, side > 0 ? -0.048 : -0.036);
-                vestSideMag.rotation.set(side * 0.04, side * 0.35, -side * 0.03);
-                this.bodyPivot.add(vestSideMag);
-            }
-
-            const chestOffsets = [-0.155, -0.052, 0.054, 0.156];
+            // 胸前彈匣袋排
+            const chestOffsets = [-0.148, -0.050, 0.050, 0.148];
             for (let i = 0; i < chestOffsets.length; i++) {
                 const xOff = chestOffsets[i];
-                const yShift = (i % 2 === 0 ? 0.005 : -0.004);
                 const magPouch = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.043, 0.128, 0.034),
+                    new THREE.BoxGeometry(0.042, 0.116, 0.032),
                     i === 1 ? m.pouchTan : m.pouchDark
                 );
-                magPouch.position.set(xOff, 1.15 + yShift, -0.165);
-                magPouch.rotation.set((i - 1.5) * 0.02, (i - 1.5) * -0.04, (i - 1.5) * 0.025);
+                magPouch.position.set(xOff, 1.125, -0.186);
                 magPouch.castShadow = true;
                 this.bodyPivot.add(magPouch);
 
-                const bungee = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.045, 0.008, 0.037),
-                    m.armorOlive
-                );
-                bungee.position.set(xOff, 1.105 + yShift, -0.165);
-                bungee.rotation.copy(magPouch.rotation);
-                this.bodyPivot.add(bungee);
-
                 const strap = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.045, 0.018, 0.037),
+                    new THREE.BoxGeometry(0.044, 0.016, 0.035),
                     m.armorTan
                 );
-                strap.position.set(xOff, 1.196 + yShift, -0.165);
-                strap.rotation.copy(magPouch.rotation);
+                strap.position.set(xOff, 1.168, -0.186);
                 this.bodyPivot.add(strap);
             }
 
+            // 護檔板與一體化戰術腰帶＋腰掛模組
             const groinApron = new THREE.Mesh(g.groinApronGeo, m.armorTan);
             groinApron.position.set(0, 0.885, -0.015);
             groinApron.rotation.x = 0.22;
             groinApron.castShadow = true;
             this.bodyPivot.add(groinApron);
 
-            const beltGeo = new THREE.CylinderGeometry(0.19, 0.184, 0.076, 24);
-            beltGeo.scale(1.08, 1.0, 0.78);
+            // 戰術腰帶主帶＋內襯織帶完整環繞腰部
+            const beltGeo = new THREE.CylinderGeometry(0.194, 0.188, 0.082, 28);
+            beltGeo.scale(1.08, 1.0, 0.80);
             const beltMesh = new THREE.Mesh(beltGeo, m.pouchDark);
             beltMesh.position.set(0, 0.84, 0);
             beltMesh.castShadow = true;
             this.bodyPivot.add(beltMesh);
 
-            const beltBuckle = new THREE.Mesh(
-                new THREE.BoxGeometry(0.058, 0.056, 0.018),
+            const beltWebbing = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.197, 0.197, 0.024, 28),
                 m.armorTan
             );
-            beltBuckle.position.set(0, 0.84, -0.155);
+            beltWebbing.scale.set(1.08, 1.0, 0.80);
+            beltWebbing.position.set(0, 0.84, 0);
+            this.bodyPivot.add(beltWebbing);
+
+            const beltBuckle = new THREE.Mesh(
+                new THREE.BoxGeometry(0.062, 0.058, 0.020),
+                m.railBlack
+            );
+            beltBuckle.position.set(0, 0.84, -0.162);
             this.bodyPivot.add(beltBuckle);
 
+            // 腰帶上的多層腰掛包（每個都帶腰帶穿環、蓋片與扣具）
             const beltPouches = [
-                { x: -0.165, z: -0.125, w: 0.052, h: 0.108, d: 0.04, rotY: 0.35, mat: m.pouchTan },
-                { x: -0.085, z: -0.155, w: 0.046, h: 0.102, d: 0.038, rotY: 0.12, mat: m.pouchDark },
-                { x: 0.095, z: -0.152, w: 0.048, h: 0.106, d: 0.04, rotY: -0.18, mat: m.armorTan },
-                { x: 0.178, z: -0.112, w: 0.056, h: 0.112, d: 0.044, rotY: -0.45, mat: m.pouchDark }
+                { x: -0.168, z: -0.122, w: 0.052, h: 0.106, d: 0.042, rotY: 0.36, mat: m.pouchTan },
+                { x: -0.086, z: -0.156, w: 0.046, h: 0.100, d: 0.038, rotY: 0.14, mat: m.pouchDark },
+                { x: 0.094, z: -0.154, w: 0.048, h: 0.104, d: 0.040, rotY: -0.18, mat: m.armorTan },
+                { x: 0.178, z: -0.110, w: 0.054, h: 0.110, d: 0.044, rotY: -0.44, mat: m.pouchDark },
+                { x: 0.0, z: 0.166, w: 0.14, h: 0.096, d: 0.038, rotY: 0, mat: m.pouchDark }
             ];
             for (let bIdx = 0; bIdx < beltPouches.length; bIdx++) {
                 const bp = beltPouches[bIdx];
+                const bGroup = new THREE.Group();
+                bGroup.position.set(bp.x, 0.822, bp.z);
+                bGroup.rotation.set(0.03, bp.rotY, (bIdx % 2 === 0 ? 0.02 : -0.02));
+                this.bodyPivot.add(bGroup);
+
                 const bMesh = new THREE.Mesh(
                     new THREE.BoxGeometry(bp.w, bp.h, bp.d),
                     bp.mat
                 );
-                bMesh.position.set(bp.x, 0.822, bp.z);
-                bMesh.rotation.set(0.04, bp.rotY, (bIdx % 2 === 0 ? 0.03 : -0.03));
                 bMesh.castShadow = true;
-                this.bodyPivot.add(bMesh);
+                bGroup.add(bMesh);
+
+                // 腰帶穿環（連接腰帶與腰掛包）
+                const beltLoop = new THREE.Mesh(
+                    new THREE.BoxGeometry(bp.w * 1.06, 0.036, bp.d * 1.12),
+                    m.armorTan
+                );
+                beltLoop.position.set(0, 0.02, 0);
+                bGroup.add(beltLoop);
 
                 const flap = new THREE.Mesh(
                     new THREE.BoxGeometry(bp.w * 1.04, 0.022, bp.d * 1.08),
-                    m.armorOlive
+                    m.vestWebbing
                 );
-                flap.position.set(bp.x, 0.865, bp.z);
-                flap.rotation.copy(bMesh.rotation);
-                this.bodyPivot.add(flap);
+                flap.position.set(0, bp.h * 0.42, 0);
+                bGroup.add(flap);
             }
 
-            const utilityPouch = new THREE.Mesh(
-                new THREE.BoxGeometry(0.07, 0.118, 0.108),
-                m.armorTan
-            );
-            utilityPouch.position.set(-0.224, 0.822, 0.012);
-            utilityPouch.rotation.set(-0.04, 0.08, 0.05);
-            utilityPouch.castShadow = true;
-            this.bodyPivot.add(utilityPouch);
-
-            // --- 2. 頭部、戰術頭套、作戰頭盔、護目鏡與雙筒夜視儀 ---
+            // --- 2. FMA 戰術頭盔全配件（側導軌、導軌電筒、通訊電線、電池包、雙筒夜視儀） ---
             this.headGroup = new THREE.Group();
             this.headGroup.position.set(0, SOLDIER_SPECS.headCenterY, 0);
             this.bodyPivot.add(this.headGroup);
 
-            const skullGeo = new THREE.SphereGeometry(0.126, 24, 20);
+            const skullGeo = new THREE.SphereGeometry(0.128, 24, 20);
             skullGeo.scale(0.92, 1.14, 1.08);
             this.headMesh = new THREE.Mesh(skullGeo, m.balaclava);
             this.headMesh.position.set(0, 0, 0.004);
@@ -1589,93 +1804,196 @@
             jawMesh.position.set(0, -0.074, -0.014);
             this.headGroup.add(jawMesh);
 
-            const helmetGeo = new THREE.SphereGeometry(0.146, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.65);
-            helmetGeo.scale(0.96, 1.05, 1.12);
+            // 頭盔殼體與邊緣包邊
+            const helmetGeo = new THREE.SphereGeometry(0.150, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66);
+            helmetGeo.scale(0.97, 1.06, 1.13);
             const helmetMesh = new THREE.Mesh(helmetGeo, m.helmet);
-            helmetMesh.position.set(0, 0.022, 0.012);
+            helmetMesh.position.set(0, 0.024, 0.012);
             helmetMesh.castShadow = true;
             this.headGroup.add(helmetMesh);
 
             const helmetRim = new THREE.Mesh(
-                new THREE.TorusGeometry(0.135, 0.011, 10, 24).rotateX(Math.PI / 2),
+                new THREE.TorusGeometry(0.138, 0.011, 10, 26).rotateX(Math.PI / 2),
                 m.helmetTan
             );
-            helmetRim.scale.set(0.96, 1.12, 1.0);
+            helmetRim.scale.set(0.97, 1.13, 1.0);
             helmetRim.position.set(0, 0.014, 0.012);
             this.headGroup.add(helmetRim);
 
+            // 頭盔頂部魔鬼氈與 IFF 標誌塊
             const topVelcro = new THREE.Mesh(
-                new THREE.BoxGeometry(0.088, 0.012, 0.112),
+                new THREE.BoxGeometry(0.094, 0.012, 0.118),
                 m.armorTan
             );
-            topVelcro.position.set(0, 0.166, 0.012);
+            topVelcro.position.set(0, 0.172, 0.012);
             topVelcro.rotation.x = 0.06;
             this.headGroup.add(topVelcro);
 
+            const iffBeacon = new THREE.Mesh(
+                new THREE.BoxGeometry(0.036, 0.016, 0.052),
+                m.railBlack
+            );
+            iffBeacon.position.set(0, 0.181, 0.038);
+            this.headGroup.add(iffBeacon);
+
+            // 頭盔後方夜視儀電池包（Battery Pack）＋沿頭盔側邊走線的電源電線
+            const batteryPack = new THREE.Mesh(
+                new THREE.BoxGeometry(0.088, 0.056, 0.032),
+                m.railBlack
+            );
+            batteryPack.position.set(0, 0.072, 0.168);
+            batteryPack.rotation.x = -0.14;
+            this.headGroup.add(batteryPack);
+
+            const batteryLatch = new THREE.Mesh(
+                new THREE.BoxGeometry(0.054, 0.016, 0.012),
+                m.armorTan
+            );
+            batteryLatch.position.set(0, 0.096, 0.182);
+            this.headGroup.add(batteryLatch);
+
+            // 電池包連接到夜視儀底座的電線曲線
+            const wireCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.038, 0.072, 0.168),
+                new THREE.Vector3(0.125, 0.085, 0.115),
+                new THREE.Vector3(0.148, 0.092, 0.005),
+                new THREE.Vector3(0.115, 0.088, -0.115),
+                new THREE.Vector3(0.028, 0.086, -0.155)
+            ]);
+            const wireGeo = new THREE.TubeGeometry(wireCurve, 22, 0.0042, 6, false);
+            const wireMesh = new THREE.Mesh(wireGeo, m.cableDark);
+            this.headGroup.add(wireMesh);
+
+            // 戰術護目鏡
             const goggleFrame = new THREE.Mesh(
-                new THREE.BoxGeometry(0.212, 0.052, 0.028),
+                new THREE.BoxGeometry(0.218, 0.054, 0.030),
                 m.goggleFrame
             );
-            goggleFrame.position.set(0, 0.012, -0.126);
+            goggleFrame.position.set(0, 0.012, -0.130);
             this.headGroup.add(goggleFrame);
 
             const goggleLens = new THREE.Mesh(
-                new THREE.BoxGeometry(0.19, 0.036, 0.012),
+                new THREE.BoxGeometry(0.196, 0.038, 0.012),
                 m.goggleAmber
             );
-            goggleLens.position.set(0, 0.012, -0.141);
+            goggleLens.position.set(0, 0.012, -0.146);
             this.headGroup.add(goggleLens);
 
+            // 前額夜視儀底座（Shroud / Mount）與高細節雙筒夜視儀本體
             const nvgMount = new THREE.Mesh(
-                new THREE.BoxGeometry(0.056, 0.046, 0.028),
-                m.helmetTan
+                new THREE.BoxGeometry(0.062, 0.050, 0.032),
+                m.railBlack
             );
-            nvgMount.position.set(0, 0.072, -0.144);
+            nvgMount.position.set(0, 0.074, -0.148);
             nvgMount.rotation.x = -0.18;
             this.headGroup.add(nvgMount);
 
             this.nvgPivot = new THREE.Group();
-            this.nvgPivot.position.set(0, 0.088, -0.155);
+            this.nvgPivot.position.set(0, 0.090, -0.158);
             this.nvgPivot.rotation.x = -0.78;
             this.headGroup.add(this.nvgPivot);
 
             const nvgBridge = new THREE.Mesh(
-                new THREE.BoxGeometry(0.086, 0.022, 0.032),
+                new THREE.BoxGeometry(0.092, 0.024, 0.036),
                 m.nvgHousing
             );
             this.nvgPivot.add(nvgBridge);
 
+            const nvgKnob = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.011, 0.011, 0.014, 12).rotateX(Math.PI / 2),
+                m.nvgAccent
+            );
+            nvgKnob.position.set(0, 0.004, -0.022);
+            this.nvgPivot.add(nvgKnob);
+
             for (const side of [-1, 1]) {
+                // 雙筒夜視儀主鏡筒＋前段調焦環＋物鏡鍍膜
                 const tube = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.021, 0.023, 0.072, 14).rotateX(Math.PI / 2),
+                    new THREE.CylinderGeometry(0.022, 0.024, 0.078, 16).rotateX(Math.PI / 2),
                     m.nvgHousing
                 );
-                tube.position.set(side * 0.032, -0.004, -0.042);
+                tube.position.set(side * 0.034, -0.004, -0.044);
                 this.nvgPivot.add(tube);
 
+                const focusRing = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.025, 0.025, 0.012, 16).rotateX(Math.PI / 2),
+                    m.nvgAccent
+                );
+                focusRing.position.set(side * 0.034, -0.004, -0.068);
+                this.nvgPivot.add(focusRing);
+
                 const lens = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.017, 0.017, 0.01, 14).rotateX(Math.PI / 2),
+                    new THREE.CylinderGeometry(0.018, 0.018, 0.010, 16).rotateX(Math.PI / 2),
                     m.nvgOptic
                 );
-                lens.position.set(side * 0.032, -0.004, -0.078);
+                lens.position.set(side * 0.034, -0.004, -0.084);
                 this.nvgPivot.add(lens);
 
+                // FMA 弧形側導軌、耳機耳罩與通訊麥克風線
+                const fmaRail = new THREE.Mesh(
+                    side > 0 ? g.rFmaRailGeo : g.lFmaRailGeo,
+                    m.railBlack
+                );
+                this.headGroup.add(fmaRail);
+
                 const earCup = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.044, 0.044, 0.026, 16).rotateZ(Math.PI / 2),
+                    new THREE.CylinderGeometry(0.046, 0.046, 0.026, 18).rotateZ(Math.PI / 2),
                     m.armorOlive
                 );
-                earCup.position.set(side * 0.128, -0.012, 0.012);
+                earCup.position.set(side * 0.132, -0.014, 0.012);
                 this.headGroup.add(earCup);
 
-                const sideRail = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.014, 0.02, 0.115),
-                    m.m4Barrel
+                const earPadRing = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.042, 0.006, 8, 18).rotateY(Math.PI / 2),
+                    m.railBlack
                 );
-                sideRail.position.set(side * 0.138, 0.035, 0.005);
-                this.headGroup.add(sideRail);
+                earPadRing.position.set(side * 0.145, -0.014, 0.012);
+                this.headGroup.add(earPadRing);
             }
 
-            // --- 3. 武器與寫實關節過渡手臂 ---
+            // 右側 FMA 導軌加裝戰術電筒（燈頭、筒身與微光鏡面）
+            const lightMount = new THREE.Mesh(
+                new THREE.BoxGeometry(0.024, 0.022, 0.034),
+                m.railBlack
+            );
+            lightMount.position.set(0.154, 0.036, -0.022);
+            this.headGroup.add(lightMount);
+
+            const torchBody = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.013, 0.012, 0.072, 12).rotateX(Math.PI / 2),
+                m.nvgAccent
+            );
+            torchBody.position.set(0.164, 0.036, -0.042);
+            this.headGroup.add(torchBody);
+
+            const torchLens = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.011, 0.011, 0.006, 12).rotateX(Math.PI / 2),
+                m.flashlightBeam
+            );
+            torchLens.position.set(0.164, 0.036, -0.079);
+            this.headGroup.add(torchLens);
+
+            // 左側耳機延伸通訊麥克風臂與垂向耳機線
+            const boomArm = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.004, 0.004, 0.11, 8).rotateZ(Math.PI / 2),
+                m.cableDark
+            );
+            boomArm.position.set(-0.115, -0.056, -0.042);
+            boomArm.rotation.y = 0.45;
+            this.headGroup.add(boomArm);
+
+            const commsCordCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(-0.132, -0.045, 0.015),
+                new THREE.Vector3(-0.175, -0.14, 0.035),
+                new THREE.Vector3(-0.195, -0.26, -0.015)
+            ]);
+            const commsCord = new THREE.Mesh(
+                new THREE.TubeGeometry(commsCordCurve, 14, 0.0038, 6, false),
+                m.cableDark
+            );
+            this.headGroup.add(commsCord);
+
+            // --- 3. 武器、貼合肩甲與寫實關節過渡手臂（移除肩膀大球） ---
             this.weaponHoldGroup = new THREE.Group();
             this.weaponHoldGroup.position.set(0.068, 1.22, -0.17);
             this.weaponHoldGroup.rotation.set(-0.03, -0.14, -0.02);
@@ -1686,8 +2004,14 @@
             this.weaponHoldGroup.add(m4Rifle);
 
             this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.232, 1.32, 0.0);
+            this.rightArmPivot.position.set(0.224, 1.32, 0.0);
             this.bodyPivot.add(this.rightArmPivot);
+
+            // 貼合右肩的弧形肩甲（不再是球體）
+            const rPauldron = new THREE.Mesh(g.rShoulderPauldronGeo, m.vestShell);
+            rPauldron.position.set(0.006, 0.012, 0);
+            rPauldron.castShadow = true;
+            this.rightArmPivot.add(rPauldron);
 
             const rUpperGroup = new THREE.Group();
             rUpperGroup.rotation.set(-0.55, 0.12, -0.18);
@@ -1696,7 +2020,6 @@
             rUpperGroup.add(rUpperMesh);
             this.rightArmPivot.add(rUpperGroup);
 
-            // 寫實肘部過渡段 + 分體式護肘片（不再是一顆球）
             const rElbowTrans = new THREE.Mesh(g.elbowTransitionGeo, m.sleeve);
             rElbowTrans.position.set(0.042, -0.21, -0.135);
             rElbowTrans.rotation.set(0.45, 0.2, 0.12);
@@ -1721,8 +2044,21 @@
             this.rightArmPivot.add(rHand);
 
             this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.232, 1.32, 0.0);
+            this.leftArmPivot.position.set(-0.224, 1.32, 0.0);
             this.bodyPivot.add(this.leftArmPivot);
+
+            // 貼合左肩的弧形肩甲＋袖臂魔鬼氈章（不再是球體）
+            const lPauldron = new THREE.Mesh(g.lShoulderPauldronGeo, m.vestShell);
+            lPauldron.position.set(-0.006, 0.012, 0);
+            lPauldron.castShadow = true;
+            this.leftArmPivot.add(lPauldron);
+
+            const lSleevePatch = new THREE.Mesh(
+                new THREE.BoxGeometry(0.010, 0.056, 0.064),
+                m.armorTan
+            );
+            lSleevePatch.position.set(-0.062, -0.105, 0);
+            this.leftArmPivot.add(lSleevePatch);
 
             const lUpperGroup = new THREE.Group();
             lUpperGroup.rotation.set(-0.68, -0.22, 0.24);
@@ -1754,7 +2090,7 @@
             lHand.rotation.set(0.08, 0.2, -0.22);
             this.leftArmPivot.add(lHand);
 
-            // --- 4. 寫實膝部過渡、分體式護膝、快拔槍套與立體分件作戰靴 ---
+            // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
             this.leftLegPivot = new THREE.Group();
             this.leftLegPivot.position.set(-0.116, 0.81, 0);
 
@@ -1791,6 +2127,28 @@
             const rThighMesh = new THREE.Mesh(g.rThighGeo, m.uniform);
             rThighMesh.castShadow = true;
             this.rightLegPivot.add(rThighMesh);
+
+            // 腰帶垂下連接腿掛平台（Drop-leg Panel）與雙腿綁帶
+            const dropStrap = new THREE.Mesh(
+                new THREE.BoxGeometry(0.026, 0.135, 0.014),
+                m.armorTan
+            );
+            dropStrap.position.set(0.088, -0.055, -0.01);
+            this.rightLegPivot.add(dropStrap);
+
+            const thighStrapTop = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.086, 0.086, 0.016, 18),
+                m.pouchDark
+            );
+            thighStrapTop.position.set(0, -0.145, 0);
+            this.rightLegPivot.add(thighStrapTop);
+
+            const thighStrapBot = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.082, 0.082, 0.016, 18),
+                m.pouchDark
+            );
+            thighStrapBot.position.set(0, -0.225, 0);
+            this.rightLegPivot.add(thighStrapBot);
 
             const holsterMount = new THREE.Mesh(
                 new THREE.BoxGeometry(0.036, 0.145, 0.095),
@@ -1841,8 +2199,7 @@
 
             this._flashTargets = [
                 { mesh: this.torsoMesh, origMat: m.uniform },
-                { mesh: frontPlate, origMat: m.armorOlive },
-                { mesh: backPlate, origMat: m.armorOlive },
+                { mesh: wrapVest, origMat: m.vestShell },
                 { mesh: this.headMesh, origMat: m.balaclava },
                 { mesh: helmetMesh, origMat: m.helmet },
                 { mesh: lThighMesh, origMat: m.uniform },
@@ -1975,7 +2332,7 @@
                 },
                 torso: {
                     minY: this.position.y + 0.15,
-                    maxY: this.position.y + 1.42 + crouchOffset,
+                    maxY: this.position.y + 1.48 + crouchOffset,
                     radius: SOLDIER_SPECS.radius
                 }
             };
