@@ -1961,19 +1961,41 @@
             );
             this.headGroup.add(commsCord);
 
-            // --- 3. 武器、貼合肩甲與寫實關節過渡手臂（修正為正常前伸持槍姿勢） ---
+            // --- 3. 武器、貼合肩甲與連續關節手臂（槍托抵肩口向前瞄準、右手握把、左手托護木） ---
+            const rShoulderPos = new THREE.Vector3(0.218, 1.34, 0.01);
+            const lShoulderPos = new THREE.Vector3(-0.218, 1.34, 0.01);
+            const rUpperLen = 0.25;
+            const rForeLen = 0.23;
+            const lUpperLen = 0.25;
+            const lForeLen = 0.23;
+
             this.weaponHoldGroup = new THREE.Group();
-            this.weaponHoldGroup.position.set(0.068, 1.22, -0.17);
-            this.weaponHoldGroup.rotation.set(-0.03, -0.14, -0.02);
+            this.weaponHoldGroup.position.set(0.155, 1.33, -0.24);
+            this.weaponHoldGroup.rotation.set(-0.02, -0.08, -0.02);
             this.bodyPivot.add(this.weaponHoldGroup);
 
             const m4Rifle = buildEnemyM4UrgiRifle(THREE, m);
             m4Rifle.position.set(0, 0, 0);
             this.weaponHoldGroup.add(m4Rifle);
 
-            // 右臂：上臂向前（+X 俯仰）抬起，肘部向內折向握把，手掌朝前握持
+            this.weaponHoldGroup.updateMatrixWorld(true);
+
+            // 計算步槍握把（局部約 0, -0.095, -0.012）與護木前方托點（局部約 0, -0.022, -0.36）在 bodyPivot 的座標
+            const rGripTarget = new THREE.Vector3(0.0, -0.095, -0.012);
+            this.weaponHoldGroup.localToWorld(rGripTarget);
+            this.bodyPivot.worldToLocal(rGripTarget);
+
+            const lHandguardTarget = new THREE.Vector3(0.0, -0.022, -0.36);
+            this.weaponHoldGroup.localToWorld(lHandguardTarget);
+            this.bodyPivot.worldToLocal(lHandguardTarget);
+
+            // 雙肘關節位置（肘部微向外下折，使上臂與下臂在肘點無縫連接並自然彎曲）
+            const rElbowPos = new THREE.Vector3(0.235, 1.155, -0.145);
+            const lElbowPos = new THREE.Vector3(-0.145, 1.165, -0.195);
+
+            // 右臂階層：rightArmPivot -> rUpperJoint -> [上臂網格] -> rElbowJoint -> [肘部過渡與護肘] -> rForearmJoint -> [前臂網格] -> rHandJoint -> [右手]
             this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.224, 1.32, 0.0);
+            this.rightArmPivot.position.copy(rShoulderPos);
             this.bodyPivot.add(this.rightArmPivot);
 
             const rPauldron = new THREE.Mesh(g.rShoulderPauldronGeo, m.vestShell);
@@ -1981,39 +2003,60 @@
             rPauldron.castShadow = true;
             this.rightArmPivot.add(rPauldron);
 
-            const rUpperGroup = new THREE.Group();
-            rUpperGroup.rotation.set(0.76, -0.18, -0.16);
+            const rElbowLocal = rElbowPos.clone().sub(rShoulderPos);
+            const rUpperDir = rElbowLocal.clone().normalize();
+            const rUpperQuat = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, -1, 0),
+                rUpperDir
+            );
+
+            const rUpperJoint = new THREE.Group();
+            rUpperJoint.quaternion.copy(rUpperQuat);
+            this.rightArmPivot.add(rUpperJoint);
+
             const rUpperMesh = new THREE.Mesh(g.rUpperArmGeo, m.sleeve);
+            rUpperMesh.scale.set(1, rUpperLocalScale(rElbowLocal.length(), rUpperLen), 1);
             rUpperMesh.castShadow = true;
-            rUpperGroup.add(rUpperMesh);
-            this.rightArmPivot.add(rUpperGroup);
+            rUpperJoint.add(rUpperMesh);
+
+            const rElbowJoint = new THREE.Group();
+            rElbowJoint.position.copy(rElbowLocal);
+            this.rightArmPivot.add(rElbowJoint);
 
             const rElbowTrans = new THREE.Mesh(g.elbowTransitionGeo, m.sleeve);
-            rElbowTrans.position.set(0.042, -0.175, -0.175);
-            rElbowTrans.rotation.set(0.76, -0.18, -0.16);
-            this.rightArmPivot.add(rElbowTrans);
+            rElbowTrans.quaternion.copy(rUpperQuat);
+            rElbowJoint.add(rElbowTrans);
 
             const rElbowCap = new THREE.Mesh(g.elbowCapGeo, m.armorTan);
-            rElbowCap.position.set(0.042, -0.175, -0.175);
-            rElbowCap.rotation.set(0.76, -0.18, -0.16);
-            this.rightArmPivot.add(rElbowCap);
+            rElbowCap.quaternion.copy(rUpperQuat);
+            rElbowJoint.add(rElbowCap);
 
-            const rForearmGroup = new THREE.Group();
-            rForearmGroup.position.set(0.042, -0.175, -0.175);
-            rForearmGroup.rotation.set(1.68, -0.35, -0.28);
+            const rHandLocal = rGripTarget.clone().sub(rElbowPos);
+            const rForeDir = rHandLocal.clone().normalize();
+            const rForeQuat = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, -1, 0),
+                rForeDir
+            );
+
+            const rForearmJoint = new THREE.Group();
+            rForearmJoint.quaternion.copy(rForeQuat);
+            rElbowJoint.add(rForearmJoint);
+
             const rForearmMesh = new THREE.Mesh(g.rForearmGeo, m.sleeve);
+            rForearmMesh.scale.set(1, rUpperLocalScale(rHandLocal.length(), rForeLen), 1);
             rForearmMesh.castShadow = true;
-            rForearmGroup.add(rForearmMesh);
-            this.rightArmPivot.add(rForearmGroup);
+            rForearmJoint.add(rForearmMesh);
 
-            const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m, 0.92);
-            rHand.position.set(-0.145, -0.115, -0.155);
-            rHand.rotation.set(1.42, -0.22, -0.15);
-            this.rightArmPivot.add(rHand);
+            const rHandJoint = new THREE.Group();
+            rHandJoint.position.copy(rHandLocal);
+            rElbowJoint.add(rHandJoint);
 
-            // 左臂：上臂向前斜伸，前臂向內交叉托住護木前方，手掌朝前托護木
+            const rHand = buildSculptedHand(THREE, rHandJoint, 1, g, m, 0.94);
+            rHand.rotation.set(1.28, -0.15, -0.12);
+
+            // 左臂階層：leftArmPivot -> lUpperJoint -> [上臂網格] -> lElbowJoint -> [肘部過渡與護肘] -> lForearmJoint -> [前臂網格] -> lHandJoint -> [左手]
             this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.224, 1.32, 0.0);
+            this.leftArmPivot.position.copy(lShoulderPos);
             this.bodyPivot.add(this.leftArmPivot);
 
             const lPauldron = new THREE.Mesh(g.lShoulderPauldronGeo, m.vestShell);
@@ -2028,35 +2071,56 @@
             lSleevePatch.position.set(-0.062, -0.105, 0);
             this.leftArmPivot.add(lSleevePatch);
 
-            const lUpperGroup = new THREE.Group();
-            lUpperGroup.rotation.set(0.84, 0.24, 0.22);
+            const lElbowLocal = lElbowPos.clone().sub(lShoulderPos);
+            const lUpperDir = lElbowLocal.clone().normalize();
+            const lUpperQuat = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, -1, 0),
+                lUpperDir
+            );
+
+            const lUpperJoint = new THREE.Group();
+            lUpperJoint.quaternion.copy(lUpperQuat);
+            this.leftArmPivot.add(lUpperJoint);
+
             const lUpperMesh = new THREE.Mesh(g.lUpperArmGeo, m.sleeve);
+            lUpperMesh.scale.set(1, rUpperLocalScale(lElbowLocal.length(), lUpperLen), 1);
             lUpperMesh.castShadow = true;
-            lUpperGroup.add(lUpperMesh);
-            this.leftArmPivot.add(lUpperGroup);
+            lUpperJoint.add(lUpperMesh);
+
+            const lElbowJoint = new THREE.Group();
+            lElbowJoint.position.copy(lElbowLocal);
+            this.leftArmPivot.add(lElbowJoint);
 
             const lElbowTrans = new THREE.Mesh(g.elbowTransitionGeo, m.sleeve);
-            lElbowTrans.position.set(-0.048, -0.165, -0.195);
-            lElbowTrans.rotation.set(0.84, 0.24, 0.22);
-            this.leftArmPivot.add(lElbowTrans);
+            lElbowTrans.quaternion.copy(lUpperQuat);
+            lElbowJoint.add(lElbowTrans);
 
             const lElbowCap = new THREE.Mesh(g.elbowCapGeo, m.armorTan);
-            lElbowCap.position.set(-0.048, -0.165, -0.195);
-            lElbowCap.rotation.set(0.84, 0.24, 0.22);
-            this.leftArmPivot.add(lElbowCap);
+            lElbowCap.quaternion.copy(lUpperQuat);
+            lElbowJoint.add(lElbowCap);
 
-            const lForearmGroup = new THREE.Group();
-            lForearmGroup.position.set(-0.048, -0.165, -0.195);
-            lForearmGroup.rotation.set(1.52, 0.46, 0.34);
+            const lHandLocal = lHandguardTarget.clone().sub(lElbowPos);
+            const lForeDir = lHandLocal.clone().normalize();
+            const lForeQuat = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, -1, 0),
+                lForeDir
+            );
+
+            const lForearmJoint = new THREE.Group();
+            lForearmJoint.quaternion.copy(lForeQuat);
+            lElbowJoint.add(lForearmJoint);
+
             const lForearmMesh = new THREE.Mesh(g.lForearmGeo, m.sleeve);
+            lForearmMesh.scale.set(1, rUpperLocalScale(lHandLocal.length(), lForeLen), 1);
             lForearmMesh.castShadow = true;
-            lForearmGroup.add(lForearmMesh);
-            this.leftArmPivot.add(lForearmGroup);
+            lForearmJoint.add(lForearmMesh);
 
-            const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m, 0.88);
-            lHand.position.set(0.285, -0.105, -0.455);
-            lHand.rotation.set(1.36, 0.24, 0.18);
-            this.leftArmPivot.add(lHand);
+            const lHandJoint = new THREE.Group();
+            lHandJoint.position.copy(lHandLocal);
+            lElbowJoint.add(lHandJoint);
+
+            const lHand = buildSculptedHand(THREE, lHandJoint, -1, g, m, 0.90);
+            lHand.rotation.set(1.35, 0.22, 0.16);
 
             // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
             this.leftLegPivot = new THREE.Group();
@@ -2271,14 +2335,14 @@
                 this.leftLegPivot.rotation.x = swing;
                 this.rightLegPivot.rotation.x = -swing;
                 if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = 1.22 + Math.abs(Math.sin(this._walkPhase)) * 0.01;
+                    this.weaponHoldGroup.position.y = 1.33 + Math.abs(Math.sin(this._walkPhase)) * 0.01;
                 }
             } else {
                 const rest = Math.exp(-10 * dt);
                 this.leftLegPivot.rotation.x *= rest;
                 this.rightLegPivot.rotation.x *= rest;
                 if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.22, 1 - rest);
+                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.33, 1 - rest);
                 }
             }
         }
@@ -2311,6 +2375,11 @@
             }
             this.rootGroup = null;
         }
+    }
+
+    function rUpperLocalScale(targetLen, baseLen) {
+        if (!baseLen || baseLen <= 1e-5) return 1;
+        return clampNum(targetLen / baseLen, 0.65, 1.45);
     }
 
     class EnemySoldierMesh {
