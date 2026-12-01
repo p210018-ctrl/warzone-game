@@ -1,3 +1,13 @@
+/**
+ * ============================================================================
+ * 37_main_bootstrap.js（更新 37 - 對齊 26_enemy_soldier_mesh.js）
+ * 主啟動與核心迴圈協調器：
+ * - 同步 26_enemy_soldier_mesh.js 的 SOLDIER_SPECS、getHitVolumes() 與 clearAll()
+ * - 初始化渲染、地形/建築/掩體/爆裂物、輸入、玩家移動、武器與彈道系統
+ * - 協調 Lobby 與 Combat 階段切換、射擊場安全保護、手榴彈投擲與爆炸判定
+ * - 同步敵軍位置、實體碰撞分離、第一人稱手部/槍械動畫與 HUD 更新
+ * ============================================================================
+ */
 (function (global) {
     'use strict';
 
@@ -81,6 +91,21 @@
             this._lastPrimaryAmmo = null;
         }
 
+        _getSoldierSpecs() {
+            const meshMod = TacticalWarfare.EnemySoldierMesh;
+            const specs = (meshMod && meshMod.SOLDIER_SPECS)
+                || (TacticalWarfare['26_enemy_soldier_mesh'] && TacticalWarfare['26_enemy_soldier_mesh'].SOLDIER_SPECS)
+                || null;
+            return {
+                radius: specs && typeof specs.radius === 'number' ? specs.radius : 0.46,
+                totalHeight: specs && typeof specs.totalHeight === 'number' ? specs.totalHeight : 1.92,
+                headCenterY: specs && typeof specs.headCenterY === 'number' ? specs.headCenterY : 1.64,
+                headRadius: specs && typeof specs.headRadius === 'number' ? specs.headRadius : 0.19,
+                torsoCenterY: specs && typeof specs.torsoCenterY === 'number' ? specs.torsoCenterY : 1.18,
+                torsoHalfHeight: specs && typeof specs.torsoHalfHeight === 'number' ? specs.torsoHalfHeight : 0.37
+            };
+        }
+
         _isFiringRangeMode() {
             if (!GameState || typeof GameState.get !== 'function') return false;
             const matchFlag = Boolean(GameState.get('match.isFiringRange', false));
@@ -135,6 +160,18 @@
 
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
+            if (typeof soldier.setPose === 'function') {
+                soldier.setPose(
+                    pos.x,
+                    typeof pos.y === 'number' ? pos.y : soldier.position.y,
+                    pos.z,
+                    soldier.yaw,
+                    soldier.isCrouching,
+                    soldier.isPeeking,
+                    soldier.peekSide,
+                    soldier.nvgDeployed
+                );
+            }
             if (soldier.position && soldier.position !== pos) {
                 soldier.position.x = pos.x;
                 soldier.position.z = pos.z;
@@ -204,7 +241,7 @@
 
                 if (item.active === false || item.enabled === false || item.isObstacle === false) return;
 
-                let b = item.box || item.aabb || item.bounds || item;
+                const b = item.box || item.aabb || item.bounds || item;
                 if (typeof b.minX === 'number' && typeof b.maxX === 'number' && typeof b.minZ === 'number' && typeof b.maxZ === 'number') {
                     boxes.push({
                         minX: b.minX,
@@ -296,8 +333,9 @@
         _pushCircleOutOfAabb(pos, vel, radius, height, boxes) {
             if (!pos || !Array.isArray(boxes) || boxes.length === 0) return false;
             let moved = false;
+            const specs = this._getSoldierSpecs();
             const feetY = typeof pos.y === 'number' ? pos.y : 0;
-            const topY = feetY + (height || 1.98);
+            const topY = feetY + (height || specs.totalHeight);
 
             for (let pass = 0; pass < 2; pass = pass + 1) {
                 for (let i = 0; i < boxes.length; i = i + 1) {
@@ -363,7 +401,8 @@
         _resolveObstacleCollisionForPos(phys, pos, vel, radius, height, boxes) {
             if (!phys && !boxes) return false;
             let adjusted = false;
-            const charHeight = height || 1.98;
+            const specs = this._getSoldierSpecs();
+            const charHeight = height || specs.totalHeight;
 
             if (phys) {
                 if (typeof phys.resolveCircleObstacles === 'function') {
@@ -423,6 +462,7 @@
             const allSoldiers = meshMgr.getAllSoldiers();
             if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return;
 
+            const specs = this._getSoldierSpecs();
             const boxes = this._collectCollisionBoxes(phys);
             const aliveSoldiers = [];
             for (let i = 0; i < allSoldiers.length; i = i + 1) {
@@ -442,8 +482,8 @@
                 || null;
             const playerRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
             const enemyRadius = Math.max(
-                (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48,
-                0.50
+                (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || specs.radius,
+                specs.radius
             );
 
             let playerMoved = false;
@@ -454,7 +494,10 @@
                 const sA = aliveSoldiers[i];
                 const posA = this._resolveEntityPos(sA);
                 const velA = this._resolveEntityVel(sA);
-                const rA = typeof sA.radius === 'number' ? Math.max(sA.radius, enemyRadius) : enemyRadius;
+                const volA = typeof sA.getHitVolumes === 'function' ? sA.getHitVolumes() : null;
+                const rA = (volA && typeof volA.radius === 'number')
+                    ? Math.max(volA.radius, enemyRadius)
+                    : (typeof sA.radius === 'number' ? Math.max(sA.radius, enemyRadius) : enemyRadius);
                 const prevAX = posA.x;
                 const prevAZ = posA.z;
 
@@ -477,7 +520,10 @@
                     const sB = aliveSoldiers[j];
                     const posB = this._resolveEntityPos(sB);
                     const velB = this._resolveEntityVel(sB);
-                    const rB = typeof sB.radius === 'number' ? Math.max(sB.radius, enemyRadius) : enemyRadius;
+                    const volB = typeof sB.getHitVolumes === 'function' ? sB.getHitVolumes() : null;
+                    const rB = (volB && typeof volB.radius === 'number')
+                        ? Math.max(volB.radius, enemyRadius)
+                        : (typeof sB.radius === 'number' ? Math.max(sB.radius, enemyRadius) : enemyRadius);
                     const prevBX = posB.x;
                     const prevBZ = posB.z;
 
@@ -493,14 +539,14 @@
                         );
                     }
 
-                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.98, boxes);
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, specs.totalHeight, boxes);
                     if (obsB || posB.x !== prevBX || posB.z !== prevBZ) {
                         this._syncEnemyMeshPosition(sB, posB);
                         this._writeBackEnemyPositionToSources(sB.id, posB);
                     }
                 }
 
-                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.98, boxes);
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, specs.totalHeight, boxes);
                 if (obsA || posA.x !== prevAX || posA.z !== prevAZ) {
                     this._syncEnemyMeshPosition(sA, posA);
                     this._writeBackEnemyPositionToSources(sA.id, posA);
@@ -772,7 +818,9 @@
                 GameState.patch('weapons', { activeId: targetId, isAiming: false, fastDraw: fastDraw, isReloading: false, reloadProgress: 0 }, true);
                 if (typeof GameState.getWeaponAttachments === 'function') {
                     const currentAtt = GameState.getWeaponAttachments(targetId);
-                    GameState.patch('gunsmith', { optic: currentAtt.optic, laser: currentAtt.laser }, true);
+                    if (currentAtt) {
+                        GameState.patch('gunsmith', { optic: currentAtt.optic, laser: currentAtt.laser }, true);
+                    }
                 }
             }
 
@@ -1031,6 +1079,7 @@
             }
 
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.setProviders === 'function') {
+                const specs = this._getSoldierSpecs();
                 TacticalWarfare.PhysicsCollision.setProviders({
                     getEnemyHitboxes: () => {
                         if (this._isFiringRangeMode()) return [];
@@ -1044,15 +1093,23 @@
                             const vol = typeof s.getHitVolumes === 'function' ? s.getHitVolumes() : null;
                             const pos = vol && vol.position ? vol.position : s.position;
                             if (!pos) continue;
-                            const head = vol && vol.head ? vol.head : { x: pos.x, y: pos.y + 1.65, z: pos.z, radius: 0.22 };
-                            const torso = vol && vol.torso ? vol.torso : { minY: pos.y + 0.15, maxY: pos.y + 1.48, radius: 0.50 };
-                            const r = Math.max(torso.radius || 0.50, 0.48);
+                            const head = vol && vol.head
+                                ? vol.head
+                                : { x: pos.x, y: pos.y + specs.headCenterY, z: pos.z, radius: specs.headRadius };
+                            const torso = vol && vol.torso
+                                ? vol.torso
+                                : {
+                                    minY: pos.y + (specs.torsoCenterY - specs.torsoHalfHeight),
+                                    maxY: pos.y + (specs.torsoCenterY + specs.torsoHalfHeight),
+                                    radius: specs.radius
+                                };
+                            const r = Math.max(torso.radius || specs.radius, specs.radius);
                             out.push({
                                 zone: 'head',
                                 active: true,
                                 enemy: s,
                                 center: { x: head.x, y: head.y, z: head.z },
-                                radius: Math.max(head.radius || 0.19, 0.21)
+                                radius: Math.max(head.radius || specs.headRadius, specs.headRadius)
                             });
                             out.push({
                                 zone: 'torso',
@@ -1371,6 +1428,7 @@
         _detonateGrenade(pos) {
             const blastRadius = 7.5;
             const maxDamage = 140;
+            const specs = this._getSoldierSpecs();
 
             if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
                 TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, blastRadius);
@@ -1393,7 +1451,7 @@
                     const s = soldiers[i];
                     if (!s || !s.alive || !s.position) continue;
                     const dx = s.position.x - pos.x;
-                    const dy = (s.position.y + 1.0) - pos.y;
+                    const dy = (s.position.y + specs.torsoCenterY) - pos.y;
                     const dz = s.position.z - pos.z;
                     const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
                     if (dist <= blastRadius) {
@@ -1405,7 +1463,7 @@
                                 enemyId: s.id,
                                 damage: dmg,
                                 isHeadshot: false,
-                                point: { x: s.position.x, y: s.position.y + 1.0, z: s.position.z },
+                                point: { x: s.position.x, y: s.position.y + specs.torsoCenterY, z: s.position.z },
                                 distance: dist,
                                 weaponId: 'GRENADE'
                             });
@@ -1498,10 +1556,13 @@
 
             if (isFiringRange) {
                 this._keepRangePlayerSafe();
-                if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAllSoldiers === 'function') {
-                    TacticalWarfare.EnemySoldierMesh.clearAllSoldiers();
-                } else if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clear === 'function') {
-                    TacticalWarfare.EnemySoldierMesh.clear();
+                const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                if (meshMgr && typeof meshMgr.clearAll === 'function') {
+                    meshMgr.clearAll();
+                } else if (meshMgr && typeof meshMgr.clearAllSoldiers === 'function') {
+                    meshMgr.clearAllSoldiers();
+                } else if (meshMgr && typeof meshMgr.clear === 'function') {
+                    meshMgr.clear();
                 }
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 TacticalWarfare.GameModeManager.startMatch(waveNumber || 1);
