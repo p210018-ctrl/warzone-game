@@ -322,7 +322,6 @@
                             nz = dz / dist;
                             pen = radius - dist;
                         } else {
-                            // 圓心已落在包圍盒內部時，往最近的邊界推出
                             const dLeft = Math.abs(pos.x - b.minX);
                             const dRight = Math.abs(b.maxX - pos.x);
                             const dBack = Math.abs(pos.z - b.minZ);
