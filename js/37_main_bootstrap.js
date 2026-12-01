@@ -133,39 +133,47 @@
             return null;
         }
 
-        // [26_enemy_soldier_mesh 同步輔助] 僅同步 EnemySoldierMesh 實體位置與朝向
+        // [26_enemy_soldier_mesh 同步輔助] 僅同步 EnemySoldierMesh 實體位置、姿態與朝向
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
-            if (soldier.position && soldier.position !== pos) {
-                soldier.position.x = pos.x;
-                soldier.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.position.y = pos.y;
-                }
+            const nextX = pos.x;
+            const nextY = typeof pos.y === 'number' ? pos.y : (soldier.position && typeof soldier.position.y === 'number' ? soldier.position.y : 0);
+            const nextZ = pos.z;
+
+            if (typeof soldier.setPose === 'function') {
+                soldier.setPose(
+                    nextX,
+                    nextY,
+                    nextZ,
+                    typeof soldier.yaw === 'number' ? soldier.yaw : undefined,
+                    typeof soldier.isCrouching === 'boolean' ? soldier.isCrouching : undefined,
+                    typeof soldier.isPeeking === 'boolean' ? soldier.isPeeking : undefined,
+                    typeof soldier.peekSide === 'number' ? soldier.peekSide : undefined,
+                    typeof soldier.nvgDeployed === 'boolean' ? soldier.nvgDeployed : undefined
+                );
+            } else if (soldier.position && soldier.position !== pos) {
+                soldier.position.x = nextX;
+                soldier.position.y = nextY;
+                soldier.position.z = nextZ;
             }
+
             if (soldier.rootGroup && soldier.rootGroup.position) {
-                soldier.rootGroup.position.x = pos.x;
-                soldier.rootGroup.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.rootGroup.position.y = pos.y;
-                }
+                soldier.rootGroup.position.x = nextX;
+                soldier.rootGroup.position.y = nextY;
+                soldier.rootGroup.position.z = nextZ;
                 if (typeof soldier.yaw === 'number') {
                     soldier.rootGroup.rotation.y = soldier.yaw;
                 }
             }
             if (soldier.mesh && soldier.mesh.position) {
-                soldier.mesh.position.x = pos.x;
-                soldier.mesh.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.mesh.position.y = pos.y;
-                }
+                soldier.mesh.position.x = nextX;
+                soldier.mesh.position.y = nextY;
+                soldier.mesh.position.z = nextZ;
             }
             if (soldier.group && soldier.group.position) {
-                soldier.group.position.x = pos.x;
-                soldier.group.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.group.position.y = pos.y;
-                }
+                soldier.group.position.x = nextX;
+                soldier.group.position.y = nextY;
+                soldier.group.position.z = nextZ;
             }
         }
 
@@ -1511,6 +1519,8 @@
                     TacticalWarfare.EnemySoldierMesh.clearAllSoldiers();
                 } else if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clear === 'function') {
                     TacticalWarfare.EnemySoldierMesh.clear();
+                } else if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAll === 'function') {
+                    TacticalWarfare.EnemySoldierMesh.clearAll();
                 }
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 TacticalWarfare.GameModeManager.startMatch(waveNumber || 1);
@@ -1933,3 +1943,4 @@
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
     TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
 })(window);
+```[cite: 22, 23]
