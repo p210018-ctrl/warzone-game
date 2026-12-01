@@ -133,6 +133,7 @@
             return null;
         }
 
+        // [26_enemy_soldier_mesh 同步輔助] 僅同步 EnemySoldierMesh 實體位置與朝向
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
             if (soldier.position && soldier.position !== pos) {
@@ -147,6 +148,9 @@
                 soldier.rootGroup.position.z = pos.z;
                 if (typeof pos.y === 'number') {
                     soldier.rootGroup.position.y = pos.y;
+                }
+                if (typeof soldier.yaw === 'number') {
+                    soldier.rootGroup.rotation.y = soldier.yaw;
                 }
             }
             if (soldier.mesh && soldier.mesh.position) {
@@ -415,6 +419,7 @@
             return adjusted;
         }
 
+        // [26_enemy_soldier_mesh 碰撞同步] 讀取 EnemySoldierMesh 實體並回寫位置
         _resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
@@ -1003,6 +1008,7 @@
                 });
             }
 
+            // [26_enemy_soldier_mesh 初始化]
             if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function') {
                 TacticalWarfare.EnemySoldierMesh.init({ scene: scene });
             }
@@ -1030,6 +1036,7 @@
                 });
             }
 
+            // [26_enemy_soldier_mesh 命中判定框提供者]
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.setProviders === 'function') {
                 TacticalWarfare.PhysicsCollision.setProviders({
                     getEnemyHitboxes: () => {
@@ -1386,6 +1393,7 @@
 
             if (this._isFiringRangeMode()) return;
 
+            // [26_enemy_soldier_mesh 爆炸範圍傷害判定]
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
             if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
                 const soldiers = meshMgr.getAllSoldiers();
@@ -1498,6 +1506,7 @@
 
             if (isFiringRange) {
                 this._keepRangePlayerSafe();
+                // [26_enemy_soldier_mesh 靶場清除敵軍實體]
                 if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAllSoldiers === 'function') {
                     TacticalWarfare.EnemySoldierMesh.clearAllSoldiers();
                 } else if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clear === 'function') {
@@ -1841,6 +1850,7 @@
                         TacticalWarfare.EnemyTacticalAI.update(dt, playerCtx);
                     }
 
+                    // [26_enemy_soldier_mesh 每幀更新]
                     if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.update === 'function') {
                         TacticalWarfare.EnemySoldierMesh.update(dt);
                     }
