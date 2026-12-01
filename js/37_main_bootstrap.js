@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * 37_main_bootstrap.js（更新 37 - 對齊骨骼化 26_enemy_soldier_mesh.js 與部位受擊）
+ * 37_main_bootstrap.js（更新 38 - 對齊骨骼化 26_enemy_soldier_mesh.js 與部位受擊）
  * 主啟動與核心迴圈協調器：
  * - 對齊 26_enemy_soldier_mesh.js 的 SOLDIER_SPECS、setPose()、getHitVolumes() 與 isHead/isTorso/isLimb
  * - 初始化渲染、地形/建築/掩體/爆裂物、輸入、玩家移動、武器與彈道系統
@@ -166,10 +166,11 @@
 
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
+            const nextY = typeof pos.y === 'number' ? pos.y : (soldier.position ? soldier.position.y : 0);
             if (typeof soldier.setPose === 'function') {
                 soldier.setPose(
                     pos.x,
-                    typeof pos.y === 'number' ? pos.y : (soldier.position ? soldier.position.y : 0),
+                    nextY,
                     pos.z,
                     soldier.yaw,
                     soldier.isCrouching,
@@ -181,16 +182,12 @@
             if (soldier.position && soldier.position !== pos) {
                 soldier.position.x = pos.x;
                 soldier.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.position.y = pos.y;
-                }
+                soldier.position.y = nextY;
             }
             if (soldier.rootGroup && soldier.rootGroup.position) {
                 soldier.rootGroup.position.x = pos.x;
                 soldier.rootGroup.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.rootGroup.position.y = pos.y;
-                }
+                soldier.rootGroup.position.y = nextY;
             }
         }
 
