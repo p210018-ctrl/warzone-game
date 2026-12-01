@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 26_enemy_soldier_mesh.js
- * 敵軍特勤士兵高密度寫實雕刻、布料褶皺、不對稱戰術裝備與同款 M4A1 URGI
+ * 敵軍特勤士兵高密度寫實雕刻、作戰靴、手部與雙手持 M4A1 URGI 姿態
  * ============================================================================
  */
 (function (global) {
@@ -24,23 +24,23 @@
         torsoCenterY: 1.13,
         torsoHalfHeight: 0.35,
         palette: Object.freeze({
-            armorBase: 0x4f563b,
-            armorOlive: 0x5c6444,
-            armorTan: 0x7c6948,
-            uniformCharcoal: 0x262421,
-            uniformSlate: 0x312e2a,
-            balaclava: 0x191715,
-            helmetOlive: 0x3e4431,
-            helmetTan: 0x6e5d41,
-            nvgHousing: 0x2e2b26,
-            nvgOptic: 0x24594c,
-            goggleFrame: 0x211e1b,
-            goggleAmber: 0xc68824,
-            goggleSmoke: 0x3a352f,
-            pouchDark: 0x2e2922,
-            pouchTan: 0x69573b,
-            gloveDark: 0x22201d,
-            gloveArmor: 0x5f5038,
+            armorOlive: 0x555d3f,
+            armorTan: 0x7b6847,
+            uniformCharcoal: 0x252320,
+            uniformSlate: 0x2f2c28,
+            balaclava: 0x181614,
+            helmetOlive: 0x3d4330,
+            helmetTan: 0x6c5b3f,
+            nvgHousing: 0x2c2924,
+            nvgOptic: 0x23584b,
+            goggleFrame: 0x201d1a,
+            goggleAmber: 0xc58723,
+            pouchDark: 0x2d2821,
+            pouchTan: 0x675539,
+            gloveDark: 0x211f1c,
+            gloveArmor: 0x5c4e36,
+            bootUpper: 0x26231f,
+            bootSole: 0x161513,
             m4Receiver: 0x22252a,
             m4SandRail: 0xb58f57,
             m4Barrel: 0x343942,
@@ -153,7 +153,6 @@
                 const cIdx = Math.min(colors.length - 1, Math.floor(patchN * colors.length));
                 const base = colors[cIdx];
 
-                // 織物斜紋與布料拉扯皺褶
                 const weave = ((x + y) % 4 === 0 ? 0.08 : 0) + ((x - y + size * 2) % 4 === 0 ? -0.05 : 0);
                 const wrinkleA = Math.sin(nx * Math.PI * 10.0 + fbm2D(nx * 4, ny * 4, seed + 19, 3) * 4.5);
                 const wrinkleB = Math.cos(ny * Math.PI * 14.0 - nx * Math.PI * 4.0 + fbm2D(nx * 7, ny * 7, seed + 41, 3) * 3.2);
@@ -272,6 +271,20 @@
             ],
             roughnessCenter: 0.68,
             normalStrength: 4.0,
+            repeatX: 2,
+            repeatY: 2
+        });
+
+        const leatherTex = buildClothPBRTextures(ThreeMod, texBucket, {
+            seed: 9511,
+            colors: [
+                [36, 33, 29],
+                [46, 42, 37],
+                [30, 28, 25],
+                [54, 49, 43]
+            ],
+            roughnessCenter: 0.52,
+            normalStrength: 3.6,
             repeatX: 2,
             repeatY: 2
         });
@@ -399,17 +412,35 @@
         });
 
         const gloveDarkMat = new ThreeMod.MeshStandardMaterial({
-            map: uniformTex.map,
+            map: leatherTex.map,
+            normalMap: leatherTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.25, 1.25),
             color: p.gloveDark,
-            roughness: 0.72,
-            metalness: 0.14
+            roughness: 0.64,
+            metalness: 0.16
         });
 
         const gloveArmorMat = new ThreeMod.MeshStandardMaterial({
             map: vestTex.map,
             color: p.gloveArmor,
-            roughness: 0.54,
-            metalness: 0.28
+            roughness: 0.52,
+            metalness: 0.3
+        });
+
+        const bootUpperMat = new ThreeMod.MeshStandardMaterial({
+            map: leatherTex.map,
+            normalMap: leatherTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.4, 1.4),
+            color: p.bootUpper,
+            roughness: 0.58,
+            metalness: 0.18
+        });
+
+        const bootSoleMat = new ThreeMod.MeshStandardMaterial({
+            map: leatherTex.map,
+            color: p.bootSole,
+            roughness: 0.86,
+            metalness: 0.12
         });
 
         const m4ReceiverMat = new ThreeMod.MeshStandardMaterial({
@@ -455,6 +486,8 @@
             pouchTanMat,
             gloveDarkMat,
             gloveArmorMat,
+            bootUpperMat,
+            bootSoleMat,
             m4ReceiverMat,
             m4SandRailMat,
             m4BarrelMat,
@@ -478,6 +511,8 @@
             pouchTan: pouchTanMat,
             gloveDark: gloveDarkMat,
             gloveArmor: gloveArmorMat,
+            bootUpper: bootUpperMat,
+            bootSole: bootSoleMat,
             m4Receiver: m4ReceiverMat,
             m4SandRail: m4SandRailMat,
             m4Barrel: m4BarrelMat,
@@ -486,7 +521,6 @@
         };
     }
 
-    // 雕刻高密度寫實布料褶皺軀幹（胸腹肌理、腰帶上方折疊皺褶與不對稱布料起伏）
     function createWrinkledTorsoGeo(ThreeMod, geoBucket) {
         const nu = 44;
         const nv = 48;
@@ -514,7 +548,6 @@
                     ? 0.013 * Math.cos(cosT * 1.55) * Math.sin(((t - 0.52) / 0.34) * Math.PI)
                     : 0;
 
-                // 腰部與肋側斜向布料褶皺 + 不對稱微起伏
                 const waistCrease = Math.exp(-Math.pow((t - 0.26) / 0.14, 2))
                     * (0.008 * Math.sin(th * 6.0 + t * 22.0) + 0.005 * Math.cos(th * 9.0 - t * 14.0));
                 const sideFold = Math.abs(cosT) * (0.005 * Math.sin(t * 34.0 + th * 3.0));
@@ -551,7 +584,6 @@
         return geo;
     }
 
-    // 雕刻高密度布料褶皺肢體（手臂與腿部自然垂褶、關節摺痕與不對稱皺褶）
     function createWrinkledLimbGeo(ThreeMod, geoBucket, length, rStartW, rStartT, rEndW, rEndT, seedOffset) {
         const nu = 36;
         const nv = 32;
@@ -572,7 +604,6 @@
                 const cosT = Math.cos(th);
                 const sinT = Math.sin(th);
 
-                // 橫向布料褶皺與斜向拉扯紋理
                 const diagFold1 = 0.0042 * Math.sin(t * 28.0 + th * 3.0 + (seedOffset || 0));
                 const diagFold2 = 0.0028 * Math.cos(t * 44.0 - th * 5.0 + (seedOffset || 0) * 1.7);
                 const cuffBunche = smoothstepNum(0.75, 1.0, t) * 0.0045 * Math.sin(th * 8.0 + t * 50.0);
@@ -610,7 +641,6 @@
         return geo;
     }
 
-    // 雕刻弧形防彈插板與布套護具（避免方塊感）
     function createCurvedArmorPlateGeo(ThreeMod, geoBucket, width, height, radius, arcAngle, startAngle, foldAmp) {
         const nu = 16;
         const nv = 24;
@@ -661,7 +691,134 @@
         return geo;
     }
 
-    function createFingerPhalanxGeo(ThreeMod, geoBucket, len, rStart, rEnd) {
+    // 雕刻寫實作戰靴：鞋頭弧度、腳背拱起、鞋跟與鞋底輪廓（-Z 為前方）
+    function createCombatBootGeo(ThreeMod, geoBucket, isSole) {
+        const nu = 22;
+        const nv = 28;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+
+        const bootLen = 0.255;
+        const zCenter = -0.045;
+
+        for (let i = 0; i < nu; i++) {
+            const v = i / (nu - 1); // 0 = 鞋底, 1 = 鞋口上方
+            const yBase = isSole ? (v - 0.5) * 0.024 : (v - 0.5) * 0.088;
+
+            for (let j = 0; j < nv; j++) {
+                const u = j / (nv - 1);
+                const th = u * Math.PI * 2.0;
+                const cosT = Math.cos(th); // 左右寬度
+                const sinT = Math.sin(th); // 前後深度（-sinT 朝向 -Z 前方）
+
+                const zLocal = -sinT * (bootLen * 0.5);
+                const forwardNorm = clampNum((-zLocal + bootLen * 0.42) / (bootLen * 0.85), 0, 1);
+
+                // 鞋頭收窄、鞋跟微方圓、腳背拱起與鞋尖微翹
+                const toeTaper = 1.0 - 0.26 * Math.pow(forwardNorm, 1.8) - 0.14 * Math.pow(Math.max(0, forwardNorm - 0.72) / 0.28, 2);
+                const widthScale = (isSole ? 0.052 : 0.048) * toeTaper;
+                const ankleHeight = isSole ? 0.012 : lerpNum(0.085, 0.036, Math.pow(forwardNorm, 1.25));
+
+                const archLift = !isSole
+                    ? (0.026 * Math.sin(forwardNorm * Math.PI) * Math.max(0, cosT)
+                        + 0.008 * Math.pow(forwardNorm, 2.5))
+                    : 0;
+                const soleTread = isSole && v < 0.35
+                    ? 0.0022 * Math.sin(zLocal * 130.0) * Math.cos(cosT * 8.0)
+                    : 0;
+                const leatherCrease = !isSole
+                    ? 0.0018 * Math.sin(forwardNorm * 26.0 + cosT * 5.0)
+                    : 0;
+
+                const x = cosT * widthScale;
+                const y = (yBase * (ankleHeight / 0.088)) + archLift + soleTread + leatherCrease;
+                const z = zCenter + zLocal;
+
+                const vIdx = i * nv + j;
+                positions[vIdx * 3] = x;
+                positions[vIdx * 3 + 1] = y;
+                positions[vIdx * 3 + 2] = z;
+
+                uvs[vIdx * 2] = u;
+                uvs[vIdx * 2 + 1] = v;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv; j++) {
+                const jn = (j + 1) % nv;
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + jn;
+                const d = i * nv + jn;
+                indices.push(a, d, b, b, d, c);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    // 雕刻戰術手掌與手指關節幾何（避免球體拼接感）
+    function createSculptedPalmGeo(ThreeMod, geoBucket) {
+        const nu = 16;
+        const nv = 20;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+
+        for (let i = 0; i < nu; i++) {
+            const v = i / (nu - 1); // 0 = 手腕根部, 1 = 指根掌緣
+            const zPos = -v * 0.082;
+            const widthCurve = 0.038 + 0.008 * Math.sin(v * Math.PI * 0.85) - 0.004 * Math.pow(v, 2);
+            const thickCurve = lerpNum(0.022, 0.017, v) * (1.0 + 0.12 * Math.sin(v * Math.PI));
+
+            for (let j = 0; j < nv; j++) {
+                const u = j / (nv - 1);
+                const th = u * Math.PI * 2.0;
+                const cosT = Math.cos(th);
+                const sinT = Math.sin(th); // +sinT = 手背, -sinT = 掌心
+
+                const dorsalArch = sinT > 0 ? Math.pow(sinT, 1.2) * thickCurve : -Math.pow(-sinT, 1.3) * thickCurve * 0.72;
+                const crease = 0.0012 * Math.sin(v * 24.0 + cosT * 4.0);
+
+                const vIdx = i * nv + j;
+                positions[vIdx * 3] = cosT * widthCurve;
+                positions[vIdx * 3 + 1] = dorsalArch + crease;
+                positions[vIdx * 3 + 2] = zPos;
+
+                uvs[vIdx * 2] = u;
+                uvs[vIdx * 2 + 1] = v;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv; j++) {
+                const jn = (j + 1) % nv;
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + jn;
+                const d = i * nv + jn;
+                indices.push(a, d, b, b, d, c);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    function createFingerSegmentGeo(ThreeMod, geoBucket, len, rStart, rEnd) {
         const nu = 10;
         const nv = 14;
         const positions = new Float32Array(nu * nv * 3);
@@ -671,16 +828,15 @@
         for (let i = 0; i < nu; i++) {
             const t = i / (nu - 1);
             const zPos = -t * len;
-            const pad = 1.0 + 0.15 * Math.sin(t * Math.PI);
-            const r = lerpNum(rStart, rEnd, t) * pad;
+            const taper = lerpNum(rStart, rEnd, t) * (1.0 + 0.08 * Math.sin(t * Math.PI));
 
             for (let j = 0; j < nv; j++) {
                 const th = (j / nv) * Math.PI * 2.0;
                 const cosT = Math.cos(th);
                 const sinT = Math.sin(th);
                 const vIdx = i * nv + j;
-                positions[vIdx * 3] = r * cosT;
-                positions[vIdx * 3 + 1] = r * 0.92 * sinT;
+                positions[vIdx * 3] = taper * cosT;
+                positions[vIdx * 3 + 1] = taper * 0.9 * sinT;
                 positions[vIdx * 3 + 2] = zPos;
 
                 uvs[vIdx * 2] = 0.5 + 0.45 * cosT;
@@ -695,7 +851,7 @@
                 const b = (i + 1) * nv + j;
                 const c = (i + 1) * nv + jn;
                 const d = i * nv + jn;
-                indices.push(a, b, d, b, c, d);
+                indices.push(a, d, b, b, d, c);
             }
         }
 
@@ -725,12 +881,16 @@
         const backPlateGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.34, 0.36, 0.222, Math.PI * 0.74, 0, 0.0025);
         const groinApronGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.17, 0.13, 0.165, Math.PI * 0.46, Math.PI, 0.004);
 
-        const jointSphereGeo = new ThreeMod.SphereGeometry(0.056, 16, 14);
+        const bootUpperGeo = createCombatBootGeo(ThreeMod, geoBucket, false);
+        const bootSoleGeo = createCombatBootGeo(ThreeMod, geoBucket, true);
+
+        const palmGeo = createSculptedPalmGeo(ThreeMod, geoBucket);
+        const fingerSegGeo = createFingerSegmentGeo(ThreeMod, geoBucket, 0.022, 0.0086, 0.0072);
+        const thumbSegGeo = createFingerSegmentGeo(ThreeMod, geoBucket, 0.020, 0.0102, 0.0085);
+
+        const jointSphereGeo = new ThreeMod.SphereGeometry(0.054, 16, 14);
         const kneeArmorGeo = new ThreeMod.SphereGeometry(0.076, 16, 14);
         kneeArmorGeo.scale(0.96, 0.88, 0.76);
-
-        const phalanxGeo = createFingerPhalanxGeo(ThreeMod, geoBucket, 0.017, 0.0082, 0.0072);
-        const knuckleSphereGeo = new ThreeMod.SphereGeometry(0.0085, 10, 8);
 
         geoBucket.push(
             torsoGeo,
@@ -745,10 +905,13 @@
             frontPlateGeo,
             backPlateGeo,
             groinApronGeo,
+            bootUpperGeo,
+            bootSoleGeo,
+            palmGeo,
+            fingerSegGeo,
+            thumbSegGeo,
             jointSphereGeo,
-            kneeArmorGeo,
-            phalanxGeo,
-            knuckleSphereGeo
+            kneeArmorGeo
         );
 
         return {
@@ -764,84 +927,101 @@
             frontPlateGeo: frontPlateGeo,
             backPlateGeo: backPlateGeo,
             groinApronGeo: groinApronGeo,
+            bootUpperGeo: bootUpperGeo,
+            bootSoleGeo: bootSoleGeo,
+            palmGeo: palmGeo,
+            fingerSegGeo: fingerSegGeo,
+            thumbSegGeo: thumbSegGeo,
             jointSphereGeo: jointSphereGeo,
-            kneeArmorGeo: kneeArmorGeo,
-            phalanxGeo: phalanxGeo,
-            knuckleSphereGeo: knuckleSphereGeo
+            kneeArmorGeo: kneeArmorGeo
         };
     }
 
-    function buildSculptedHand(ThreeMod, parentGroup, sideSign, geos, mats) {
+    // 雕刻寫實戰術手部（手掌弧面、指節護甲片、手指分段彎曲握持）
+    function buildSculptedHand(ThreeMod, parentGroup, sideSign, geos, mats, gripCurl) {
         const handGroup = new ThreeMod.Group();
-        handGroup.scale.set(1.18, 1.18, 1.18);
+        handGroup.scale.set(1.12, 1.12, 1.12);
         parentGroup.add(handGroup);
 
-        const wristBand = new ThreeMod.Mesh(
-            new ThreeMod.CylinderGeometry(0.041, 0.043, 0.018, 16),
+        const cuffBand = new ThreeMod.Mesh(
+            new ThreeMod.CylinderGeometry(0.039, 0.041, 0.016, 16),
             mats.gloveDark
         );
-        wristBand.position.set(0, -0.005, 0);
-        handGroup.add(wristBand);
+        cuffBand.position.set(0, -0.004, 0);
+        handGroup.add(cuffBand);
 
-        const palmMesh = new ThreeMod.Mesh(
-            new ThreeMod.SphereGeometry(0.044, 16, 14),
-            mats.gloveDark
-        );
-        palmMesh.scale.set(0.92, 0.56, 1.24);
-        palmMesh.position.set(0, -0.036, -0.028);
+        const palmMesh = new ThreeMod.Mesh(geos.palmGeo, mats.gloveDark);
+        palmMesh.position.set(0, -0.008, -0.012);
+        palmMesh.rotation.x = -0.18;
+        palmMesh.castShadow = true;
         handGroup.add(palmMesh);
 
+        const curl = typeof gripCurl === 'number' ? gripCurl : 0.78;
+        const fingerLengths = [0.88, 1.0, 0.94, 0.78];
+
         for (let i = 0; i < 4; i++) {
-            const xOff = (-1.5 + i) * 0.017;
-            const knuckleArmor = new ThreeMod.Mesh(
-                new ThreeMod.BoxGeometry(0.015, 0.009, 0.016),
+            const xOff = (-1.5 + i) * 0.0175;
+            const lenScale = fingerLengths[i];
+
+            const knucklePlate = new ThreeMod.Mesh(
+                new ThreeMod.BoxGeometry(0.0155, 0.0075, 0.014),
                 mats.gloveArmor
             );
-            knuckleArmor.position.set(xOff, -0.022, -0.064);
-            handGroup.add(knuckleArmor);
+            knucklePlate.position.set(xOff, 0.003, -0.088);
+            knucklePlate.rotation.x = -0.22;
+            handGroup.add(knucklePlate);
 
             const fRoot = new ThreeMod.Group();
-            fRoot.position.set(xOff, -0.032, -0.072);
-            fRoot.rotation.x = 0.72;
+            fRoot.position.set(xOff, -0.006, -0.092);
+            fRoot.rotation.x = curl * 0.72;
             handGroup.add(fRoot);
 
-            const seg1 = new ThreeMod.Mesh(geos.phalanxGeo, mats.gloveDark);
+            const seg1 = new ThreeMod.Mesh(geos.fingerSegGeo, mats.gloveDark);
+            seg1.scale.set(1, 1, lenScale);
+            seg1.castShadow = true;
             fRoot.add(seg1);
 
             const j2 = new ThreeMod.Group();
-            j2.position.set(0, 0, -0.017);
-            j2.rotation.x = 0.55;
+            j2.position.set(0, 0, -0.022 * lenScale);
+            j2.rotation.x = curl * 0.68;
             fRoot.add(j2);
 
-            const k2 = new ThreeMod.Mesh(geos.knuckleSphereGeo, mats.gloveArmor);
-            j2.add(k2);
-
-            const seg2 = new ThreeMod.Mesh(geos.phalanxGeo, mats.gloveDark);
+            const seg2 = new ThreeMod.Mesh(geos.fingerSegGeo, mats.gloveDark);
+            seg2.scale.set(0.92, 0.92, lenScale * 0.85);
+            seg2.castShadow = true;
             j2.add(seg2);
+
+            const j3 = new ThreeMod.Group();
+            j3.position.set(0, 0, -0.018 * lenScale);
+            j3.rotation.x = curl * 0.45;
+            j2.add(j3);
+
+            const seg3 = new ThreeMod.Mesh(geos.fingerSegGeo, mats.gloveArmor);
+            seg3.scale.set(0.84, 0.84, lenScale * 0.65);
+            j3.add(seg3);
         }
 
         const thumbPivot = new ThreeMod.Group();
-        thumbPivot.position.set(sideSign * 0.036, -0.030, -0.024);
-        thumbPivot.rotation.set(0.45, sideSign * -0.42, sideSign * 0.25);
+        thumbPivot.position.set(sideSign * 0.038, -0.006, -0.042);
+        thumbPivot.rotation.set(0.32, sideSign * -0.58, sideSign * 0.25);
         handGroup.add(thumbPivot);
 
-        const thumbSeg1 = new ThreeMod.Mesh(geos.phalanxGeo, mats.gloveArmor);
-        thumbSeg1.scale.set(1.18, 1.15, 1.12);
-        thumbPivot.add(thumbSeg1);
+        const thumb1 = new ThreeMod.Mesh(geos.thumbSegGeo, mats.gloveArmor);
+        thumb1.castShadow = true;
+        thumbPivot.add(thumb1);
 
-        const thumbTip = new ThreeMod.Group();
-        thumbTip.position.set(0, 0, -0.017);
-        thumbTip.rotation.x = 0.35;
-        thumbPivot.add(thumbTip);
+        const thumb2Group = new ThreeMod.Group();
+        thumb2Group.position.set(0, 0, -0.020);
+        thumb2Group.rotation.x = 0.48;
+        thumbPivot.add(thumb2Group);
 
-        const thumbSeg2 = new ThreeMod.Mesh(geos.phalanxGeo, mats.gloveDark);
-        thumbSeg2.scale.set(1.12, 1.10, 1.05);
-        thumbTip.add(thumbSeg2);
+        const thumb2 = new ThreeMod.Mesh(geos.thumbSegGeo, mats.gloveDark);
+        thumb2.scale.set(0.88, 0.88, 0.85);
+        thumb2Group.add(thumb2);
 
         return handGroup;
     }
 
-    // 建出與玩家同款的 M4A1 URGI 步槍組件（上下機匣、沙色六角護木、彈匣、火帽與槍托）
     function buildEnemyM4UrgiRifle(THREE, m) {
         const rifleGroup = new THREE.Group();
         rifleGroup.name = 'EnemyM4UrgiRifle';
@@ -878,6 +1058,14 @@
         handguard.position.set(0, 0.01, -0.315);
         handguard.castShadow = true;
         rifleGroup.add(handguard);
+
+        // 護木頂部導軌與側邊護片細節
+        const topRail = new THREE.Mesh(
+            new THREE.BoxGeometry(0.024, 0.008, 0.33),
+            m.m4Barrel
+        );
+        topRail.position.set(0, 0.039, -0.315);
+        rifleGroup.add(topRail);
 
         const barrel = new THREE.Mesh(
             new THREE.CylinderGeometry(0.01, 0.012, 0.14, 14).rotateX(Math.PI / 2),
@@ -987,7 +1175,7 @@
             const m = this.materials;
             const g = this.geometries;
 
-            // --- 1. 褶皺軀幹、護領、弧形防彈衣與不對稱戰術腰掛 ---
+            // --- 1. 褶皺軀幹、護領、防彈插板與不對稱戰術腰掛 ---
             this.torsoMesh = new THREE.Mesh(g.torsoGeo, m.uniform);
             this.torsoMesh.position.set(0, 1.13, 0);
             this.torsoMesh.castShadow = true;
@@ -1001,7 +1189,6 @@
             neckMesh.position.set(0, 1.44, 0.005);
             this.bodyPivot.add(neckMesh);
 
-            // 領圍布料皺褶環
             for (let c = 0; c < 3; c++) {
                 const foldRing = new THREE.Mesh(
                     new THREE.TorusGeometry(0.095 - c * 0.004, 0.011, 10, 22).rotateX(Math.PI / 2),
@@ -1022,7 +1209,6 @@
             backPlate.castShadow = true;
             this.bodyPivot.add(backPlate);
 
-            // 不對稱肩部扣具與護墊
             for (const side of [-1, 1]) {
                 const buckle = new THREE.Mesh(
                     new THREE.BoxGeometry(0.056, 0.022, 0.096),
@@ -1050,7 +1236,6 @@
                 this.bodyPivot.add(vestSideMag);
             }
 
-            // 不對稱胸前彈匣袋與通訊線扣
             const chestOffsets = [-0.155, -0.052, 0.054, 0.156];
             for (let i = 0; i < chestOffsets.length; i++) {
                 const xOff = chestOffsets[i];
@@ -1073,14 +1258,12 @@
                 this.bodyPivot.add(strap);
             }
 
-            // 弧形垂墜腹甲護板
             const groinApron = new THREE.Mesh(g.groinApronGeo, m.armorTan);
             groinApron.position.set(0, 0.885, -0.015);
             groinApron.rotation.x = 0.22;
             groinApron.castShadow = true;
             this.bodyPivot.add(groinApron);
 
-            // 戰術腰帶與不對稱腰掛彈匣／雜物袋
             const beltGeo = new THREE.CylinderGeometry(0.19, 0.184, 0.076, 24);
             beltGeo.scale(1.08, 1.0, 0.78);
             const beltMesh = new THREE.Mesh(beltGeo, m.pouchDark);
@@ -1211,61 +1394,68 @@
                 this.headGroup.add(sideRail);
             }
 
-            // --- 3. 褶皺四肢、雕刻手套與同款 M4A1 URGI ---
-            this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.252, 1.32, 0);
+            // --- 3. 雙手托握／抵肩持 M4A1 URGI 步槍姿態與雕刻手部 ---
+            // 以步槍為基準對齊右手握把、左手前托護木與槍托抵肩位置，消除懸空與亂擺
+            this.weaponHoldGroup = new THREE.Group();
+            this.weaponHoldGroup.position.set(0.065, 1.18, -0.22);
+            this.weaponHoldGroup.rotation.set(0.04, -0.14, -0.02);
+            this.bodyPivot.add(this.weaponHoldGroup);
 
-            const lUpperMesh = new THREE.Mesh(g.lUpperArmGeo, m.sleeve);
-            lUpperMesh.rotation.x = -0.62;
-            lUpperMesh.castShadow = true;
-            this.leftArmPivot.add(lUpperMesh);
+            const m4Rifle = buildEnemyM4UrgiRifle(THREE, m);
+            m4Rifle.position.set(0, 0, 0);
+            this.weaponHoldGroup.add(m4Rifle);
 
-            const lElbowJoint = new THREE.Mesh(g.jointSphereGeo, m.armorTan);
-            lElbowJoint.position.set(0.01, -0.22, -0.14);
-            this.leftArmPivot.add(lElbowJoint);
-
-            const lForearmMesh = new THREE.Mesh(g.lForearmGeo, m.sleeve);
-            lForearmMesh.position.set(0.01, -0.22, -0.14);
-            lForearmMesh.rotation.set(-1.12, 0.22, 0);
-            lForearmMesh.castShadow = true;
-            this.leftArmPivot.add(lForearmMesh);
-
-            const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m);
-            lHand.position.set(0.062, -0.28, -0.34);
-            lHand.rotation.set(-0.4, 0.25, 0.2);
-
-            this.bodyPivot.add(this.leftArmPivot);
-
+            // 右手：貼合槍身握把位置
             this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.252, 1.32, 0);
+            this.rightArmPivot.position.set(0.242, 1.32, 0.01);
+            this.bodyPivot.add(this.rightArmPivot);
 
             const rUpperMesh = new THREE.Mesh(g.rUpperArmGeo, m.sleeve);
-            rUpperMesh.rotation.x = -0.46;
+            rUpperMesh.rotation.set(-0.36, 0.12, -0.18);
             rUpperMesh.castShadow = true;
             this.rightArmPivot.add(rUpperMesh);
 
-            const rElbowJoint = new THREE.Mesh(g.jointSphereGeo, m.armorTan);
-            rElbowJoint.position.set(0, -0.22, -0.07);
-            this.rightArmPivot.add(rElbowJoint);
+            const rElbow = new THREE.Mesh(g.jointSphereGeo, m.armorTan);
+            rElbow.position.set(0.045, -0.245, 0.095);
+            this.rightArmPivot.add(rElbow);
 
             const rForearmMesh = new THREE.Mesh(g.rForearmGeo, m.sleeve);
-            rForearmMesh.position.set(0, -0.22, -0.07);
-            rForearmMesh.rotation.set(-1.05, -0.18, 0);
+            rForearmMesh.position.set(0.045, -0.245, 0.095);
+            rForearmMesh.rotation.set(-1.28, -0.35, 0.25);
             rForearmMesh.castShadow = true;
             this.rightArmPivot.add(rForearmMesh);
 
-            const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m);
-            rHand.position.set(-0.042, -0.29, -0.27);
-            rHand.rotation.set(-0.35, -0.2, -0.2);
+            const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m, 0.92);
+            rHand.position.set(-0.178, -0.205, -0.235);
+            rHand.rotation.set(-0.45, -0.22, -0.35);
+            this.rightArmPivot.add(rHand);
 
-            const m4Rifle = buildEnemyM4UrgiRifle(THREE, m);
-            m4Rifle.position.set(-0.055, -0.30, -0.31);
-            m4Rifle.rotation.y = 0.08;
-            this.rightArmPivot.add(m4Rifle);
+            // 左手：向前延伸托住 URGI 六角沙色護木前段
+            this.leftArmPivot = new THREE.Group();
+            this.leftArmPivot.position.set(-0.242, 1.32, 0.01);
+            this.bodyPivot.add(this.leftArmPivot);
 
-            this.bodyPivot.add(this.rightArmPivot);
+            const lUpperMesh = new THREE.Mesh(g.lUpperArmGeo, m.sleeve);
+            lUpperMesh.rotation.set(-0.52, -0.18, 0.22);
+            lUpperMesh.castShadow = true;
+            this.leftArmPivot.add(lUpperMesh);
 
-            // --- 4. 褶皺長褲、護膝、戰術快拔槍套與作戰靴 ---
+            const lElbow = new THREE.Mesh(g.jointSphereGeo, m.armorTan);
+            lElbow.position.set(-0.055, -0.225, -0.125);
+            this.leftArmPivot.add(lElbow);
+
+            const lForearmMesh = new THREE.Mesh(g.lForearmGeo, m.sleeve);
+            lForearmMesh.position.set(-0.055, -0.225, -0.125);
+            lForearmMesh.rotation.set(-1.35, 0.42, -0.28);
+            lForearmMesh.castShadow = true;
+            this.leftArmPivot.add(lForearmMesh);
+
+            const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m, 0.85);
+            lHand.position.set(0.285, -0.185, -0.455);
+            lHand.rotation.set(-0.25, 0.35, 0.45);
+            this.leftArmPivot.add(lHand);
+
+            // --- 4. 褶皺長褲、護膝、快拔槍套與雕刻作戰靴 ---
             this.leftLegPivot = new THREE.Group();
             this.leftLegPivot.position.set(-0.118, 0.82, 0);
 
@@ -1282,13 +1472,16 @@
             lShinMesh.castShadow = true;
             this.leftLegPivot.add(lShinMesh);
 
-            const lBoot = new THREE.Mesh(
-                new THREE.BoxGeometry(0.098, 0.074, 0.215),
-                m.pouchDark
-            );
-            lBoot.position.set(0, -0.765, -0.042);
-            lBoot.castShadow = true;
-            this.leftLegPivot.add(lBoot);
+            const lBootGroup = new THREE.Group();
+            lBootGroup.position.set(0, -0.775, 0);
+            const lBootSole = new THREE.Mesh(g.bootSoleGeo, m.bootSole);
+            lBootSole.position.set(0, -0.032, 0);
+            lBootSole.castShadow = true;
+            lBootGroup.add(lBootSole);
+            const lBootUpper = new THREE.Mesh(g.bootUpperGeo, m.bootUpper);
+            lBootUpper.castShadow = true;
+            lBootGroup.add(lBootUpper);
+            this.leftLegPivot.add(lBootGroup);
 
             this.bodyPivot.add(this.leftLegPivot);
 
@@ -1299,7 +1492,6 @@
             rThighMesh.castShadow = true;
             this.rightLegPivot.add(rThighMesh);
 
-            // 右大腿戰術快拔槍套與副武器握把
             const holsterMount = new THREE.Mesh(
                 new THREE.BoxGeometry(0.036, 0.145, 0.095),
                 m.armorTan
@@ -1333,13 +1525,16 @@
             rShinMesh.castShadow = true;
             this.rightLegPivot.add(rShinMesh);
 
-            const rBoot = new THREE.Mesh(
-                new THREE.BoxGeometry(0.098, 0.074, 0.215),
-                m.pouchDark
-            );
-            rBoot.position.set(0, -0.765, -0.042);
-            rBoot.castShadow = true;
-            this.rightLegPivot.add(rBoot);
+            const rBootGroup = new THREE.Group();
+            rBootGroup.position.set(0, -0.775, 0);
+            const rBootSole = new THREE.Mesh(g.bootSoleGeo, m.bootSole);
+            rBootSole.position.set(0, -0.032, 0);
+            rBootSole.castShadow = true;
+            rBootGroup.add(rBootSole);
+            const rBootUpper = new THREE.Mesh(g.bootUpperGeo, m.bootUpper);
+            rBootUpper.castShadow = true;
+            rBootGroup.add(rBootUpper);
+            this.rightLegPivot.add(rBootGroup);
 
             this.bodyPivot.add(this.rightLegPivot);
 
@@ -1450,12 +1645,16 @@
                 const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.12, 0.08, 0.55);
                 this.leftLegPivot.rotation.x = swing;
                 this.rightLegPivot.rotation.x = -swing;
-                this.leftArmPivot.rotation.x = -swing * 0.55;
+                if (this.weaponHoldGroup) {
+                    this.weaponHoldGroup.position.y = 1.18 + Math.abs(Math.sin(this._walkPhase)) * 0.015;
+                }
             } else {
                 const rest = Math.exp(-10 * dt);
                 this.leftLegPivot.rotation.x *= rest;
                 this.rightLegPivot.rotation.x *= rest;
-                this.leftArmPivot.rotation.x *= rest;
+                if (this.weaponHoldGroup) {
+                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.18, 1 - rest);
+                }
             }
         }
 
