@@ -143,6 +143,10 @@
             if (entity.position && typeof entity.position.x === 'number' && typeof entity.position.z === 'number') {
                 return entity.position;
             }
+            if (entity.rootGroup && entity.rootGroup.position && typeof entity.rootGroup.position.x === 'number') {
+                entity.position = entity.rootGroup.position;
+                return entity.position;
+            }
             if (entity.mesh && entity.mesh.position && typeof entity.mesh.position.x === 'number') {
                 entity.position = entity.mesh.position;
                 return entity.position;
@@ -184,20 +188,6 @@
                 soldier.rootGroup.position.z = pos.z;
                 if (typeof pos.y === 'number') {
                     soldier.rootGroup.position.y = pos.y;
-                }
-            }
-            if (soldier.mesh && soldier.mesh.position) {
-                soldier.mesh.position.x = pos.x;
-                soldier.mesh.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.mesh.position.y = pos.y;
-                }
-            }
-            if (soldier.group && soldier.group.position) {
-                soldier.group.position.x = pos.x;
-                soldier.group.position.z = pos.z;
-                if (typeof pos.y === 'number') {
-                    soldier.group.position.y = pos.y;
                 }
             }
         }
