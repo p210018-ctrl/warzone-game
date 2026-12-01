@@ -371,7 +371,6 @@
             map: vestTex.map,
             normalMap: vestTex.normalMap,
             normalScale: new ThreeMod.Vector2(1.3, 1.3),
-            roughnessMap: vestTex.roughnessMap,
             color: p.armorTan,
             roughness: 0.56,
             metalness: 0.32,
@@ -618,7 +617,6 @@
         };
     }
 
-    // 前後左右環繞包覆的戰術背心本體（Plate Carrier 胸板、背板與兩側腰封一體成形）
     function createWrapAroundVestGeo(ThreeMod, geoBucket) {
         const nu = 28;
         const nv = 48;
@@ -630,16 +628,14 @@
             const t = i / (nu - 1);
             const yPos = lerpNum(-0.24, 0.24, t);
 
-            // 背心上下收口與胸部／背部插板輪廓
             const topShoulderCut = t > 0.82 ? lerpNum(1.0, 0.68, (t - 0.82) / 0.18) : 1.0;
             const botHemCut = t < 0.16 ? lerpNum(0.92, 1.0, t / 0.16) : 1.0;
 
             for (let j = 0; j < nv; j++) {
                 const th = (j / nv) * Math.PI * 2.0;
-                const cosT = Math.cos(th); // 側向（+X 右 / -X 左）
-                const sinT = Math.sin(th); // sinT < 0 為前胸，sinT > 0 為後背
+                const cosT = Math.cos(th);
+                const sinT = Math.sin(th);
 
-                // 前後防彈插板厚度隆起，側面腰封貼合腰圍
                 const frontBulge = sinT < -0.1 ? Math.pow(-sinT, 1.25) * 0.024 * Math.sin(clampNum((t - 0.08) / 0.84, 0, 1) * Math.PI) : 0;
                 const backBulge = sinT > 0.1 ? Math.pow(sinT, 1.25) * 0.022 * Math.sin(clampNum((t - 0.08) / 0.84, 0, 1) * Math.PI) : 0;
                 const sideCummerbund = Math.abs(cosT) > 0.55 ? 0.008 * Math.sin(t * 28.0) : 0;
@@ -677,7 +673,6 @@
         return geo;
     }
 
-    // 貼合肩部與袖口的弧形作戰肩甲（不再是突出的大球）
     function createContouredShoulderPauldronGeo(ThreeMod, geoBucket, sideSign) {
         const nu = 16;
         const nv = 22;
@@ -687,14 +682,12 @@
         const sgn = sideSign >= 0 ? 1 : -1;
 
         for (let i = 0; i < nu; i++) {
-            const v = i / (nu - 1); // 0 上緣肩線 -> 1 下緣袖口包覆
+            const v = i / (nu - 1);
             const y = lerpNum(0.036, -0.072, v);
             const rOuter = lerpNum(0.066, 0.056, v) * (1.0 - 0.08 * Math.pow(v - 0.4, 2));
-            const rInner = rOuter - 0.012;
 
             for (let j = 0; j < nv; j++) {
                 const u = j / (nv - 1);
-                // 弧度包覆肩膀外側、前側與後側（避開內側腋下）
                 const ang = sgn * lerpNum(-1.15, 1.15, u);
                 const rib = 0.0022 * Math.sin(v * 22.0 + u * 6.0);
 
@@ -730,7 +723,6 @@
         return geo;
     }
 
-    // 貼合頭盔側面的 FMA 弧形導軌（ARC Rail）
     function createFmaSideRailGeo(ThreeMod, geoBucket, sideSign) {
         const sgn = sideSign >= 0 ? 1 : -1;
         const pts = [];
@@ -750,7 +742,6 @@
         return geo;
     }
 
-    // 連續一體式作戰靴本體
     function createSculptedCombatBootGeo(ThreeMod, geoBucket) {
         const nu = 28;
         const nv = 32;
@@ -1568,7 +1559,6 @@
 
             this.rootGroup = new THREE.Group();
             this.rootGroup.name = 'EnemySoldier_' + this.id;
-            // 整體模型比例微放大（1.08x），使 FMA 頭盔配件、戰術背心與腰掛細節更清晰
             this.rootGroup.scale.set(1.08, 1.08, 1.08);
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
@@ -1595,14 +1585,12 @@
             this.torsoMesh.receiveShadow = true;
             this.bodyPivot.add(this.torsoMesh);
 
-            // 前後左右環繞包覆的戰術背心主體（胸板＋背板＋側腰封一體連接）
             const wrapVest = new THREE.Mesh(g.wrapVestGeo, m.vestShell);
             wrapVest.position.set(0, 1.16, 0);
             wrapVest.castShadow = true;
             wrapVest.receiveShadow = true;
             this.bodyPivot.add(wrapVest);
 
-            // 背心前後上下緣補強包邊
             for (const yEdge of [0.92, 1.40]) {
                 const vestTrim = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.214, 0.214, 0.016, 28, 1, true),
@@ -1613,7 +1601,6 @@
                 this.bodyPivot.add(vestTrim);
             }
 
-            // 護領與頸部皺褶
             const neckMesh = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.074, 0.092, 0.13, 18),
                 m.balaclava
@@ -1631,7 +1618,6 @@
                 this.bodyPivot.add(foldRing);
             }
 
-            // 胸前 MOLLE 織帶排與戰術行政袋／魔鬼氈章細節
             for (let row = 0; row < 4; row++) {
                 const molleFront = new THREE.Mesh(
                     new THREE.BoxGeometry(0.26, 0.011, 0.012),
@@ -1648,7 +1634,6 @@
                 this.bodyPivot.add(molleBack);
             }
 
-            // 胸前中央行政袋＋圓形／方型特勤章
             const adminPouch = new THREE.Mesh(
                 new THREE.BoxGeometry(0.118, 0.105, 0.026),
                 m.pouchTan
@@ -1670,7 +1655,6 @@
             patchRing.position.set(0, 1.285, -0.207);
             this.bodyPivot.add(patchRing);
 
-            // 左右雙肩寬幅肩帶（連接胸板與背板）＋快拆扣具＋PTT 無線電線材
             for (const side of [-1, 1]) {
                 const shoulderStrap = new THREE.Mesh(
                     new THREE.BoxGeometry(0.066, 0.022, 0.34),
@@ -1688,7 +1672,6 @@
                 quickBuckle.rotation.z = side * 0.14;
                 this.bodyPivot.add(quickBuckle);
 
-                // 側腰封 MOLLE 彈匣／無線電包（直接附著於環繞背心側圍）
                 const sidePouch = new THREE.Mesh(
                     new THREE.BoxGeometry(0.034, 0.126, 0.064),
                     side > 0 ? m.pouchTan : m.pouchDark
@@ -1698,7 +1681,6 @@
                 this.bodyPivot.add(sidePouch);
             }
 
-            // 胸前彈匣袋排
             const chestOffsets = [-0.148, -0.050, 0.050, 0.148];
             for (let i = 0; i < chestOffsets.length; i++) {
                 const xOff = chestOffsets[i];
@@ -1718,14 +1700,12 @@
                 this.bodyPivot.add(strap);
             }
 
-            // 護檔板與一體化戰術腰帶＋腰掛模組
             const groinApron = new THREE.Mesh(g.groinApronGeo, m.armorTan);
             groinApron.position.set(0, 0.885, -0.015);
             groinApron.rotation.x = 0.22;
             groinApron.castShadow = true;
             this.bodyPivot.add(groinApron);
 
-            // 戰術腰帶主帶＋內襯織帶完整環繞腰部
             const beltGeo = new THREE.CylinderGeometry(0.194, 0.188, 0.082, 28);
             beltGeo.scale(1.08, 1.0, 0.80);
             const beltMesh = new THREE.Mesh(beltGeo, m.pouchDark);
@@ -1748,7 +1728,6 @@
             beltBuckle.position.set(0, 0.84, -0.162);
             this.bodyPivot.add(beltBuckle);
 
-            // 腰帶上的多層腰掛包（每個都帶腰帶穿環、蓋片與扣具）
             const beltPouches = [
                 { x: -0.168, z: -0.122, w: 0.052, h: 0.106, d: 0.042, rotY: 0.36, mat: m.pouchTan },
                 { x: -0.086, z: -0.156, w: 0.046, h: 0.100, d: 0.038, rotY: 0.14, mat: m.pouchDark },
@@ -1770,7 +1749,6 @@
                 bMesh.castShadow = true;
                 bGroup.add(bMesh);
 
-                // 腰帶穿環（連接腰帶與腰掛包）
                 const beltLoop = new THREE.Mesh(
                     new THREE.BoxGeometry(bp.w * 1.06, 0.036, bp.d * 1.12),
                     m.armorTan
@@ -1804,7 +1782,6 @@
             jawMesh.position.set(0, -0.074, -0.014);
             this.headGroup.add(jawMesh);
 
-            // 頭盔殼體與邊緣包邊
             const helmetGeo = new THREE.SphereGeometry(0.150, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66);
             helmetGeo.scale(0.97, 1.06, 1.13);
             const helmetMesh = new THREE.Mesh(helmetGeo, m.helmet);
@@ -1820,7 +1797,6 @@
             helmetRim.position.set(0, 0.014, 0.012);
             this.headGroup.add(helmetRim);
 
-            // 頭盔頂部魔鬼氈與 IFF 標誌塊
             const topVelcro = new THREE.Mesh(
                 new THREE.BoxGeometry(0.094, 0.012, 0.118),
                 m.armorTan
@@ -1836,7 +1812,6 @@
             iffBeacon.position.set(0, 0.181, 0.038);
             this.headGroup.add(iffBeacon);
 
-            // 頭盔後方夜視儀電池包（Battery Pack）＋沿頭盔側邊走線的電源電線
             const batteryPack = new THREE.Mesh(
                 new THREE.BoxGeometry(0.088, 0.056, 0.032),
                 m.railBlack
@@ -1852,7 +1827,6 @@
             batteryLatch.position.set(0, 0.096, 0.182);
             this.headGroup.add(batteryLatch);
 
-            // 電池包連接到夜視儀底座的電線曲線
             const wireCurve = new THREE.CatmullRomCurve3([
                 new THREE.Vector3(0.038, 0.072, 0.168),
                 new THREE.Vector3(0.125, 0.085, 0.115),
@@ -1864,7 +1838,6 @@
             const wireMesh = new THREE.Mesh(wireGeo, m.cableDark);
             this.headGroup.add(wireMesh);
 
-            // 戰術護目鏡
             const goggleFrame = new THREE.Mesh(
                 new THREE.BoxGeometry(0.218, 0.054, 0.030),
                 m.goggleFrame
@@ -1879,7 +1852,6 @@
             goggleLens.position.set(0, 0.012, -0.146);
             this.headGroup.add(goggleLens);
 
-            // 前額夜視儀底座（Shroud / Mount）與高細節雙筒夜視儀本體
             const nvgMount = new THREE.Mesh(
                 new THREE.BoxGeometry(0.062, 0.050, 0.032),
                 m.railBlack
@@ -1907,7 +1879,6 @@
             this.nvgPivot.add(nvgKnob);
 
             for (const side of [-1, 1]) {
-                // 雙筒夜視儀主鏡筒＋前段調焦環＋物鏡鍍膜
                 const tube = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.022, 0.024, 0.078, 16).rotateX(Math.PI / 2),
                     m.nvgHousing
@@ -1929,7 +1900,6 @@
                 lens.position.set(side * 0.034, -0.004, -0.084);
                 this.nvgPivot.add(lens);
 
-                // FMA 弧形側導軌、耳機耳罩與通訊麥克風線
                 const fmaRail = new THREE.Mesh(
                     side > 0 ? g.rFmaRailGeo : g.lFmaRailGeo,
                     m.railBlack
@@ -1951,7 +1921,6 @@
                 this.headGroup.add(earPadRing);
             }
 
-            // 右側 FMA 導軌加裝戰術電筒（燈頭、筒身與微光鏡面）
             const lightMount = new THREE.Mesh(
                 new THREE.BoxGeometry(0.024, 0.022, 0.034),
                 m.railBlack
@@ -1973,7 +1942,6 @@
             torchLens.position.set(0.164, 0.036, -0.079);
             this.headGroup.add(torchLens);
 
-            // 左側耳機延伸通訊麥克風臂與垂向耳機線
             const boomArm = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.004, 0.004, 0.11, 8).rotateZ(Math.PI / 2),
                 m.cableDark
@@ -1993,7 +1961,7 @@
             );
             this.headGroup.add(commsCord);
 
-            // --- 3. 武器、貼合肩甲與寫實關節過渡手臂（移除肩膀大球） ---
+            // --- 3. 武器、貼合肩甲與寫實關節過渡手臂（修正為正常前伸持槍姿勢） ---
             this.weaponHoldGroup = new THREE.Group();
             this.weaponHoldGroup.position.set(0.068, 1.22, -0.17);
             this.weaponHoldGroup.rotation.set(-0.03, -0.14, -0.02);
@@ -2003,36 +1971,36 @@
             m4Rifle.position.set(0, 0, 0);
             this.weaponHoldGroup.add(m4Rifle);
 
+            // 右臂：上臂向前（+X 俯仰）抬起，肘部向內折向握把，手掌朝前握持
             this.rightArmPivot = new THREE.Group();
             this.rightArmPivot.position.set(0.224, 1.32, 0.0);
             this.bodyPivot.add(this.rightArmPivot);
 
-            // 貼合右肩的弧形肩甲（不再是球體）
             const rPauldron = new THREE.Mesh(g.rShoulderPauldronGeo, m.vestShell);
             rPauldron.position.set(0.006, 0.012, 0);
             rPauldron.castShadow = true;
             this.rightArmPivot.add(rPauldron);
 
             const rUpperGroup = new THREE.Group();
-            rUpperGroup.rotation.set(-0.55, 0.12, -0.18);
+            rUpperGroup.rotation.set(0.76, -0.18, -0.16);
             const rUpperMesh = new THREE.Mesh(g.rUpperArmGeo, m.sleeve);
             rUpperMesh.castShadow = true;
             rUpperGroup.add(rUpperMesh);
             this.rightArmPivot.add(rUpperGroup);
 
             const rElbowTrans = new THREE.Mesh(g.elbowTransitionGeo, m.sleeve);
-            rElbowTrans.position.set(0.042, -0.21, -0.135);
-            rElbowTrans.rotation.set(0.45, 0.2, 0.12);
+            rElbowTrans.position.set(0.042, -0.175, -0.175);
+            rElbowTrans.rotation.set(0.76, -0.18, -0.16);
             this.rightArmPivot.add(rElbowTrans);
 
             const rElbowCap = new THREE.Mesh(g.elbowCapGeo, m.armorTan);
-            rElbowCap.position.set(0.042, -0.21, -0.135);
-            rElbowCap.rotation.set(0.45, 0.2, 0.12);
+            rElbowCap.position.set(0.042, -0.175, -0.175);
+            rElbowCap.rotation.set(0.76, -0.18, -0.16);
             this.rightArmPivot.add(rElbowCap);
 
             const rForearmGroup = new THREE.Group();
-            rForearmGroup.position.set(0.042, -0.21, -0.135);
-            rForearmGroup.rotation.set(1.05, 0.35, 0.25);
+            rForearmGroup.position.set(0.042, -0.175, -0.175);
+            rForearmGroup.rotation.set(1.68, -0.35, -0.28);
             const rForearmMesh = new THREE.Mesh(g.rForearmGeo, m.sleeve);
             rForearmMesh.castShadow = true;
             rForearmGroup.add(rForearmMesh);
@@ -2040,14 +2008,14 @@
 
             const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m, 0.92);
             rHand.position.set(-0.145, -0.115, -0.155);
-            rHand.rotation.set(0.15, -0.25, 0.1);
+            rHand.rotation.set(1.42, -0.22, -0.15);
             this.rightArmPivot.add(rHand);
 
+            // 左臂：上臂向前斜伸，前臂向內交叉托住護木前方，手掌朝前托護木
             this.leftArmPivot = new THREE.Group();
             this.leftArmPivot.position.set(-0.224, 1.32, 0.0);
             this.bodyPivot.add(this.leftArmPivot);
 
-            // 貼合左肩的弧形肩甲＋袖臂魔鬼氈章（不再是球體）
             const lPauldron = new THREE.Mesh(g.lShoulderPauldronGeo, m.vestShell);
             lPauldron.position.set(-0.006, 0.012, 0);
             lPauldron.castShadow = true;
@@ -2061,25 +2029,25 @@
             this.leftArmPivot.add(lSleevePatch);
 
             const lUpperGroup = new THREE.Group();
-            lUpperGroup.rotation.set(-0.68, -0.22, 0.24);
+            lUpperGroup.rotation.set(0.84, 0.24, 0.22);
             const lUpperMesh = new THREE.Mesh(g.lUpperArmGeo, m.sleeve);
             lUpperMesh.castShadow = true;
             lUpperGroup.add(lUpperMesh);
             this.leftArmPivot.add(lUpperGroup);
 
             const lElbowTrans = new THREE.Mesh(g.elbowTransitionGeo, m.sleeve);
-            lElbowTrans.position.set(-0.048, -0.195, -0.155);
-            lElbowTrans.rotation.set(0.5, -0.25, -0.15);
+            lElbowTrans.position.set(-0.048, -0.165, -0.195);
+            lElbowTrans.rotation.set(0.84, 0.24, 0.22);
             this.leftArmPivot.add(lElbowTrans);
 
             const lElbowCap = new THREE.Mesh(g.elbowCapGeo, m.armorTan);
-            lElbowCap.position.set(-0.048, -0.195, -0.155);
-            lElbowCap.rotation.set(0.5, -0.25, -0.15);
+            lElbowCap.position.set(-0.048, -0.165, -0.195);
+            lElbowCap.rotation.set(0.84, 0.24, 0.22);
             this.leftArmPivot.add(lElbowCap);
 
             const lForearmGroup = new THREE.Group();
-            lForearmGroup.position.set(-0.048, -0.195, -0.155);
-            lForearmGroup.rotation.set(1.18, -0.42, -0.32);
+            lForearmGroup.position.set(-0.048, -0.165, -0.195);
+            lForearmGroup.rotation.set(1.52, 0.46, 0.34);
             const lForearmMesh = new THREE.Mesh(g.lForearmGeo, m.sleeve);
             lForearmMesh.castShadow = true;
             lForearmGroup.add(lForearmMesh);
@@ -2087,7 +2055,7 @@
 
             const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m, 0.88);
             lHand.position.set(0.285, -0.105, -0.455);
-            lHand.rotation.set(0.08, 0.2, -0.22);
+            lHand.rotation.set(1.36, 0.24, 0.18);
             this.leftArmPivot.add(lHand);
 
             // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
@@ -2128,7 +2096,6 @@
             rThighMesh.castShadow = true;
             this.rightLegPivot.add(rThighMesh);
 
-            // 腰帶垂下連接腿掛平台（Drop-leg Panel）與雙腿綁帶
             const dropStrap = new THREE.Mesh(
                 new THREE.BoxGeometry(0.026, 0.135, 0.014),
                 m.armorTan
