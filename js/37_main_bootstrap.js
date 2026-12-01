@@ -1856,7 +1856,9 @@
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
+                    velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
                     isProne: syncedMove.isProne,
+                    isSliding: syncedMove.isSliding,
                     isDiving: syncedMove.isDiving,
                     alive: true
                 };
