@@ -135,6 +135,13 @@
 
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
+            if (soldier.position && soldier.position !== pos) {
+                soldier.position.x = pos.x;
+                soldier.position.z = pos.z;
+                if (typeof pos.y === 'number') {
+                    soldier.position.y = pos.y;
+                }
+            }
             if (soldier.rootGroup && soldier.rootGroup.position) {
                 soldier.rootGroup.position.x = pos.x;
                 soldier.rootGroup.position.z = pos.z;
@@ -158,11 +165,87 @@
             }
         }
 
+        _writeBackEnemyPositionToSources(soldierId, pos) {
+            if (!soldierId || !pos) return;
+            const sources = [TacticalWarfare.EnemyWarzoneLocomotion, TacticalWarfare.EnemyTacticalAI];
+            for (let i = 0; i < sources.length; i = i + 1) {
+                const src = sources[i];
+                if (!src) continue;
+                let rec = null;
+                if (typeof src.getEnemyState === 'function') {
+                    rec = src.getEnemyState(soldierId);
+                } else if (src.states && typeof src.states.get === 'function') {
+                    rec = src.states.get(soldierId);
+                } else if (src.enemies && typeof src.enemies.get === 'function') {
+                    rec = src.enemies.get(soldierId);
+                } else if (Array.isArray(src.enemies)) {
+                    rec = src.enemies.find((item) => item && item.id === soldierId) || null;
+                }
+                if (rec) {
+                    const targetPos = rec.position || rec.pos || rec;
+                    if (targetPos && typeof targetPos.x === 'number' && typeof targetPos.z === 'number') {
+                        targetPos.x = pos.x;
+                        targetPos.z = pos.z;
+                        if (typeof pos.y === 'number' && typeof targetPos.y === 'number') {
+                            targetPos.y = pos.y;
+                        }
+                    }
+                }
+            }
+        }
+
+        _resolveObstacleCollisionForPos(phys, pos, vel, radius, height) {
+            if (!phys || !pos) return false;
+            let adjusted = false;
+
+            if (typeof phys.resolveCircleObstacles === 'function') {
+                const res = phys.resolveCircleObstacles(pos, radius, vel, height || 1.84);
+                if (res && typeof res.x === 'number' && typeof res.z === 'number') {
+                    if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
+                        pos.x = res.x;
+                        pos.z = res.z;
+                        adjusted = true;
+                    }
+                } else if (res === true) {
+                    adjusted = true;
+                }
+            } else if (typeof phys.resolveWorldCollision === 'function') {
+                const res = phys.resolveWorldCollision(pos, radius, vel, height || 1.84);
+                if (res && typeof res.x === 'number' && typeof res.z === 'number') {
+                    if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
+                        pos.x = res.x;
+                        pos.z = res.z;
+                        adjusted = true;
+                    }
+                } else if (res === true) {
+                    adjusted = true;
+                }
+            } else if (typeof phys.pushOutOfObstacles === 'function') {
+                const moved = phys.pushOutOfObstacles(pos, radius, vel);
+                if (moved) adjusted = true;
+            }
+
+            const groundMod = TacticalWarfare.MapTerrainGround;
+            if (groundMod && typeof groundMod.getHeightAt === 'function') {
+                const gy = groundMod.getHeightAt(pos.x, pos.z);
+                if (typeof gy === 'number' && !Number.isNaN(gy)) {
+                    if (typeof pos.y !== 'number' || Math.abs(pos.y - gy) > 1e-4) {
+                        pos.y = gy;
+                        adjusted = true;
+                    }
+                }
+            } else if (typeof pos.y !== 'number' || Math.abs(pos.y) > 1e-4) {
+                pos.y = 0;
+                adjusted = true;
+            }
+
+            return adjusted;
+        }
+
         _resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (!phys || typeof phys.resolveEntityPairSeparation !== 'function') return;
-            if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return;
+            if (!phys || !meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return;
 
             const allSoldiers = meshMgr.getAllSoldiers();
             if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return;
@@ -198,7 +281,7 @@
                 const prevAX = posA.x;
                 const prevAZ = posA.z;
 
-                if (playerPos) {
+                if (typeof phys.resolveEntityPairSeparation === 'function' && playerPos) {
                     const hitPlayer = phys.resolveEntityPairSeparation(
                         playerPos,
                         playerVel,
@@ -221,22 +304,29 @@
                     const prevBX = posB.x;
                     const prevBZ = posB.z;
 
-                    const hitEnemy = phys.resolveEntityPairSeparation(
-                        posA,
-                        velA,
-                        rA,
-                        posB,
-                        velB,
-                        rB,
-                        0.5
-                    );
-                    if (hitEnemy && (posB.x !== prevBX || posB.z !== prevBZ)) {
+                    if (typeof phys.resolveEntityPairSeparation === 'function') {
+                        phys.resolveEntityPairSeparation(
+                            posA,
+                            velA,
+                            rA,
+                            posB,
+                            velB,
+                            rB,
+                            0.5
+                        );
+                    }
+
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.84);
+                    if (obsB || posB.x !== prevBX || posB.z !== prevBZ) {
                         this._syncEnemyMeshPosition(sB, posB);
+                        this._writeBackEnemyPositionToSources(sB.id, posB);
                     }
                 }
 
-                if (posA.x !== prevAX || posA.z !== prevAZ) {
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.84);
+                if (obsA || posA.x !== prevAX || posA.z !== prevAZ) {
                     this._syncEnemyMeshPosition(sA, posA);
+                    this._writeBackEnemyPositionToSources(sA.id, posA);
                 }
             }
 
