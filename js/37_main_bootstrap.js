@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * 37_main_bootstrap.js（更新 37 - 對齊 26_enemy_soldier_mesh.js）
+ * 37_main_bootstrap.js（更新 37 - 對齊新版 26_enemy_soldier_mesh.js）
  * 主啟動與核心迴圈協調器：
- * - 同步 26_enemy_soldier_mesh.js 的 SOLDIER_SPECS、getHitVolumes() 與 clearAll()
+ * - 同步 26_enemy_soldier_mesh.js 的 SOLDIER_SPECS、setPose()、getHitVolumes() 與 clearAll()
  * - 初始化渲染、地形/建築/掩體/爆裂物、輸入、玩家移動、武器與彈道系統
  * - 協調 Lobby 與 Combat 階段切換、射擊場安全保護、手榴彈投擲與爆炸判定
  * - 同步敵軍位置、實體碰撞分離、第一人稱手部/槍械動畫與 HUD 更新
@@ -98,11 +98,11 @@
                 || null;
             return {
                 radius: specs && typeof specs.radius === 'number' ? specs.radius : 0.46,
-                totalHeight: specs && typeof specs.totalHeight === 'number' ? specs.totalHeight : 1.92,
-                headCenterY: specs && typeof specs.headCenterY === 'number' ? specs.headCenterY : 1.64,
-                headRadius: specs && typeof specs.headRadius === 'number' ? specs.headRadius : 0.19,
-                torsoCenterY: specs && typeof specs.torsoCenterY === 'number' ? specs.torsoCenterY : 1.18,
-                torsoHalfHeight: specs && typeof specs.torsoHalfHeight === 'number' ? specs.torsoHalfHeight : 0.37
+                totalHeight: specs && typeof specs.totalHeight === 'number' ? specs.totalHeight : 1.90,
+                headCenterY: specs && typeof specs.headCenterY === 'number' ? specs.headCenterY : 1.62,
+                headRadius: specs && typeof specs.headRadius === 'number' ? specs.headRadius : 0.16,
+                torsoCenterY: specs && typeof specs.torsoCenterY === 'number' ? specs.torsoCenterY : 1.16,
+                torsoHalfHeight: specs && typeof specs.torsoHalfHeight === 'number' ? specs.torsoHalfHeight : 0.34
             };
         }
 
@@ -163,7 +163,7 @@
             if (typeof soldier.setPose === 'function') {
                 soldier.setPose(
                     pos.x,
-                    typeof pos.y === 'number' ? pos.y : soldier.position.y,
+                    typeof pos.y === 'number' ? pos.y : (soldier.position ? soldier.position.y : 0),
                     pos.z,
                     soldier.yaw,
                     soldier.isCrouching,
