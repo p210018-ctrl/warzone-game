@@ -1,7 +1,8 @@
 /**
  * ============================================================================
  * 26_enemy_soldier_mesh.js
- * 敵軍特勤士兵寫實化多層級 3D 模型、命中節點與肢體步態動畫系統
+ * 敵軍特勤士兵高細節雕刻 3D 模型、命中節點與肢體步態動畫系統
+ * （參考第一人稱手模分段雕刻與 PBR 貼圖工藝，採用獨立敵軍戰術配色）
  * ============================================================================
  */
 (function (global) {
@@ -24,129 +25,715 @@
         torsoCenterY: 1.12,
         torsoHalfHeight: 0.34,
         palette: Object.freeze({
-            armor: 0x1c2026,       // 攜行背心深炭黑
-            uniform: 0x2b313a,     // 戰術作戰服深鐵灰
-            balaclava: 0x14171c,   // 頭套深黑
-            helmet: 0x181b20,      // 頭盔深黑
-            visor: 0x1e293b,       // 護目鏡燻黑鏡面
-            opticDot: 0xff3b30,    // 紅點微光
-            limb: 0x252b34,        // 四肢作戰服
-            pouch: 0x171a1f,       // 戰術裝備與靴子
-            rifle: 0x121519,       // 步槍槍身
+            // 獨立敵軍戰術色系：沙褐 / 橄欖棕 / 深胡桃 / 古銅金屬（不與第一人稱手模灰白迷彩與黑手套撞色）
+            armor: 0x5c4b32,         // 戰術沙褐攜行背心與護甲
+            armorTrim: 0x7c6544,     // 淺沙棕快拆扣具與護墊
+            uniform: 0x4b5336,       // 橄欖戰術作戰服
+            balaclava: 0x3a2f23,     // 深棕戰術頭套
+            helmet: 0x4f4637,        // 沙棕作戰頭盔
+            visor: 0x8a5a2b,         // 琥珀古銅護目鏡片
+            opticDot: 0xff453a,      // 瞄具指示微光
+            limb: 0x545c3c,          // 四肢橄欖作戰服
+            pouch: 0x362c20,         // 深褐彈匣袋、手套與作戰靴
+            gloveArmor: 0x6e593b,    // 手套指節與背甲
+            rifle: 0x2c2620,         // 深古銅槍身
+            metalAccent: 0x8c734b,   // 槍管與金屬導軌
             hitFlash: 0xff9e7d
         })
     });
 
-    function clamp(val, minVal, maxVal) {
-        if (val < minVal) return minVal;
-        if (val > maxVal) return maxVal;
-        return val;
+    function clampNum(v, lo, hi) {
+        if (typeof v !== 'number' || Number.isNaN(v)) return lo;
+        if (v < lo) return lo;
+        if (v > hi) return hi;
+        return v;
     }
 
-    function lerp(a, b, t) {
+    function lerpNum(a, b, t) {
         return a + (b - a) * t;
     }
 
-    function createFabricBumpTexture(THREE, repeatX, repeatY, seed) {
-        if (typeof document === 'undefined') return null;
-        const canvas = document.createElement('canvas');
-        canvas.width = 128;
-        canvas.height = 128;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
+    function buildEnemyUniformTextures(ThreeMod, texBucket, seedVal) {
+        if (!ThreeMod || typeof document === 'undefined') {
+            return { map: null, normalMap: null, roughnessMap: null };
+        }
+        const size = 256;
+        const bcCanvas = document.createElement('canvas');
+        bcCanvas.width = size;
+        bcCanvas.height = size;
+        const bcCtx = bcCanvas.getContext('2d');
 
-        const img = ctx.createImageData(128, 128);
-        let s = (seed || 1337) >>> 0;
-        const nextRand = () => {
-            s = (1664525 * s + 1013904223) >>> 0;
-            return s / 4294967296;
+        const nCanvas = document.createElement('canvas');
+        nCanvas.width = size;
+        nCanvas.height = size;
+        const nCtx = nCanvas.getContext('2d');
+
+        const rCanvas = document.createElement('canvas');
+        rCanvas.width = size;
+        rCanvas.height = size;
+        const rCtx = rCanvas.getContext('2d');
+
+        if (!bcCtx || !nCtx || !rCtx) {
+            return { map: null, normalMap: null, roughnessMap: null };
+        }
+
+        let seed = (seedVal || 4219) >>> 0;
+        const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
         };
 
-        for (let y = 0; y < 128; y = y + 1) {
-            for (let x = 0; x < 128; x = x + 1) {
-                const idx = (y * 128 + x) * 4;
-                const weave = (((x + y) % 2) === 0 ? 14 : -14);
-                const grain = (nextRand() - 0.5) * 36;
-                const v = clamp(Math.round(128 + weave + grain), 0, 255);
-                img.data[idx] = v;
-                img.data[idx + 1] = v;
-                img.data[idx + 2] = v;
-                img.data[idx + 3] = 255;
+        // 敵軍專屬多層戰術斑塊（橄欖棕 / 沙土 / 枯草 / 深棕）
+        const palette = [
+            [76, 84, 54],
+            [106, 92, 62],
+            [62, 68, 44],
+            [124, 108, 74]
+        ];
+
+        const cell = 4;
+        const bcImg = bcCtx.createImageData(size, size);
+        const rImg = rCtx.createImageData(size, size);
+        const heightGrid = new Float32Array(size * size);
+
+        for (let y = 0; y < size; y += cell) {
+            for (let x = 0; x < size; x += cell) {
+                const cIdx = Math.floor(rand() * palette.length);
+                const base = palette[cIdx];
+                const patchJitter = (rand() - 0.5) * 22;
+                for (let dy = 0; dy < cell && y + dy < size; dy++) {
+                    for (let dx = 0; dx < cell && x + dx < size; dx++) {
+                        const px = x + dx;
+                        const py = y + dy;
+                        const idx = py * size + px;
+                        const fold =
+                            Math.sin(px * 0.08 + py * 0.12) * 16 +
+                            Math.cos(px * 0.18 - py * 0.10) * 10 +
+                            Math.sin(py * 0.36) * 5;
+                        const grain = (rand() - 0.5) * 10;
+
+                        const r = clampNum(base[0] + patchJitter * 0.65 + fold + grain, 24, 210);
+                        const g = clampNum(base[1] + patchJitter * 0.65 + fold + grain, 24, 205);
+                        const b = clampNum(base[2] + patchJitter * 0.65 + fold + grain, 20, 185);
+
+                        const o = idx * 4;
+                        bcImg.data[o] = r;
+                        bcImg.data[o + 1] = g;
+                        bcImg.data[o + 2] = b;
+                        bcImg.data[o + 3] = 255;
+
+                        const hVal = (r + g + b) / (3 * 255);
+                        heightGrid[idx] = hVal;
+
+                        const roughVal = clampNum((0.76 - (hVal - 0.35) * 0.25) * 255, 55, 245);
+                        rImg.data[o] = roughVal;
+                        rImg.data[o + 1] = roughVal;
+                        rImg.data[o + 2] = roughVal;
+                        rImg.data[o + 3] = 255;
+                    }
+                }
             }
         }
-        ctx.putImageData(img, 0, 0);
 
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(repeatX || 3, repeatY || 3);
-        tex.needsUpdate = true;
-        return tex;
+        const nImg = nCtx.createImageData(size, size);
+        const nStrength = 3.5;
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const idx = y * size + x;
+                const hL = heightGrid[y * size + Math.max(0, x - 1)];
+                const hR = heightGrid[y * size + Math.min(size - 1, x + 1)];
+                const hU = heightGrid[Math.max(0, y - 1) * size + x];
+                const hD = heightGrid[Math.min(size - 1, y + 1) * size + x];
+
+                let nx = -(hR - hL) * nStrength;
+                let ny = -(hD - hU) * nStrength;
+                let nz = 1.0;
+                const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1.0;
+                nx /= len;
+                ny /= len;
+                nz /= len;
+
+                const o = idx * 4;
+                nImg.data[o] = clampNum((nx * 0.5 + 0.5) * 255, 0, 255);
+                nImg.data[o + 1] = clampNum((ny * 0.5 + 0.5) * 255, 0, 255);
+                nImg.data[o + 2] = clampNum((nz * 0.5 + 0.5) * 255, 0, 255);
+                nImg.data[o + 3] = 255;
+            }
+        }
+
+        bcCtx.putImageData(bcImg, 0, 0);
+        nCtx.putImageData(nImg, 0, 0);
+        rCtx.putImageData(rImg, 0, 0);
+
+        const mapTex = new ThreeMod.CanvasTexture(bcCanvas);
+        const normTex = new ThreeMod.CanvasTexture(nCanvas);
+        const roughTex = new ThreeMod.CanvasTexture(rCanvas);
+
+        if (ThreeMod.SRGBColorSpace) {
+            mapTex.colorSpace = ThreeMod.SRGBColorSpace;
+        }
+        mapTex.wrapS = mapTex.wrapT = ThreeMod.RepeatWrapping;
+        normTex.wrapS = normTex.wrapT = ThreeMod.RepeatWrapping;
+        roughTex.wrapS = roughTex.wrapT = ThreeMod.RepeatWrapping;
+        mapTex.repeat.set(2, 2);
+        normTex.repeat.set(2, 2);
+        roughTex.repeat.set(2, 2);
+
+        texBucket.push(mapTex, normTex, roughTex);
+        return { map: mapTex, normalMap: normTex, roughnessMap: roughTex };
     }
 
-    function createCapsuleLimb(THREE, radius, length, material) {
-        if (typeof THREE.CapsuleGeometry === 'function') {
-            return new THREE.Mesh(new THREE.CapsuleGeometry(radius, Math.max(0.02, length - radius * 2), 8, 14), material);
+    function buildEnemyGearTextures(ThreeMod, texBucket, seedVal) {
+        if (!ThreeMod || typeof document === 'undefined') {
+            return { map: null, normalMap: null, roughnessMap: null };
         }
-        const group = new THREE.Group();
-        const cylLen = Math.max(0.02, length - radius * 2);
-        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, cylLen, 14), material);
-        const capGeo = new THREE.SphereGeometry(radius, 14, 10);
-        const topCap = new THREE.Mesh(capGeo, material);
-        topCap.position.y = cylLen * 0.5;
-        const botCap = new THREE.Mesh(capGeo, material);
-        botCap.position.y = -cylLen * 0.5;
-        group.add(cyl, topCap, botCap);
-        return group;
+        const size = 256;
+        const bcCanvas = document.createElement('canvas');
+        bcCanvas.width = size;
+        bcCanvas.height = size;
+        const bcCtx = bcCanvas.getContext('2d');
+
+        const nCanvas = document.createElement('canvas');
+        nCanvas.width = size;
+        nCanvas.height = size;
+        const nCtx = nCanvas.getContext('2d');
+
+        const rCanvas = document.createElement('canvas');
+        rCanvas.width = size;
+        rCanvas.height = size;
+        const rCtx = rCanvas.getContext('2d');
+
+        if (!bcCtx || !nCtx || !rCtx) {
+            return { map: null, normalMap: null, roughnessMap: null };
+        }
+
+        let seed = (seedVal || 9182) >>> 0;
+        const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        const bcImg = bcCtx.createImageData(size, size);
+        const rImg = rCtx.createImageData(size, size);
+        const hGrid = new Float32Array(size * size);
+
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                // 戰術織帶與蜂巢止滑顆粒
+                let r = 82 + (rand() - 0.5) * 8;
+                let g = 67 + (rand() - 0.5) * 7;
+                let b = 46 + (rand() - 0.5) * 6;
+
+                const molleRow = (y % 24) < 5;
+                const gripDot = (((x + y * 2) % 4) === 0) && ((y % 2) === 0);
+                if (molleRow) {
+                    r += 14;
+                    g += 11;
+                    b += 8;
+                }
+                if (gripDot) {
+                    r += 12;
+                    g += 10;
+                    b += 7;
+                }
+
+                const idx = y * size + x;
+                const o = idx * 4;
+                bcImg.data[o] = clampNum(r, 20, 210);
+                bcImg.data[o + 1] = clampNum(g, 18, 195);
+                bcImg.data[o + 2] = clampNum(b, 15, 175);
+                bcImg.data[o + 3] = 255;
+
+                const hVal = (r + g + b) / (3 * 255);
+                hGrid[idx] = hVal;
+
+                const roughVal = clampNum((0.60 - (hVal - 0.30) * 0.24) * 255, 50, 240);
+                rImg.data[o] = roughVal;
+                rImg.data[o + 1] = roughVal;
+                rImg.data[o + 2] = roughVal;
+                rImg.data[o + 3] = 255;
+            }
+        }
+
+        const nImg = nCtx.createImageData(size, size);
+        const nStrength = 3.6;
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const idx = y * size + x;
+                const hL = hGrid[y * size + Math.max(0, x - 1)];
+                const hR = hGrid[y * size + Math.min(size - 1, x + 1)];
+                const hU = hGrid[Math.max(0, y - 1) * size + x];
+                const hD = hGrid[Math.min(size - 1, y + 1) * size + x];
+
+                let nx = -(hR - hL) * nStrength;
+                let ny = -(hD - hU) * nStrength;
+                let nz = 1.0;
+                const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1.0;
+                nx /= len;
+                ny /= len;
+                nz /= len;
+
+                const o = idx * 4;
+                nImg.data[o] = clampNum((nx * 0.5 + 0.5) * 255, 0, 255);
+                nImg.data[o + 1] = clampNum((ny * 0.5 + 0.5) * 255, 0, 255);
+                nImg.data[o + 2] = clampNum((nz * 0.5 + 0.5) * 255, 0, 255);
+                nImg.data[o + 3] = 255;
+            }
+        }
+
+        bcCtx.putImageData(bcImg, 0, 0);
+        nCtx.putImageData(nImg, 0, 0);
+        rCtx.putImageData(rImg, 0, 0);
+
+        const mapTex = new ThreeMod.CanvasTexture(bcCanvas);
+        const normTex = new ThreeMod.CanvasTexture(nCanvas);
+        const roughTex = new ThreeMod.CanvasTexture(rCanvas);
+
+        if (ThreeMod.SRGBColorSpace) {
+            mapTex.colorSpace = ThreeMod.SRGBColorSpace;
+        }
+        mapTex.wrapS = mapTex.wrapT = ThreeMod.RepeatWrapping;
+        normTex.wrapS = normTex.wrapT = ThreeMod.RepeatWrapping;
+        roughTex.wrapS = roughTex.wrapT = ThreeMod.RepeatWrapping;
+
+        texBucket.push(mapTex, normTex, roughTex);
+        return { map: mapTex, normalMap: normTex, roughnessMap: roughTex };
     }
 
-    function createTorsoLatheGeometry(THREE) {
-        if (typeof THREE.LatheGeometry !== 'function') {
-            return new THREE.CylinderGeometry(0.22, 0.17, 0.62, 16);
-        }
-        const pts = [
-            new THREE.Vector2(0.004, -0.31),
-            new THREE.Vector2(0.165, -0.30),
-            new THREE.Vector2(0.185, -0.18),
-            new THREE.Vector2(0.165, -0.04),
-            new THREE.Vector2(0.205, 0.12),
-            new THREE.Vector2(0.225, 0.24),
-            new THREE.Vector2(0.145, 0.30),
-            new THREE.Vector2(0.004, 0.31)
-        ];
-        const geo = new THREE.LatheGeometry(pts, 22);
-        geo.scale(1.08, 1.0, 0.72);
-        return geo;
-    }
+    function createEnemyMaterialsBundle(ThreeMod, matBucket, texBucket) {
+        const uniformTex = buildEnemyUniformTextures(ThreeMod, texBucket, 4219);
+        const gearTex = buildEnemyGearTextures(ThreeMod, texBucket, 9182);
+        const p = SOLDIER_SPECS.palette;
 
-    function createVestPlateGeometry(THREE, isFront) {
-        if (typeof THREE.LatheGeometry !== 'function') {
-            return new THREE.CylinderGeometry(0.21, 0.18, 0.44, 16);
-        }
-        const pts = [
-            new THREE.Vector2(0.004, -0.22),
-            new THREE.Vector2(0.185, -0.21),
-            new THREE.Vector2(0.205, -0.05),
-            new THREE.Vector2(0.232, 0.14),
-            new THREE.Vector2(0.195, 0.21),
-            new THREE.Vector2(0.004, 0.22)
-        ];
-        const geo = new THREE.LatheGeometry(
-            pts,
-            18,
-            isFront ? Math.PI * 0.62 : -Math.PI * 0.38,
-            Math.PI * 0.76
+        const armorMat = new ThreeMod.MeshStandardMaterial({
+            map: gearTex.map,
+            normalMap: gearTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.3, 1.3),
+            roughnessMap: gearTex.roughnessMap,
+            color: p.armor,
+            roughness: 0.62,
+            metalness: 0.25,
+            side: ThreeMod.DoubleSide
+        });
+
+        const armorTrimMat = new ThreeMod.MeshStandardMaterial({
+            map: gearTex.map,
+            color: p.armorTrim,
+            roughness: 0.54,
+            metalness: 0.34,
+            side: ThreeMod.DoubleSide
+        });
+
+        const uniformMat = new ThreeMod.MeshStandardMaterial({
+            map: uniformTex.map,
+            normalMap: uniformTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.35, 1.35),
+            roughnessMap: uniformTex.roughnessMap,
+            color: p.uniform,
+            roughness: 0.82,
+            metalness: 0.06,
+            side: ThreeMod.DoubleSide
+        });
+
+        const limbMat = new ThreeMod.MeshStandardMaterial({
+            map: uniformTex.map,
+            normalMap: uniformTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.25, 1.25),
+            roughnessMap: uniformTex.roughnessMap,
+            color: p.limb,
+            roughness: 0.80,
+            metalness: 0.08,
+            side: ThreeMod.DoubleSide
+        });
+
+        const balaclavaMat = new ThreeMod.MeshStandardMaterial({
+            map: uniformTex.map,
+            color: p.balaclava,
+            roughness: 0.86,
+            metalness: 0.05,
+            side: ThreeMod.DoubleSide
+        });
+
+        const helmetMat = new ThreeMod.MeshStandardMaterial({
+            map: gearTex.map,
+            normalMap: gearTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.2, 1.2),
+            color: p.helmet,
+            roughness: 0.48,
+            metalness: 0.42,
+            side: ThreeMod.DoubleSide
+        });
+
+        const visorMat = new ThreeMod.MeshPhysicalMaterial({
+            color: p.visor,
+            roughness: 0.14,
+            metalness: 0.78,
+            clearcoat: 0.88,
+            clearcoatRoughness: 0.1
+        });
+
+        const opticDotMat = new ThreeMod.MeshBasicMaterial({ color: p.opticDot });
+
+        const pouchMat = new ThreeMod.MeshStandardMaterial({
+            map: gearTex.map,
+            color: p.pouch,
+            roughness: 0.72,
+            metalness: 0.14,
+            side: ThreeMod.DoubleSide
+        });
+
+        const gloveArmorMat = new ThreeMod.MeshStandardMaterial({
+            map: gearTex.map,
+            normalMap: gearTex.normalMap,
+            normalScale: new ThreeMod.Vector2(1.3, 1.3),
+            color: p.gloveArmor,
+            roughness: 0.58,
+            metalness: 0.22,
+            side: ThreeMod.DoubleSide
+        });
+
+        const rifleMat = new ThreeMod.MeshStandardMaterial({
+            color: p.rifle,
+            roughness: 0.36,
+            metalness: 0.82
+        });
+
+        const metalAccentMat = new ThreeMod.MeshStandardMaterial({
+            color: p.metalAccent,
+            roughness: 0.32,
+            metalness: 0.88
+        });
+
+        const hitFlashMat = new ThreeMod.MeshBasicMaterial({ color: p.hitFlash });
+
+        matBucket.push(
+            armorMat,
+            armorTrimMat,
+            uniformMat,
+            limbMat,
+            balaclavaMat,
+            helmetMat,
+            visorMat,
+            opticDotMat,
+            pouchMat,
+            gloveArmorMat,
+            rifleMat,
+            metalAccentMat,
+            hitFlashMat
         );
-        geo.scale(1.12, 1.0, 0.76);
+
+        return {
+            armor: armorMat,
+            armorTrim: armorTrimMat,
+            uniform: uniformMat,
+            limb: limbMat,
+            balaclava: balaclavaMat,
+            helmet: helmetMat,
+            visor: visorMat,
+            opticDot: opticDotMat,
+            pouch: pouchMat,
+            gloveArmor: gloveArmorMat,
+            rifle: rifleMat,
+            metalAccent: metalAccentMat,
+            hitFlash: hitFlashMat
+        };
+    }
+
+    // 雕刻分段肢體幾何體（沿 +Y 或 +Z 方向雕刻肌肉弧度與布料皺褶）
+    function createSculptedSegmentGeo(ThreeMod, geoBucket, length, rStartW, rStartT, rEndW, rEndT, alongZ) {
+        const nu = 16;
+        const nv = 18;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+
+        for (let i = 0; i < nu; i++) {
+            const t = i / (nu - 1);
+            const span = t * length;
+            const belly = 1.0 + 0.06 * Math.sin(t * Math.PI);
+            const rw = lerpNum(rStartW, rEndW, t) * belly;
+            const rt = lerpNum(rStartT, rEndT, t) * belly;
+
+            for (let j = 0; j < nv; j++) {
+                const th = (j / nv) * Math.PI * 2.0;
+                const cosT = Math.cos(th);
+                const sinT = Math.sin(th);
+                const crease =
+                    0.0024 * Math.sin(t * 17.0 + cosT * 2.4) +
+                    0.0012 * Math.cos(t * 29.0 - sinT * 3.0);
+
+                const uCoord = (rw + crease * 0.6) * cosT;
+                const vCoord = (rt + crease * 0.6) * sinT;
+
+                const vIdx = i * nv + j;
+                if (alongZ) {
+                    positions[vIdx * 3] = uCoord;
+                    positions[vIdx * 3 + 1] = vCoord;
+                    positions[vIdx * 3 + 2] = span;
+                } else {
+                    // 向下延伸（負 Y）
+                    positions[vIdx * 3] = uCoord;
+                    positions[vIdx * 3 + 1] = -span;
+                    positions[vIdx * 3 + 2] = vCoord;
+                }
+
+                uvs[vIdx * 2] = 0.5 + 0.45 * cosT;
+                uvs[vIdx * 2 + 1] = 1.0 - t;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv; j++) {
+                const jn = (j + 1) % nv;
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + jn;
+                const d = i * nv + jn;
+                indices.push(a, d, b, b, d, c);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
         return geo;
+    }
+
+    // 雕刻軀幹輪廓（腰線、肋廓與胸肌線條）
+    function createSculptedTorsoGeo(ThreeMod, geoBucket) {
+        const nu = 22;
+        const nv = 24;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+
+        for (let i = 0; i < nu; i++) {
+            const t = i / (nu - 1); // 0 = 腰腹底, 1 = 鎖骨肩線頂
+            const yPos = (t - 0.5) * 0.62;
+
+            // 腰細、胸寬、肩線收斂
+            const waistPinch = 1.0 - 0.11 * Math.exp(-Math.pow((t - 0.34) / 0.16, 2));
+            const chestExpand = 1.0 + 0.18 * Math.exp(-Math.pow((t - 0.72) / 0.18, 2));
+            const shoulderTaper = t > 0.85 ? lerpNum(1.0, 0.56, (t - 0.85) / 0.15) : 1.0;
+
+            const rxBase = 0.195 * waistPinch * chestExpand * shoulderTaper;
+            const rzBase = 0.142 * waistPinch * (1.0 + 0.14 * Math.sin(t * Math.PI)) * shoulderTaper;
+
+            for (let j = 0; j < nv; j++) {
+                const th = (j / nv) * Math.PI * 2.0;
+                const cosT = Math.cos(th);
+                const sinT = Math.sin(th);
+
+                const pecSculpt = (sinT < -0.2 && t > 0.52 && t < 0.86)
+                    ? 0.012 * Math.cos(cosT * 1.6) * Math.sin(((t - 0.52) / 0.34) * Math.PI)
+                    : 0;
+                const fabricRipple = 0.002 * Math.sin(yPos * 36.0 + cosT * 4.0);
+
+                const x = (rxBase + fabricRipple) * cosT;
+                const z = (rzBase + pecSculpt + fabricRipple) * sinT;
+
+                const vIdx = i * nv + j;
+                positions[vIdx * 3] = x;
+                positions[vIdx * 3 + 1] = yPos;
+                positions[vIdx * 3 + 2] = z;
+
+                uvs[vIdx * 2] = 0.5 + 0.45 * cosT;
+                uvs[vIdx * 2 + 1] = t;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv; j++) {
+                const jn = (j + 1) % nv;
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + jn;
+                const d = i * nv + jn;
+                indices.push(a, d, b, b, d, c);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    // 雕刻指節與指段幾何體
+    function createFingerPhalanxGeo(ThreeMod, geoBucket, len, rStart, rEnd) {
+        const nu = 8;
+        const nv = 12;
+        const positions = new Float32Array(nu * nv * 3);
+        const uvs = new Float32Array(nu * nv * 2);
+        const indices = [];
+
+        for (let i = 0; i < nu; i++) {
+            const t = i / (nu - 1);
+            const zPos = -t * len;
+            const pad = 1.0 + 0.14 * Math.sin(t * Math.PI);
+            const r = lerpNum(rStart, rEnd, t) * pad;
+
+            for (let j = 0; j < nv; j++) {
+                const th = (j / nv) * Math.PI * 2.0;
+                const cosT = Math.cos(th);
+                const sinT = Math.sin(th);
+                const vIdx = i * nv + j;
+                positions[vIdx * 3] = r * cosT;
+                positions[vIdx * 3 + 1] = r * 0.92 * sinT;
+                positions[vIdx * 3 + 2] = zPos;
+
+                uvs[vIdx * 2] = 0.5 + 0.45 * cosT;
+                uvs[vIdx * 2 + 1] = 1.0 - t;
+            }
+        }
+
+        for (let i = 0; i < nu - 1; i++) {
+            for (let j = 0; j < nv; j++) {
+                const jn = (j + 1) % nv;
+                const a = i * nv + j;
+                const b = (i + 1) * nv + j;
+                const c = (i + 1) * nv + jn;
+                const d = i * nv + jn;
+                indices.push(a, b, d, b, c, d);
+            }
+        }
+
+        const geo = new ThreeMod.BufferGeometry();
+        geo.setAttribute('position', new ThreeMod.BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        geoBucket.push(geo);
+        return geo;
+    }
+
+    function createEnemyGeometriesBundle(ThreeMod, geoBucket) {
+        const torsoGeo = createSculptedTorsoGeo(ThreeMod, geoBucket);
+
+        const upperArmGeo = createSculptedSegmentGeo(ThreeMod, geoBucket, 0.27, 0.062, 0.056, 0.052, 0.048, false);
+        const forearmGeo = createSculptedSegmentGeo(ThreeMod, geoBucket, 0.25, 0.052, 0.046, 0.040, 0.036, false);
+
+        const thighGeo = createSculptedSegmentGeo(ThreeMod, geoBucket, 0.39, 0.084, 0.078, 0.068, 0.064, false);
+        const shinGeo = createSculptedSegmentGeo(ThreeMod, geoBucket, 0.35, 0.066, 0.062, 0.046, 0.044, false);
+
+        const jointSphereGeo = new ThreeMod.SphereGeometry(0.054, 14, 12);
+        const kneeArmorGeo = new ThreeMod.SphereGeometry(0.068, 14, 12);
+        kneeArmorGeo.scale(0.95, 0.86, 0.72);
+
+        const phalanxGeo = createFingerPhalanxGeo(ThreeMod, geoBucket, 0.017, 0.0082, 0.0072);
+        const knuckleSphereGeo = new ThreeMod.SphereGeometry(0.0085, 10, 8);
+
+        geoBucket.push(
+            torsoGeo,
+            upperArmGeo,
+            forearmGeo,
+            thighGeo,
+            shinGeo,
+            jointSphereGeo,
+            kneeArmorGeo,
+            phalanxGeo,
+            knuckleSphereGeo
+        );
+
+        return {
+            torsoGeo: torsoGeo,
+            upperArmGeo: upperArmGeo,
+            forearmGeo: forearmGeo,
+            thighGeo: thighGeo,
+            shinGeo: shinGeo,
+            jointSphereGeo: jointSphereGeo,
+            kneeArmorGeo: kneeArmorGeo,
+            phalanxGeo: phalanxGeo,
+            knuckleSphereGeo: knuckleSphereGeo
+        };
+    }
+
+    function buildSculptedHand(ThreeMod, parentGroup, sideSign, geos, mats) {
+        const handGroup = new ThreeMod.Group();
+        handGroup.scale.set(1.18, 1.18, 1.18);
+        parentGroup.add(handGroup);
+
+        // 手腕束帶與掌心
+        const wristBand = new ThreeMod.Mesh(
+            new ThreeMod.CylinderGeometry(0.041, 0.043, 0.018, 16),
+            mats.pouch
+        );
+        wristBand.position.set(0, -0.005, 0);
+        handGroup.add(wristBand);
+
+        const palmMesh = new ThreeMod.Mesh(
+            new ThreeMod.SphereGeometry(0.044, 14, 12),
+            mats.pouch
+        );
+        palmMesh.scale.set(0.92, 0.56, 1.24);
+        palmMesh.position.set(0, -0.036, -0.028);
+        handGroup.add(palmMesh);
+
+        // 四指指節護甲與分段手指
+        for (let i = 0; i < 4; i++) {
+            const xOff = (-1.5 + i) * 0.017;
+            const knuckleArmor = new ThreeMod.Mesh(
+                new ThreeMod.BoxGeometry(0.015, 0.009, 0.016),
+                mats.gloveArmor
+            );
+            knuckleArmor.position.set(xOff, -0.022, -0.064);
+            handGroup.add(knuckleArmor);
+
+            const fRoot = new ThreeMod.Group();
+            fRoot.position.set(xOff, -0.032, -0.072);
+            fRoot.rotation.x = 0.72;
+            handGroup.add(fRoot);
+
+            const seg1 = new ThreeMod.Mesh(geos.phalanxGeo, mats.pouch);
+            fRoot.add(seg1);
+
+            const j2 = new ThreeMod.Group();
+            j2.position.set(0, 0, -0.017);
+            j2.rotation.x = 0.55;
+            fRoot.add(j2);
+
+            const k2 = new ThreeMod.Mesh(geos.knuckleSphereGeo, mats.gloveArmor);
+            j2.add(k2);
+
+            const seg2 = new ThreeMod.Mesh(geos.phalanxGeo, mats.pouch);
+            j2.add(seg2);
+        }
+
+        // 拇指分段
+        const thumbPivot = new ThreeMod.Group();
+        thumbPivot.position.set(sideSign * 0.036, -0.030, -0.024);
+        thumbPivot.rotation.set(0.45, sideSign * -0.42, sideSign * 0.25);
+        handGroup.add(thumbPivot);
+
+        const thumbSeg1 = new ThreeMod.Mesh(geos.phalanxGeo, mats.gloveArmor);
+        thumbSeg1.scale.set(1.18, 1.15, 1.12);
+        thumbPivot.add(thumbSeg1);
+
+        const thumbTip = new ThreeMod.Group();
+        thumbTip.position.set(0, 0, -0.017);
+        thumbTip.rotation.x = 0.35;
+        thumbPivot.add(thumbTip);
+
+        const thumbSeg2 = new ThreeMod.Mesh(geos.phalanxGeo, mats.pouch);
+        thumbSeg2.scale.set(1.12, 1.10, 1.05);
+        thumbTip.add(thumbSeg2);
+
+        return handGroup;
     }
 
     class SoldierRigEntity {
-        constructor(id, scene, materials, spawnPos) {
+        constructor(id, scene, materials, geometries, spawnPos) {
             const THREE = global.THREE;
             this.id = id || ('enemy_' + Math.random().toString(36).slice(2, 8));
             this.scene = scene;
             this.materials = materials;
+            this.geometries = geometries;
 
             this.position = {
                 x: spawnPos && typeof spawnPos.x === 'number' ? spawnPos.x : 0,
@@ -180,10 +767,10 @@
         _buildParts() {
             const THREE = global.THREE;
             const m = this.materials;
+            const g = this.geometries;
 
-            // --- 1. 軀幹、戰術攜行背心與腰帶 ---
-            const torsoGeo = createTorsoLatheGeometry(THREE);
-            this.torsoMesh = new THREE.Mesh(torsoGeo, m.uniform);
+            // --- 1. 雕刻軀幹、載具背心、插板、彈匣袋與戰術腰帶 ---
+            this.torsoMesh = new THREE.Mesh(g.torsoGeo, m.uniform);
             this.torsoMesh.position.set(0, 1.13, 0);
             this.torsoMesh.castShadow = true;
             this.torsoMesh.receiveShadow = true;
@@ -191,213 +778,215 @@
 
             // 頸部與立領
             const neckMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.072, 0.088, 0.11, 14),
+                new THREE.CylinderGeometry(0.072, 0.088, 0.12, 16),
                 m.balaclava
             );
-            neckMesh.position.set(0, 1.44, -0.01);
+            neckMesh.position.set(0, 1.44, 0.005);
             neckMesh.castShadow = true;
             this.bodyPivot.add(neckMesh);
 
-            const collarMesh = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.098, 0.112, 0.065, 16, 1, true),
-                m.uniform
+            const collarBand = new THREE.Mesh(
+                new THREE.TorusGeometry(0.096, 0.016, 10, 20).rotateX(Math.PI / 2),
+                m.armorTrim
             );
-            collarMesh.position.set(0, 1.425, -0.01);
-            this.bodyPivot.add(collarMesh);
+            collarBand.position.set(0, 1.425, 0.005);
+            this.bodyPivot.add(collarBand);
 
-            // 圓弧攜行背心前後護板
-            const frontPlate = new THREE.Mesh(createVestPlateGeometry(THREE, true), m.armor);
-            frontPlate.position.set(0, 1.19, -0.015);
+            // 前後防彈插板（弧形包覆）
+            const frontPlateGeo = new THREE.CylinderGeometry(0.215, 0.195, 0.34, 18, 1, true, Math.PI * 0.62, Math.PI * 0.76);
+            frontPlateGeo.scale(1.06, 1.0, 0.78);
+            const frontPlate = new THREE.Mesh(frontPlateGeo, m.armor);
+            frontPlate.position.set(0, 1.21, -0.01);
             frontPlate.castShadow = true;
             this.bodyPivot.add(frontPlate);
 
-            const backPlate = new THREE.Mesh(createVestPlateGeometry(THREE, false), m.armor);
-            backPlate.position.set(0, 1.19, 0.015);
+            const backPlateGeo = new THREE.CylinderGeometry(0.212, 0.192, 0.36, 18, 1, true, -Math.PI * 0.38, Math.PI * 0.76);
+            backPlateGeo.scale(1.06, 1.0, 0.78);
+            const backPlate = new THREE.Mesh(backPlateGeo, m.armor);
+            backPlate.position.set(0, 1.21, 0.012);
             backPlate.castShadow = true;
             this.bodyPivot.add(backPlate);
 
-            // 肩部快拆肩帶與護墊
+            // 肩部快拆扣具與護墊
             for (const side of [-1, 1]) {
-                const strap = createCapsuleLimb(THREE, 0.026, 0.20, m.pouch);
-                strap.position.set(side * 0.115, 1.38, 0);
-                strap.rotation.x = Math.PI * 0.5;
-                strap.rotation.z = side * 0.24;
-                this.bodyPivot.add(strap);
-
-                const shoulderCap = new THREE.Mesh(
-                    new THREE.SphereGeometry(0.088, 14, 12),
-                    m.limb
+                const buckle = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.052, 0.022, 0.095),
+                    m.armorTrim
                 );
-                shoulderCap.scale.set(1.05, 0.92, 1.0);
-                shoulderCap.position.set(side * 0.245, 1.34, 0);
-                shoulderCap.castShadow = true;
-                this.bodyPivot.add(shoulderCap);
+                buckle.position.set(side * 0.115, 1.385, -0.02);
+                buckle.rotation.z = side * 0.22;
+                this.bodyPivot.add(buckle);
+
+                const deltoidPad = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.082, 14, 12),
+                    m.armorTrim
+                );
+                deltoidPad.scale.set(1.08, 0.85, 0.96);
+                deltoidPad.position.set(side * 0.245, 1.335, 0);
+                deltoidPad.castShadow = true;
+                this.bodyPivot.add(deltoidPad);
             }
 
-            // 前胸彈匣袋（微弧排列）
-            for (let i = -1; i <= 1; i = i + 1) {
-                const pouch = createCapsuleLimb(THREE, 0.028, 0.125, m.pouch);
-                pouch.scale.set(1.15, 1.0, 0.65);
-                pouch.position.set(i * 0.072, 1.14, -0.155);
-                pouch.rotation.z = -i * 0.05;
-                this.bodyPivot.add(pouch);
+            // 前胸三聯彈匣袋
+            for (let i = -1; i <= 1; i++) {
+                const magPouch = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.046, 0.125, 0.032),
+                    m.pouch
+                );
+                magPouch.position.set(i * 0.066, 1.15, -0.158);
+                magPouch.rotation.z = -i * 0.04;
+                magPouch.castShadow = true;
+                this.bodyPivot.add(magPouch);
+
+                const flapStrap = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.048, 0.018, 0.035),
+                    m.armorTrim
+                );
+                flapStrap.position.set(i * 0.066, 1.195, -0.158);
+                flapStrap.rotation.z = -i * 0.04;
+                this.bodyPivot.add(flapStrap);
             }
 
-            // 戰術腰帶與側掛包
-            const beltGeo = new THREE.CylinderGeometry(0.182, 0.175, 0.075, 20);
-            beltGeo.scale(1.12, 1.0, 0.76);
+            // 戰術腰帶與側掛雜物包
+            const beltGeo = new THREE.CylinderGeometry(0.184, 0.178, 0.072, 22);
+            beltGeo.scale(1.08, 1.0, 0.78);
             const beltMesh = new THREE.Mesh(beltGeo, m.pouch);
             beltMesh.position.set(0, 0.85, 0);
             beltMesh.castShadow = true;
             this.bodyPivot.add(beltMesh);
 
-            const sideUtility = createCapsuleLimb(THREE, 0.036, 0.11, m.pouch);
-            sideUtility.position.set(-0.215, 0.83, 0.02);
-            sideUtility.rotation.x = Math.PI * 0.5;
-            this.bodyPivot.add(sideUtility);
+            const utilityPouch = new THREE.Mesh(
+                new THREE.BoxGeometry(0.062, 0.105, 0.095),
+                m.armorTrim
+            );
+            utilityPouch.position.set(-0.215, 0.83, 0.015);
+            utilityPouch.castShadow = true;
+            this.bodyPivot.add(utilityPouch);
 
-            // --- 2. 頭部、巴拉克拉瓦頭套、特勤頭盔與護目鏡 ---
+            // --- 2. 頭部、戰術頭套、作戰頭盔與護目鏡 ---
             this.headGroup = new THREE.Group();
             this.headGroup.position.set(0, SOLDIER_SPECS.headCenterY, 0);
             this.bodyPivot.add(this.headGroup);
 
-            // 真實頭型輪廓（微拉長顱部與下顎）
-            const headGeo = new THREE.SphereGeometry(0.126, 22, 18);
-            headGeo.scale(0.92, 1.14, 1.08);
-            this.headMesh = new THREE.Mesh(headGeo, m.balaclava);
-            this.headMesh.position.set(0, -0.005, 0.005);
+            const skullGeo = new THREE.SphereGeometry(0.124, 22, 18);
+            skullGeo.scale(0.92, 1.14, 1.08);
+            this.headMesh = new THREE.Mesh(skullGeo, m.balaclava);
+            this.headMesh.position.set(0, 0, 0.004);
             this.headMesh.castShadow = true;
             this.headGroup.add(this.headMesh);
 
-            // 下顎線條
-            const jawGeo = new THREE.SphereGeometry(0.098, 16, 14);
-            jawGeo.scale(0.95, 0.82, 1.05);
+            const jawGeo = new THREE.SphereGeometry(0.096, 16, 14);
+            jawGeo.scale(0.94, 0.82, 1.04);
             const jawMesh = new THREE.Mesh(jawGeo, m.balaclava);
-            jawMesh.position.set(0, -0.075, -0.015);
+            jawMesh.position.set(0, -0.074, -0.014);
             this.headGroup.add(jawMesh);
 
-            // 特勤頭盔殼體
-            const helmetGeo = new THREE.SphereGeometry(0.142, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.64);
+            const helmetGeo = new THREE.SphereGeometry(0.142, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.65);
             helmetGeo.scale(0.96, 1.05, 1.12);
-            const helmetShell = new THREE.Mesh(helmetGeo, m.helmet);
-            helmetShell.position.set(0, 0.022, 0.012);
-            helmetShell.castShadow = true;
-            this.headGroup.add(helmetShell);
+            const helmetMesh = new THREE.Mesh(helmetGeo, m.helmet);
+            helmetMesh.position.set(0, 0.022, 0.012);
+            helmetMesh.castShadow = true;
+            this.headGroup.add(helmetMesh);
 
-            // 頭盔前額夜視儀基座
-            const nvgMount = new THREE.Mesh(
-                new THREE.BoxGeometry(0.056, 0.046, 0.028),
-                m.armor
+            const helmetRim = new THREE.Mesh(
+                new THREE.TorusGeometry(0.132, 0.011, 10, 22).rotateX(Math.PI / 2),
+                m.armorTrim
             );
-            nvgMount.position.set(0, 0.068, -0.142);
-            nvgMount.rotation.x = -0.18;
-            this.headGroup.add(nvgMount);
+            helmetRim.scale.set(0.96, 1.12, 1.0);
+            helmetRim.position.set(0, 0.014, 0.012);
+            this.headGroup.add(helmetRim);
 
-            // 側邊耳罩與導軌
+            const nvgShroud = new THREE.Mesh(
+                new THREE.BoxGeometry(0.054, 0.044, 0.026),
+                m.armorTrim
+            );
+            nvgShroud.position.set(0, 0.068, -0.142);
+            nvgShroud.rotation.x = -0.18;
+            this.headGroup.add(nvgShroud);
+
             for (const side of [-1, 1]) {
-                const earPad = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.044, 0.044, 0.026, 16).rotateZ(Math.PI / 2),
+                const earCup = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.042, 0.042, 0.024, 16).rotateZ(Math.PI / 2),
                     m.armor
                 );
-                earPad.position.set(side * 0.126, -0.012, 0.012);
-                this.headGroup.add(earPad);
+                earCup.position.set(side * 0.125, -0.012, 0.012);
+                this.headGroup.add(earCup);
 
-                const rail = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.015, 0.022, 0.115),
-                    m.pouch
+                const sideRail = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.014, 0.02, 0.115),
+                    m.metalAccent
                 );
-                rail.position.set(side * 0.136, 0.035, 0.005);
-                this.headGroup.add(rail);
+                sideRail.position.set(side * 0.135, 0.035, 0.005);
+                this.headGroup.add(sideRail);
             }
 
-            // 戰術護目鏡框與鏡片
             const goggleFrame = new THREE.Mesh(
-                new THREE.BoxGeometry(0.205, 0.048, 0.026),
+                new THREE.BoxGeometry(0.204, 0.046, 0.024),
                 m.pouch
             );
             goggleFrame.position.set(0, 0.012, -0.124);
             this.headGroup.add(goggleFrame);
 
             const goggleLens = new THREE.Mesh(
-                new THREE.BoxGeometry(0.184, 0.034, 0.01),
+                new THREE.BoxGeometry(0.182, 0.032, 0.01),
                 m.visor
             );
             goggleLens.position.set(0, 0.012, -0.138);
             this.headGroup.add(goggleLens);
 
-            const indicatorLed = new THREE.Mesh(
+            const beaconDot = new THREE.Mesh(
                 new THREE.SphereGeometry(0.009, 8, 8),
                 m.opticDot
             );
-            indicatorLed.position.set(0.142, 0.04, -0.045);
-            this.headGroup.add(indicatorLed);
+            beaconDot.position.set(0.142, 0.04, -0.045);
+            this.headGroup.add(beaconDot);
 
-            // --- 3. 左臂、右臂、手套與步槍 ---
-            // 左臂（前伸扶托護木）
+            // --- 3. 分段手臂、護肘、雕刻戰術手套與步槍 ---
             this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.255, 1.32, 0);
+            this.leftArmPivot.position.set(-0.25, 1.32, 0);
 
-            const lUpperArm = createCapsuleLimb(THREE, 0.056, 0.28, m.limb);
-            lUpperArm.position.set(0, -0.12, -0.03);
-            lUpperArm.rotation.x = -0.62;
-            lUpperArm.castShadow = true;
-            this.leftArmPivot.add(lUpperArm);
+            const lUpperMesh = new THREE.Mesh(g.upperArmGeo, m.limb);
+            lUpperMesh.rotation.x = -0.62;
+            lUpperMesh.castShadow = true;
+            this.leftArmPivot.add(lUpperMesh);
 
-            const lElbowPad = new THREE.Mesh(
-                new THREE.SphereGeometry(0.058, 12, 10),
-                m.armor
-            );
-            lElbowPad.position.set(0.015, -0.22, -0.13);
-            this.leftArmPivot.add(lElbowPad);
+            const lElbowJoint = new THREE.Mesh(g.jointSphereGeo, m.armorTrim);
+            lElbowJoint.position.set(0.01, -0.22, -0.14);
+            this.leftArmPivot.add(lElbowJoint);
 
-            const lForearm = createCapsuleLimb(THREE, 0.048, 0.25, m.limb);
-            lForearm.position.set(0.045, -0.26, -0.24);
-            lForearm.rotation.x = -1.16;
-            lForearm.rotation.y = 0.24;
-            lForearm.castShadow = true;
-            this.leftArmPivot.add(lForearm);
+            const lForearmMesh = new THREE.Mesh(g.forearmGeo, m.limb);
+            lForearmMesh.position.set(0.01, -0.22, -0.14);
+            lForearmMesh.rotation.set(-1.12, 0.22, 0);
+            lForearmMesh.castShadow = true;
+            this.leftArmPivot.add(lForearmMesh);
 
-            const lHand = new THREE.Mesh(
-                new THREE.SphereGeometry(0.046, 12, 10),
-                m.pouch
-            );
-            lHand.scale.set(0.95, 0.72, 1.25);
-            lHand.position.set(0.068, -0.30, -0.35);
-            this.leftArmPivot.add(lHand);
+            const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m);
+            lHand.position.set(0.062, -0.28, -0.34);
+            lHand.rotation.set(-0.4, 0.25, 0.2);
 
             this.bodyPivot.add(this.leftArmPivot);
 
-            // 右臂 + 步槍
             this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.255, 1.32, 0);
+            this.rightArmPivot.position.set(0.25, 1.32, 0);
 
-            const rUpperArm = createCapsuleLimb(THREE, 0.056, 0.28, m.limb);
-            rUpperArm.position.set(0, -0.12, 0.01);
-            rUpperArm.rotation.x = -0.46;
-            rUpperArm.castShadow = true;
-            this.rightArmPivot.add(rUpperArm);
+            const rUpperMesh = new THREE.Mesh(g.upperArmGeo, m.limb);
+            rUpperMesh.rotation.x = -0.46;
+            rUpperMesh.castShadow = true;
+            this.rightArmPivot.add(rUpperMesh);
 
-            const rElbowPad = new THREE.Mesh(
-                new THREE.SphereGeometry(0.058, 12, 10),
-                m.armor
-            );
-            rElbowPad.position.set(0, -0.22, -0.06);
-            this.rightArmPivot.add(rElbowPad);
+            const rElbowJoint = new THREE.Mesh(g.jointSphereGeo, m.armorTrim);
+            rElbowJoint.position.set(0, -0.22, -0.07);
+            this.rightArmPivot.add(rElbowJoint);
 
-            const rForearm = createCapsuleLimb(THREE, 0.048, 0.25, m.limb);
-            rForearm.position.set(-0.02, -0.27, -0.18);
-            rForearm.rotation.x = -1.08;
-            rForearm.rotation.y = -0.18;
-            rForearm.castShadow = true;
-            this.rightArmPivot.add(rForearm);
+            const rForearmMesh = new THREE.Mesh(g.forearmGeo, m.limb);
+            rForearmMesh.position.set(0, -0.22, -0.07);
+            rForearmMesh.rotation.set(-1.05, -0.18, 0);
+            rForearmMesh.castShadow = true;
+            this.rightArmPivot.add(rForearmMesh);
 
-            const rHand = new THREE.Mesh(
-                new THREE.SphereGeometry(0.046, 12, 10),
-                m.pouch
-            );
-            rHand.scale.set(0.95, 0.72, 1.25);
-            rHand.position.set(-0.042, -0.30, -0.28);
-            this.rightArmPivot.add(rHand);
+            const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m);
+            rHand.position.set(-0.042, -0.29, -0.27);
+            rHand.rotation.set(-0.35, -0.2, -0.2);
 
             // 步槍細節組件
             const rifleGroup = new THREE.Group();
@@ -405,41 +994,43 @@
             rifleGroup.rotation.y = 0.08;
 
             const receiver = new THREE.Mesh(
-                new THREE.BoxGeometry(0.046, 0.068, 0.25),
+                new THREE.BoxGeometry(0.044, 0.066, 0.24),
                 m.rifle
             );
             receiver.castShadow = true;
             rifleGroup.add(receiver);
 
-            const handguard = createCapsuleLimb(THREE, 0.026, 0.27, m.armor);
-            handguard.rotation.x = Math.PI * 0.5;
-            handguard.position.set(0, 0.005, -0.24);
+            const handguard = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.025, 0.027, 0.26, 14).rotateX(Math.PI / 2),
+                m.armor
+            );
+            handguard.position.set(0, 0.004, -0.24);
             handguard.castShadow = true;
             rifleGroup.add(handguard);
 
             const barrel = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.01, 0.013, 0.21, 12).rotateX(Math.PI / 2),
-                m.rifle
+                m.metalAccent
             );
             barrel.position.set(0, 0.008, -0.45);
             rifleGroup.add(barrel);
 
             const opticSight = new THREE.Mesh(
                 new THREE.BoxGeometry(0.036, 0.032, 0.08),
-                m.pouch
+                m.armorTrim
             );
             opticSight.position.set(0, 0.048, -0.02);
             rifleGroup.add(opticSight);
 
             const stockMesh = new THREE.Mesh(
-                new THREE.BoxGeometry(0.042, 0.09, 0.18),
+                new THREE.BoxGeometry(0.04, 0.088, 0.18),
                 m.armor
             );
             stockMesh.position.set(0, -0.012, 0.20);
             rifleGroup.add(stockMesh);
 
             const magMesh = new THREE.Mesh(
-                new THREE.BoxGeometry(0.032, 0.135, 0.058),
+                new THREE.BoxGeometry(0.03, 0.13, 0.056),
                 m.pouch
             );
             magMesh.position.set(0, -0.09, -0.05);
@@ -449,32 +1040,28 @@
             this.rightArmPivot.add(rifleGroup);
             this.bodyPivot.add(this.rightArmPivot);
 
-            // --- 4. 左右腿、護膝與作戰靴 ---
+            // --- 4. 雕刻大腿、護膝、小腿與作戰靴 ---
             this.leftLegPivot = new THREE.Group();
             this.leftLegPivot.position.set(-0.115, 0.82, 0);
 
-            const lThigh = createCapsuleLimb(THREE, 0.074, 0.40, m.uniform);
-            lThigh.position.set(0, -0.19, 0);
-            lThigh.castShadow = true;
-            this.leftLegPivot.add(lThigh);
+            const lThighMesh = new THREE.Mesh(g.thighGeo, m.uniform);
+            lThighMesh.castShadow = true;
+            this.leftLegPivot.add(lThighMesh);
 
-            const lKnee = new THREE.Mesh(
-                new THREE.SphereGeometry(0.068, 12, 10),
-                m.armor
+            const lKneeJoint = new THREE.Mesh(g.kneeArmorGeo, m.armorTrim);
+            lKneeJoint.position.set(0, -0.38, -0.052);
+            this.leftLegPivot.add(lKneeJoint);
+
+            const lShinMesh = new THREE.Mesh(g.shinGeo, m.uniform);
+            lShinMesh.position.set(0, -0.39, 0);
+            lShinMesh.castShadow = true;
+            this.leftLegPivot.add(lShinMesh);
+
+            const lBoot = new THREE.Mesh(
+                new THREE.BoxGeometry(0.096, 0.072, 0.21),
+                m.pouch
             );
-            lKnee.scale.set(0.95, 0.85, 0.72);
-            lKnee.position.set(0, -0.38, -0.055);
-            this.leftLegPivot.add(lKnee);
-
-            const lShin = createCapsuleLimb(THREE, 0.058, 0.35, m.uniform);
-            lShin.position.set(0, -0.55, 0);
-            lShin.castShadow = true;
-            this.leftLegPivot.add(lShin);
-
-            const lBoot = createCapsuleLimb(THREE, 0.055, 0.22, m.pouch);
-            lBoot.rotation.x = Math.PI * 0.5;
-            lBoot.scale.set(1.0, 1.0, 0.78);
-            lBoot.position.set(0, -0.765, -0.045);
+            lBoot.position.set(0, -0.765, -0.042);
             lBoot.castShadow = true;
             this.leftLegPivot.add(lBoot);
 
@@ -483,28 +1070,24 @@
             this.rightLegPivot = new THREE.Group();
             this.rightLegPivot.position.set(0.115, 0.82, 0);
 
-            const rThigh = createCapsuleLimb(THREE, 0.074, 0.40, m.uniform);
-            rThigh.position.set(0, -0.19, 0);
-            rThigh.castShadow = true;
-            this.rightLegPivot.add(rThigh);
+            const rThighMesh = new THREE.Mesh(g.thighGeo, m.uniform);
+            rThighMesh.castShadow = true;
+            this.rightLegPivot.add(rThighMesh);
 
-            const rKnee = new THREE.Mesh(
-                new THREE.SphereGeometry(0.068, 12, 10),
-                m.armor
+            const rKneeJoint = new THREE.Mesh(g.kneeArmorGeo, m.armorTrim);
+            rKneeJoint.position.set(0, -0.38, -0.052);
+            this.rightLegPivot.add(rKneeJoint);
+
+            const rShinMesh = new THREE.Mesh(g.shinGeo, m.uniform);
+            rShinMesh.position.set(0, -0.39, 0);
+            rShinMesh.castShadow = true;
+            this.rightLegPivot.add(rShinMesh);
+
+            const rBoot = new THREE.Mesh(
+                new THREE.BoxGeometry(0.096, 0.072, 0.21),
+                m.pouch
             );
-            rKnee.scale.set(0.95, 0.85, 0.72);
-            rKnee.position.set(0, -0.38, -0.055);
-            this.rightLegPivot.add(rKnee);
-
-            const rShin = createCapsuleLimb(THREE, 0.058, 0.35, m.uniform);
-            rShin.position.set(0, -0.55, 0);
-            rShin.castShadow = true;
-            this.rightLegPivot.add(rShin);
-
-            const rBoot = createCapsuleLimb(THREE, 0.055, 0.22, m.pouch);
-            rBoot.rotation.x = Math.PI * 0.5;
-            rBoot.scale.set(1.0, 1.0, 0.78);
-            rBoot.position.set(0, -0.765, -0.045);
+            rBoot.position.set(0, -0.765, -0.042);
             rBoot.castShadow = true;
             this.rightLegPivot.add(rBoot);
 
@@ -515,14 +1098,16 @@
                 { mesh: frontPlate, origMat: m.armor },
                 { mesh: backPlate, origMat: m.armor },
                 { mesh: this.headMesh, origMat: m.balaclava },
-                { mesh: helmetShell, origMat: m.helmet }
+                { mesh: helmetMesh, origMat: m.helmet },
+                { mesh: lThighMesh, origMat: m.uniform },
+                { mesh: rThighMesh, origMat: m.uniform }
             ];
         }
 
         triggerHitFlash() {
             this._hitFlashTimer = 0.09;
             if (!this.materials || !this.materials.hitFlash) return;
-            for (let i = 0; i < this._flashTargets.length; i = i + 1) {
+            for (let i = 0; i < this._flashTargets.length; i++) {
                 const item = this._flashTargets[i];
                 if (item && item.mesh) {
                     item.mesh.material = this.materials.hitFlash;
@@ -531,7 +1116,7 @@
         }
 
         _restoreFlashMaterials() {
-            for (let i = 0; i < this._flashTargets.length; i = i + 1) {
+            for (let i = 0; i < this._flashTargets.length; i++) {
                 const item = this._flashTargets[i];
                 if (item && item.mesh && item.origMat) {
                     item.mesh.material = item.origMat;
@@ -557,7 +1142,7 @@
         }
 
         update(deltaTime, moveSpeed) {
-            const dt = clamp(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
+            const dt = clampNum(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
 
             if (this._hitFlashTimer > 0) {
                 this._hitFlashTimer = Math.max(0, this._hitFlashTimer - dt);
@@ -581,13 +1166,13 @@
             this.rootGroup.rotation.y = this.yaw;
 
             const targetBodyY = this.isCrouching ? -0.35 : 0;
-            this.bodyPivot.position.y = lerp(this.bodyPivot.position.y, targetBodyY, 1 - Math.exp(-12 * dt));
+            this.bodyPivot.position.y = lerpNum(this.bodyPivot.position.y, targetBodyY, 1 - Math.exp(-12 * dt));
             this.bodyPivot.rotation.x = 0;
 
             const spd = typeof moveSpeed === 'number' ? moveSpeed : 0;
             if (spd > 0.25) {
                 this._walkPhase += (5.5 + spd * 1.4) * dt;
-                const swing = Math.sin(this._walkPhase) * clamp(spd * 0.12, 0.08, 0.55);
+                const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.12, 0.08, 0.55);
                 this.leftLegPivot.rotation.x = swing;
                 this.rightLegPivot.rotation.x = -swing;
                 this.leftArmPivot.rotation.x = -swing * 0.55;
@@ -634,6 +1219,7 @@
             this.scene = null;
             this.entities = new Map();
             this._materials = null;
+            this._geometries = null;
             this._textures = [];
             this._unsubscribers = [];
         }
@@ -653,69 +1239,8 @@
 
             this.clearAll();
 
-            const fabricBump = createFabricBumpTexture(THREE, 4, 4, 2026);
-            const armorBump = createFabricBumpTexture(THREE, 3, 3, 7788);
-            this._textures = [fabricBump, armorBump].filter(Boolean);
-
-            const p = SOLDIER_SPECS.palette;
-            this._materials = {
-                armor: new THREE.MeshStandardMaterial({
-                    color: p.armor,
-                    roughness: 0.56,
-                    metalness: 0.38,
-                    bumpMap: armorBump,
-                    bumpScale: 0.008
-                }),
-                uniform: new THREE.MeshStandardMaterial({
-                    color: p.uniform,
-                    roughness: 0.82,
-                    metalness: 0.08,
-                    bumpMap: fabricBump,
-                    bumpScale: 0.012
-                }),
-                balaclava: new THREE.MeshStandardMaterial({
-                    color: p.balaclava,
-                    roughness: 0.88,
-                    metalness: 0.05,
-                    bumpMap: fabricBump,
-                    bumpScale: 0.01
-                }),
-                helmet: new THREE.MeshStandardMaterial({
-                    color: p.helmet,
-                    roughness: 0.42,
-                    metalness: 0.55,
-                    bumpMap: armorBump,
-                    bumpScale: 0.005
-                }),
-                visor: new THREE.MeshPhysicalMaterial({
-                    color: p.visor,
-                    roughness: 0.12,
-                    metalness: 0.82,
-                    clearcoat: 0.9,
-                    clearcoatRoughness: 0.08
-                }),
-                opticDot: new THREE.MeshBasicMaterial({ color: p.opticDot }),
-                limb: new THREE.MeshStandardMaterial({
-                    color: p.limb,
-                    roughness: 0.78,
-                    metalness: 0.1,
-                    bumpMap: fabricBump,
-                    bumpScale: 0.012
-                }),
-                pouch: new THREE.MeshStandardMaterial({
-                    color: p.pouch,
-                    roughness: 0.68,
-                    metalness: 0.22,
-                    bumpMap: armorBump,
-                    bumpScale: 0.008
-                }),
-                rifle: new THREE.MeshStandardMaterial({
-                    color: p.rifle,
-                    roughness: 0.34,
-                    metalness: 0.84
-                }),
-                hitFlash: new THREE.MeshBasicMaterial({ color: p.hitFlash })
-            };
+            this._materials = createEnemyMaterialsBundle(THREE, [], this._textures);
+            this._geometries = createEnemyGeometriesBundle(THREE, []);
 
             if (!this.initialized) {
                 this._bindEvents();
@@ -768,7 +1293,7 @@
             const ai = TacticalWarfare.EnemyTacticalAI;
             const sources = [loco, ai];
 
-            for (let i = 0; i < sources.length; i = i + 1) {
+            for (let i = 0; i < sources.length; i++) {
                 const src = sources[i];
                 if (!src) continue;
 
@@ -821,7 +1346,7 @@
         }
 
         update(deltaTime) {
-            const dt = clamp(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
+            const dt = clampNum(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
             this.entities.forEach((ent) => {
                 if (!ent) return;
                 const prevX = ent.position.x;
@@ -838,7 +1363,7 @@
         }
 
         createSoldier(id, spawnPos) {
-            const entity = new SoldierRigEntity(id, this.scene, this._materials, spawnPos);
+            const entity = new SoldierRigEntity(id, this.scene, this._materials, this._geometries, spawnPos);
             this.entities.set(entity.id, entity);
             return entity;
         }
@@ -867,7 +1392,7 @@
         }
 
         dispose() {
-            for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
+            for (let i = 0; i < this._unsubscribers.length; i++) {
                 if (typeof this._unsubscribers[i] === 'function') {
                     this._unsubscribers[i]();
                 }
@@ -875,7 +1400,7 @@
             this._unsubscribers = [];
             this.clearAll();
 
-            for (let i = 0; i < this._textures.length; i = i + 1) {
+            for (let i = 0; i < this._textures.length; i++) {
                 const tex = this._textures[i];
                 if (tex && typeof tex.dispose === 'function') {
                     tex.dispose();
@@ -885,7 +1410,7 @@
 
             if (this._materials) {
                 const keys = Object.keys(this._materials);
-                for (let i = 0; i < keys.length; i = i + 1) {
+                for (let i = 0; i < keys.length; i++) {
                     const mat = this._materials[keys[i]];
                     if (mat && typeof mat.dispose === 'function') {
                         mat.dispose();
@@ -893,6 +1418,18 @@
                 }
                 this._materials = null;
             }
+
+            if (this._geometries) {
+                const gKeys = Object.keys(this._geometries);
+                for (let i = 0; i < gKeys.length; i++) {
+                    const geo = this._geometries[gKeys[i]];
+                    if (geo && typeof geo.dispose === 'function') {
+                        geo.dispose();
+                    }
+                }
+                this._geometries = null;
+            }
+
             this.initialized = false;
         }
     }
