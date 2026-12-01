@@ -133,11 +133,13 @@
             return null;
         }
 
-        // [26_enemy_soldier_mesh 同步輔助] 僅同步 EnemySoldierMesh 實體位置、姿態與朝向
+        // [26_enemy_soldier_mesh 同步輔助] 同步實體座標、姿態旗標與根節點 transform
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
             const nextX = pos.x;
-            const nextY = typeof pos.y === 'number' ? pos.y : (soldier.position && typeof soldier.position.y === 'number' ? soldier.position.y : 0);
+            const nextY = typeof pos.y === 'number'
+                ? pos.y
+                : (soldier.position && typeof soldier.position.y === 'number' ? soldier.position.y : 0);
             const nextZ = pos.z;
 
             if (typeof soldier.setPose === 'function') {
@@ -198,7 +200,7 @@
                     if (targetPos && typeof targetPos.x === 'number' && typeof targetPos.z === 'number') {
                         targetPos.x = pos.x;
                         targetPos.z = pos.z;
-                        if (typeof pos.y === 'number' && typeof targetPos.y === 'number') {
+                        if (typeof pos.y === 'number') {
                             targetPos.y = pos.y;
                         }
                     }
@@ -427,7 +429,7 @@
             return adjusted;
         }
 
-        // [26_enemy_soldier_mesh 碰撞同步] 讀取 EnemySoldierMesh 實體並回寫位置
+        // [26_enemy_soldier_mesh 碰撞同步] 讀取 EnemySoldierMesh 實體並回寫位置與姿態
         _resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
@@ -470,6 +472,7 @@
                 const rA = typeof sA.radius === 'number' ? Math.max(sA.radius, enemyRadius) : enemyRadius;
                 const prevAX = posA.x;
                 const prevAZ = posA.z;
+                const prevAY = typeof posA.y === 'number' ? posA.y : 0;
 
                 if (phys && typeof phys.resolveEntityPairSeparation === 'function' && playerPos) {
                     const hitPlayer = phys.resolveEntityPairSeparation(
@@ -493,6 +496,7 @@
                     const rB = typeof sB.radius === 'number' ? Math.max(sB.radius, enemyRadius) : enemyRadius;
                     const prevBX = posB.x;
                     const prevBZ = posB.z;
+                    const prevBY = typeof posB.y === 'number' ? posB.y : 0;
 
                     if (phys && typeof phys.resolveEntityPairSeparation === 'function') {
                         phys.resolveEntityPairSeparation(
@@ -507,14 +511,16 @@
                     }
 
                     const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.98, boxes);
-                    if (obsB || posB.x !== prevBX || posB.z !== prevBZ) {
+                    const curBY = typeof posB.y === 'number' ? posB.y : 0;
+                    if (obsB || posB.x !== prevBX || posB.z !== prevBZ || curBY !== prevBY) {
                         this._syncEnemyMeshPosition(sB, posB);
                         this._writeBackEnemyPositionToSources(sB.id, posB);
                     }
                 }
 
                 const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.98, boxes);
-                if (obsA || posA.x !== prevAX || posA.z !== prevAZ) {
+                const curAY = typeof posA.y === 'number' ? posA.y : 0;
+                if (obsA || posA.x !== prevAX || posA.z !== prevAZ || curAY !== prevAY) {
                     this._syncEnemyMeshPosition(sA, posA);
                     this._writeBackEnemyPositionToSources(sA.id, posA);
                 }
@@ -1548,6 +1554,10 @@
             this._setGamePhase('lobby');
             this._clearGrenades();
             this._setHandsVisible(false);
+
+            if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAll === 'function') {
+                TacticalWarfare.EnemySoldierMesh.clearAll();
+            }
 
             const entries = this._getWeaponEntries();
             for (let i = 0; i < entries.length; i = i + 1) {
