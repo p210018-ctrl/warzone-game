@@ -1961,17 +1961,18 @@
             );
             this.headGroup.add(commsCord);
 
-            // --- 3. 武器、貼合肩甲與連續關節手臂（槍托抵肩口向前瞄準、右手握把、左手托護木） ---
-            const rShoulderPos = new THREE.Vector3(0.218, 1.34, 0.01);
-            const lShoulderPos = new THREE.Vector3(-0.218, 1.34, 0.01);
+            // --- 3. 武器、貼合肩甲與連續關節手臂（槍托抵肩口向外撐出、右手握把、左手托護木） ---
+            const rShoulderPos = new THREE.Vector3(0.228, 1.345, 0.015);
+            const lShoulderPos = new THREE.Vector3(-0.228, 1.345, 0.015);
             const rUpperLen = 0.25;
             const rForeLen = 0.23;
             const lUpperLen = 0.25;
             const lForeLen = 0.23;
 
+            // 槍托尾底（局部 z = +0.26）抵在右肩口外側（x = 0.225, y = 1.345, z = 0.035），槍身向外微偏並向前指向 -Z
             this.weaponHoldGroup = new THREE.Group();
-            this.weaponHoldGroup.position.set(0.155, 1.33, -0.24);
-            this.weaponHoldGroup.rotation.set(-0.02, -0.08, -0.02);
+            this.weaponHoldGroup.position.set(0.225, 1.345, -0.225);
+            this.weaponHoldGroup.rotation.set(0.01, -0.05, 0.02);
             this.bodyPivot.add(this.weaponHoldGroup);
 
             const m4Rifle = buildEnemyM4UrgiRifle(THREE, m);
@@ -1980,18 +1981,18 @@
 
             this.weaponHoldGroup.updateMatrixWorld(true);
 
-            // 計算步槍握把（局部約 0, -0.095, -0.012）與護木前方托點（局部約 0, -0.022, -0.36）在 bodyPivot 的座標
-            const rGripTarget = new THREE.Vector3(0.0, -0.095, -0.012);
+            // 右手握持握把（局部 x: 0, y: -0.072, z: -0.006），左手托護木下方（局部 x: 0, y: -0.018, z: -0.335）
+            const rGripTarget = new THREE.Vector3(0.0, -0.072, -0.006);
             this.weaponHoldGroup.localToWorld(rGripTarget);
             this.bodyPivot.worldToLocal(rGripTarget);
 
-            const lHandguardTarget = new THREE.Vector3(0.0, -0.022, -0.36);
+            const lHandguardTarget = new THREE.Vector3(0.0, -0.018, -0.335);
             this.weaponHoldGroup.localToWorld(lHandguardTarget);
             this.bodyPivot.worldToLocal(lHandguardTarget);
 
-            // 雙肘關節位置（肘部微向外下折，使上臂與下臂在肘點無縫連接並自然彎曲）
-            const rElbowPos = new THREE.Vector3(0.235, 1.155, -0.145);
-            const lElbowPos = new THREE.Vector3(-0.145, 1.165, -0.195);
+            // 雙肘關節：右肘向外下折自然貼近側身，左肘向前下折撐起護木，皆遠離胸甲避免穿模
+            const rElbowPos = new THREE.Vector3(0.268, 1.155, -0.105);
+            const lElbowPos = new THREE.Vector3(-0.145, 1.150, -0.205);
 
             // 右臂階層：rightArmPivot -> rUpperJoint -> [上臂網格] -> rElbowJoint -> [肘部過渡與護肘] -> rForearmJoint -> [前臂網格] -> rHandJoint -> [右手]
             this.rightArmPivot = new THREE.Group();
@@ -1999,7 +2000,7 @@
             this.bodyPivot.add(this.rightArmPivot);
 
             const rPauldron = new THREE.Mesh(g.rShoulderPauldronGeo, m.vestShell);
-            rPauldron.position.set(0.006, 0.012, 0);
+            rPauldron.position.set(0.008, 0.012, 0);
             rPauldron.castShadow = true;
             this.rightArmPivot.add(rPauldron);
 
@@ -2051,8 +2052,8 @@
             rHandJoint.position.copy(rHandLocal);
             rElbowJoint.add(rHandJoint);
 
-            const rHand = buildSculptedHand(THREE, rHandJoint, 1, g, m, 0.94);
-            rHand.rotation.set(1.28, -0.15, -0.12);
+            const rHand = buildSculptedHand(THREE, rHandJoint, 1, g, m, 0.96);
+            rHand.rotation.set(1.22, -0.08, -0.10);
 
             // 左臂階層：leftArmPivot -> lUpperJoint -> [上臂網格] -> lElbowJoint -> [肘部過渡與護肘] -> lForearmJoint -> [前臂網格] -> lHandJoint -> [左手]
             this.leftArmPivot = new THREE.Group();
@@ -2060,7 +2061,7 @@
             this.bodyPivot.add(this.leftArmPivot);
 
             const lPauldron = new THREE.Mesh(g.lShoulderPauldronGeo, m.vestShell);
-            lPauldron.position.set(-0.006, 0.012, 0);
+            lPauldron.position.set(-0.008, 0.012, 0);
             lPauldron.castShadow = true;
             this.leftArmPivot.add(lPauldron);
 
@@ -2119,8 +2120,8 @@
             lHandJoint.position.copy(lHandLocal);
             lElbowJoint.add(lHandJoint);
 
-            const lHand = buildSculptedHand(THREE, lHandJoint, -1, g, m, 0.90);
-            lHand.rotation.set(1.35, 0.22, 0.16);
+            const lHand = buildSculptedHand(THREE, lHandJoint, -1, g, m, 0.92);
+            lHand.rotation.set(1.36, 0.16, 0.12);
 
             // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
             this.leftLegPivot = new THREE.Group();
@@ -2335,14 +2336,14 @@
                 this.leftLegPivot.rotation.x = swing;
                 this.rightLegPivot.rotation.x = -swing;
                 if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = 1.33 + Math.abs(Math.sin(this._walkPhase)) * 0.01;
+                    this.weaponHoldGroup.position.y = 1.345 + Math.abs(Math.sin(this._walkPhase)) * 0.01;
                 }
             } else {
                 const rest = Math.exp(-10 * dt);
                 this.leftLegPivot.rotation.x *= rest;
                 this.rightLegPivot.rotation.x *= rest;
                 if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.33, 1 - rest);
+                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.345, 1 - rest);
                 }
             }
         }
