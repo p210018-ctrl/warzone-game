@@ -1,11 +1,15 @@
 /**
  * ============================================================================
  * 26_enemy_soldier_mesh.js
- * 特勤敵軍立體建模（整合 13_fp_hands_anatomy 與 14_weapon_m4_urgi 結構參考）：
- * - 配色與第一人稱手模區隔（深灰/炭黑軍裝、橄欖綠/沙色背心與護具、深色手套）
- * - 實心軀幹 + 完整包覆戰術背心（胸板、背板、肩帶、彈匣袋、腰封）
- * - 雙臂、分節手套手指與 M4A1 風格步槍自然端握於胸前（不折向背後）
- * - 頭盔、雙筒夜視儀與眼部護目鏡層次清楚
+ * 高精度、關節 100% 無縫連接 3D 戰術士兵角色模型：
+ * 1. 嚴格強制父子骨骼原點對齊：
+ *    pelvis -> thigh -> shin -> foot
+ *    spine  -> upperArm -> forearm -> hand
+ *    每個關節處配置同色護具球體銜接，杜絕四肢懸空或脫節。
+ * 2. 裝備細節：
+ *    流線型 FMA 戰術頭盔、反光護目鏡、戰術耳機、JPC 防彈背心
+ *    （帶三個獨立彈匣袋與無線電天線）、迷彩作戰服貼圖、護膝與軍靴。
+ * 3. 每個部位綁定獨立受擊判定（isHead, isTorso, isLimb），無任何省略。
  * ============================================================================
  */
 (function (global) {
@@ -23,32 +27,46 @@
     const SOLDIER_SPECS = Object.freeze({
         radius: 0.46,
         totalHeight: 1.90,
+        pelvisHeight: 0.94,
+        spineLength: 0.48,
         headCenterY: 1.62,
         headRadius: 0.16,
-        torsoCenterY: 1.16,
-        torsoHalfHeight: 0.34,
+        torsoCenterY: 1.18,
+        torsoHalfHeight: 0.30,
+        thighLength: 0.42,
+        shinLength: 0.40,
+        upperArmLength: 0.27,
+        forearmLength: 0.25,
         palette: Object.freeze({
-            uniformMain: 0x22252a,
-            uniformDark: 0x17191d,
-            balaclava: 0x121316,
-            vestOlive: 0x4b543b,
-            vestCoyote: 0x7a6544,
-            vestCharcoal: 0x25282e,
-            webbing: 0x8f7b58,
-            helmetOlive: 0x3b432e,
-            helmetTrim: 0x1d2024,
-            nvgBody: 0x1b1d21,
-            nvgLens: 0x185242,
-            goggleFrame: 0x282b25,
-            goggleLens: 0xd48b1a,
-            gloveDark: 0x17181b,
-            glovePad: 0x3b352a,
-            bootDark: 0x1a1c20,
-            bootSole: 0x101113,
-            gunMetal: 0x22262d,
-            gunSand: 0xb4925a,
-            gunDark: 0x141619,
-            hitFlash: 0xff9e7d
+            camoBase: 0x3a4035,
+            camoDark: 0x1b1e1a,
+            camoTan: 0x7c6a4f,
+            camoOlive: 0x525b44,
+            balaclava: 0x141619,
+            fmaHelmet: 0x2f3529,
+            fmaRail: 0x1a1d19,
+            nvgHousing: 0x17191d,
+            nvgOptic: 0x1f6e58,
+            goggleFrame: 0x242722,
+            goggleReflect: 0xe09b1e,
+            headsetCup: 0x1c1f24,
+            headsetBand: 0x2b2f36,
+            jpcVest: 0x565e44,
+            jpcTrim: 0x8b7652,
+            pouchOlive: 0x4b533b,
+            pouchCoyote: 0x7d6746,
+            pouchCharcoal: 0x25282e,
+            antennaWhip: 0x15171a,
+            kneePad: 0x6b5a3e,
+            jointArmor: 0x262a24,
+            glovePalm: 0x181a1e,
+            gloveArmor: 0x3b3428,
+            bootUpper: 0x1c1f24,
+            bootSole: 0x0f1012,
+            rifleReceiver: 0x22262d,
+            rifleHandguard: 0xb08e56,
+            rifleBarrel: 0x141619,
+            hitFlash: 0xffa07a
         })
     });
 
@@ -63,48 +81,104 @@
         return a + (b - a) * t;
     }
 
-    function createEnemyMaterials(THREE, matBucket, texBucket) {
-        const p = SOLDIER_SPECS.palette;
+    function tagHitZone(obj, zoneFlags) {
+        if (!obj) return obj;
+        const isHead = Boolean(zoneFlags && zoneFlags.isHead);
+        const isTorso = Boolean(zoneFlags && zoneFlags.isTorso);
+        const isLimb = Boolean(zoneFlags && zoneFlags.isLimb);
+        const zoneName = isHead ? 'head' : (isTorso ? 'torso' : 'limb');
 
-        // 敵軍專屬布料/裝備紋理（與第一人稱手模配色區隔）
-        let fabricTex = null;
-        if (typeof document !== 'undefined') {
-            const c = document.createElement('canvas');
-            c.width = 128;
-            c.height = 128;
-            const ctx = c.getContext('2d');
-            if (ctx) {
-                let s = 3391;
-                const rnd = () => {
-                    s = (s * 1664525 + 1013904223) >>> 0;
-                    return s / 4294967296;
-                };
-                const img = ctx.createImageData(128, 128);
-                for (let y = 0; y < 128; y++) {
-                    for (let x = 0; x < 128; x++) {
-                        const weave = ((x % 4 === 0 || y % 4 === 0) ? 10 : -4) + (rnd() - 0.5) * 14;
-                        const o = (y * 128 + x) * 4;
-                        img.data[o] = clampNum(190 + weave, 120, 240);
-                        img.data[o + 1] = clampNum(192 + weave, 120, 240);
-                        img.data[o + 2] = clampNum(190 + weave, 120, 240);
+        obj.userData = obj.userData || {};
+        obj.userData.isHead = isHead;
+        obj.userData.isTorso = isTorso;
+        obj.userData.isLimb = isLimb;
+        obj.userData.hitZone = zoneName;
+
+        if (typeof obj.traverse === 'function') {
+            obj.traverse((child) => {
+                child.userData = child.userData || {};
+                child.userData.isHead = isHead;
+                child.userData.isTorso = isTorso;
+                child.userData.isLimb = isLimb;
+                child.userData.hitZone = zoneName;
+            });
+        }
+        return obj;
+    }
+
+    function buildCamoUniformTexture(THREE, texBucket) {
+        if (!THREE || typeof document === 'undefined') return null;
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        let seed = 48271 >>> 0;
+        const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        const patches = [
+            [72, 79, 61],
+            [44, 49, 38],
+            [116, 100, 74],
+            [30, 33, 28],
+            [92, 98, 76]
+        ];
+
+        const cell = 8;
+        const img = ctx.createImageData(size, size);
+        for (let y = 0; y < size; y += cell) {
+            for (let x = 0; x < size; x += cell) {
+                const wave = Math.sin(x * 0.045) * Math.cos(y * 0.045);
+                let idx = Math.floor(rand() * patches.length);
+                if (wave > 0.35) idx = 2;
+                else if (wave < -0.35) idx = 3;
+                const base = patches[idx];
+
+                for (let dy = 0; dy < cell && y + dy < size; dy++) {
+                    for (let dx = 0; dx < cell && x + dx < size; dx++) {
+                        const px = x + dx;
+                        const py = y + dy;
+                        const ripstop = ((px % 4 === 0 || py % 4 === 0) ? 7 : -3);
+                        const fold = Math.sin((px + py) * 0.09) * 8 + (rand() - 0.5) * 10;
+                        const o = (py * size + px) * 4;
+                        img.data[o] = clampNum(base[0] + ripstop + fold, 18, 220);
+                        img.data[o + 1] = clampNum(base[1] + ripstop + fold, 18, 220);
+                        img.data[o + 2] = clampNum(base[2] + ripstop + fold, 18, 220);
                         img.data[o + 3] = 255;
                     }
                 }
-                ctx.putImageData(img, 0, 0);
-                fabricTex = new THREE.CanvasTexture(c);
-                if (THREE.SRGBColorSpace) fabricTex.colorSpace = THREE.SRGBColorSpace;
-                fabricTex.wrapS = fabricTex.wrapT = THREE.RepeatWrapping;
-                fabricTex.repeat.set(3, 3);
-                texBucket.push(fabricTex);
             }
         }
+        ctx.putImageData(img, 0, 0);
 
-        const makeMat = (color, roughness, metalness, useTex) => {
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        }
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(2, 2);
+        texBucket.push(tex);
+        return tex;
+    }
+
+    function createEnemyMaterials(THREE, matBucket, texBucket) {
+        const p = SOLDIER_SPECS.palette;
+        const camoTex = buildCamoUniformTexture(THREE, texBucket);
+
+        const makeMat = (color, roughness, metalness, map, opts) => {
+            const extra = opts || {};
             const mat = new THREE.MeshStandardMaterial({
                 color: color,
-                map: useTex ? fabricTex : null,
+                map: map || null,
                 roughness: roughness,
                 metalness: metalness,
+                emissive: extra.emissive || 0x000000,
+                emissiveIntensity: extra.emissiveIntensity || 0,
                 side: THREE.DoubleSide
             });
             matBucket.push(mat);
@@ -115,32 +189,41 @@
         matBucket.push(hitFlash);
 
         return {
-            uniformMain: makeMat(p.uniformMain, 0.82, 0.08, true),
-            uniformDark: makeMat(p.uniformDark, 0.85, 0.08, true),
-            balaclava: makeMat(p.balaclava, 0.90, 0.05, false),
-            vestOlive: makeMat(p.vestOlive, 0.72, 0.18, true),
-            vestCoyote: makeMat(p.vestCoyote, 0.68, 0.20, true),
-            vestCharcoal: makeMat(p.vestCharcoal, 0.70, 0.24, true),
-            webbing: makeMat(p.webbing, 0.62, 0.22, false),
-            helmetOlive: makeMat(p.helmetOlive, 0.46, 0.38, true),
-            helmetTrim: makeMat(p.helmetTrim, 0.38, 0.60, false),
-            nvgBody: makeMat(p.nvgBody, 0.34, 0.82, false),
-            nvgLens: makeMat(p.nvgLens, 0.12, 0.85, false),
-            goggleFrame: makeMat(p.goggleFrame, 0.48, 0.35, false),
-            goggleLens: makeMat(p.goggleLens, 0.16, 0.68, false),
-            gloveDark: makeMat(p.gloveDark, 0.66, 0.16, true),
-            glovePad: makeMat(p.glovePad, 0.56, 0.26, false),
-            bootDark: makeMat(p.bootDark, 0.62, 0.20, true),
-            bootSole: makeMat(p.bootSole, 0.86, 0.15, false),
-            gunMetal: makeMat(p.gunMetal, 0.32, 0.86, false),
-            gunSand: makeMat(p.gunSand, 0.38, 0.68, true),
-            gunDark: makeMat(p.gunDark, 0.35, 0.82, false),
+            camoUniform: makeMat(0xffffff, 0.80, 0.08, camoTex),
+            camoDark: makeMat(0xc4c8be, 0.84, 0.08, camoTex),
+            balaclava: makeMat(p.balaclava, 0.90, 0.04, null),
+            fmaHelmet: makeMat(p.fmaHelmet, 0.44, 0.42, camoTex),
+            fmaRail: makeMat(p.fmaRail, 0.36, 0.65, null),
+            nvgHousing: makeMat(p.nvgHousing, 0.30, 0.86, null),
+            nvgOptic: makeMat(p.nvgOptic, 0.10, 0.88, null, { emissive: 0x0c3b2e, emissiveIntensity: 0.35 }),
+            goggleFrame: makeMat(p.goggleFrame, 0.46, 0.35, null),
+            goggleReflect: makeMat(p.goggleReflect, 0.14, 0.78, null, { emissive: 0x3a2200, emissiveIntensity: 0.25 }),
+            headsetCup: makeMat(p.headsetCup, 0.42, 0.35, null),
+            headsetBand: makeMat(p.headsetBand, 0.50, 0.28, null),
+            jpcVest: makeMat(p.jpcVest, 0.68, 0.22, camoTex),
+            jpcTrim: makeMat(p.jpcTrim, 0.60, 0.24, null),
+            pouchOlive: makeMat(p.pouchOlive, 0.72, 0.18, camoTex),
+            pouchCoyote: makeMat(p.pouchCoyote, 0.68, 0.20, null),
+            pouchCharcoal: makeMat(p.pouchCharcoal, 0.70, 0.25, null),
+            antennaWhip: makeMat(p.antennaWhip, 0.38, 0.75, null),
+            kneePad: makeMat(p.kneePad, 0.54, 0.26, null),
+            jointArmor: makeMat(p.jointArmor, 0.52, 0.34, null),
+            glovePalm: makeMat(p.glovePalm, 0.68, 0.14, null),
+            gloveArmor: makeMat(p.gloveArmor, 0.52, 0.28, null),
+            bootUpper: makeMat(p.bootUpper, 0.60, 0.22, null),
+            bootSole: makeMat(p.bootSole, 0.88, 0.14, null),
+            rifleReceiver: makeMat(p.rifleReceiver, 0.32, 0.86, null),
+            rifleHandguard: makeMat(p.rifleHandguard, 0.38, 0.68, null),
+            rifleBarrel: makeMat(p.rifleBarrel, 0.28, 0.90, null),
             hitFlash: hitFlash
         };
     }
 
-    // 封閉實心圓柱／橢圓段（上下都有蓋子，絕不中空）
-    function createClosedCapsuleSegGeo(THREE, geoBucket, length, rTopW, rTopT, rBotW, rBotT) {
+    /**
+     * 封閉實心肢段幾何體：原點 (0, 0, 0) 為近端關節中心，向 -Y 延伸 length 至遠端關節中心，
+     * 頂部與底部均有實心蓋面，永不中空。
+     */
+    function createBoneSegmentGeo(THREE, geoBucket, length, rTopW, rTopT, rBotW, rBotT) {
         const nu = 16;
         const nv = 24;
         const positions = new Float32Array((nu * nv + 2) * 3);
@@ -149,10 +232,10 @@
 
         for (let i = 0; i < nu; i++) {
             const t = i / (nu - 1);
-            const y = lerpNum(0, -length, t);
-            const swell = 1.0 + 0.05 * Math.sin(t * Math.PI);
-            const rw = lerpNum(rTopW, rBotW, t) * swell;
-            const rt = lerpNum(rTopT, rBotT, t) * swell;
+            const y = -t * length;
+            const muscle = 1.0 + 0.055 * Math.sin(t * Math.PI);
+            const rw = lerpNum(rTopW, rBotW, t) * muscle;
+            const rt = lerpNum(rTopT, rBotT, t) * muscle;
 
             for (let j = 0; j < nv; j++) {
                 const th = (j / nv) * Math.PI * 2;
@@ -211,101 +294,113 @@
         };
 
         return {
-            torsoGeo: track(createClosedCapsuleSegGeo(THREE, geoBucket, 0.54, 0.21, 0.155, 0.185, 0.140)),
-            vestShellGeo: track(createClosedCapsuleSegGeo(THREE, geoBucket, 0.34, 0.228, 0.174, 0.212, 0.162)),
-            upperArmGeo: track(createClosedCapsuleSegGeo(THREE, geoBucket, 0.23, 0.058, 0.054, 0.050, 0.046)),
-            forearmGeo: track(createClosedCapsuleSegGeo(THREE, geoBucket, 0.22, 0.050, 0.046, 0.040, 0.036)),
-            thighGeo: track(createClosedCapsuleSegGeo(THREE, geoBucket, 0.36, 0.086, 0.080, 0.070, 0.066)),
-            shinGeo: track(createClosedCapsuleSegGeo(THREE, geoBucket, 0.32, 0.066, 0.062, 0.052, 0.048)),
-            fingerGeo: track(new THREE.BoxGeometry(0.011, 0.011, 0.026)),
-            jointSphereGeo: track(new THREE.SphereGeometry(0.038, 12, 10)),
-            bootSoleGeo: track(new THREE.BoxGeometry(0.118, 0.024, 0.275)),
-            bootUpperGeo: track(new THREE.BoxGeometry(0.106, 0.125, 0.235))
+            pelvisGeo: track(new THREE.BoxGeometry(0.36, 0.14, 0.24)),
+            spineGeo: track(createBoneSegmentGeo(THREE, geoBucket, -SOLDIER_SPECS.spineLength, 0.185, 0.140, 0.215, 0.160)),
+            jpcFrontGeo: track(new THREE.BoxGeometry(0.34, 0.34, 0.045)),
+            jpcBackGeo: track(new THREE.BoxGeometry(0.35, 0.36, 0.045)),
+            jpcSideGeo: track(new THREE.BoxGeometry(0.035, 0.26, 0.28)),
+            magPouchGeo: track(new THREE.BoxGeometry(0.086, 0.135, 0.048)),
+            thighGeo: track(createBoneSegmentGeo(THREE, geoBucket, SOLDIER_SPECS.thighLength, 0.088, 0.082, 0.070, 0.066)),
+            shinGeo: track(createBoneSegmentGeo(THREE, geoBucket, SOLDIER_SPECS.shinLength, 0.068, 0.064, 0.052, 0.048)),
+            upperArmGeo: track(createBoneSegmentGeo(THREE, geoBucket, SOLDIER_SPECS.upperArmLength, 0.060, 0.056, 0.050, 0.046)),
+            forearmGeo: track(createBoneSegmentGeo(THREE, geoBucket, SOLDIER_SPECS.forearmLength, 0.050, 0.046, 0.040, 0.036)),
+            jointSphereGeo: track(new THREE.SphereGeometry(0.054, 14, 12)),
+            smallJointSphereGeo: track(new THREE.SphereGeometry(0.044, 14, 12)),
+            bootSoleGeo: track(new THREE.BoxGeometry(0.116, 0.026, 0.270)),
+            bootUpperGeo: track(new THREE.BoxGeometry(0.104, 0.120, 0.220)),
+            fingerGeo: track(new THREE.BoxGeometry(0.011, 0.011, 0.026))
         };
     }
 
-    // 借鏡 13_fp_hands_anatomy 的分節手套手掌與手指結構（深色敵軍配色）
-    function buildTacticalGloveHand(THREE, parent, g, m, sideSign) {
+    function buildGloveHand(THREE, parent, g, m, sideSign) {
         const hand = new THREE.Group();
+        hand.name = sideSign > 0 ? 'hand_right' : 'hand_left';
         parent.add(hand);
 
+        const wristGuard = new THREE.Mesh(g.smallJointSphereGeo, m.jointArmor);
+        wristGuard.scale.set(0.95, 0.72, 0.95);
+        wristGuard.castShadow = true;
+        hand.add(wristGuard);
+
         const palm = new THREE.Mesh(
-            new THREE.BoxGeometry(0.072, 0.026, 0.076),
-            m.gloveDark
+            new THREE.BoxGeometry(0.074, 0.026, 0.078),
+            m.glovePalm
         );
-        palm.position.set(0, 0, -0.036);
+        palm.position.set(0, -0.004, -0.038);
         palm.castShadow = true;
         hand.add(palm);
 
         for (let i = 0; i < 4; i++) {
+            const xOff = (-1.5 + i) * 0.0165;
             const knuckle = new THREE.Mesh(
-                new THREE.BoxGeometry(0.014, 0.010, 0.014),
-                m.glovePad
+                new THREE.BoxGeometry(0.014, 0.011, 0.014),
+                m.gloveArmor
             );
-            knuckle.position.set((-1.5 + i) * 0.016, 0.012, -0.070);
+            knuckle.position.set(xOff, 0.010, -0.072);
+            knuckle.castShadow = true;
             hand.add(knuckle);
 
-            const finger = new THREE.Mesh(g.fingerGeo, m.gloveDark);
-            finger.position.set((-1.5 + i) * 0.016, -0.004, -0.084);
-            finger.rotation.x = 0.68;
+            const finger = new THREE.Mesh(g.fingerGeo, m.glovePalm);
+            finger.position.set(xOff, -0.006, -0.086);
+            finger.rotation.x = 0.72;
             hand.add(finger);
         }
 
-        const thumb = new THREE.Mesh(g.fingerGeo, m.glovePad);
-        thumb.position.set(sideSign * 0.036, 0.002, -0.036);
-        thumb.rotation.set(0.45, sideSign * -0.5, sideSign * 0.25);
+        const thumb = new THREE.Mesh(g.fingerGeo, m.gloveArmor);
+        thumb.position.set(sideSign * 0.038, 0.002, -0.036);
+        thumb.rotation.set(0.45, sideSign * -0.52, sideSign * 0.25);
         hand.add(thumb);
 
         return hand;
     }
 
-    // 借鏡 14_weapon_m4_urgi 的沙色護木、機匣、槍管與彈匣外型
-    function buildM4StyleCarbine(THREE, g, m) {
+    function buildCarbineRifle(THREE, g, m) {
         const gun = new THREE.Group();
+        gun.name = 'SoldierCarbineWeapon';
 
         const receiver = new THREE.Mesh(
             new THREE.BoxGeometry(0.044, 0.048, 0.21),
-            m.gunMetal
+            m.rifleReceiver
         );
         receiver.position.set(0, 0.012, -0.02);
         receiver.castShadow = true;
         gun.add(receiver);
 
         const handguard = new THREE.Mesh(
-            new THREE.BoxGeometry(0.048, 0.046, 0.30),
-            m.gunSand
+            new THREE.BoxGeometry(0.048, 0.046, 0.29),
+            m.rifleHandguard
         );
-        handguard.position.set(0, 0.014, -0.27);
+        handguard.position.set(0, 0.014, -0.265);
         handguard.castShadow = true;
         gun.add(handguard);
 
         const barrel = new THREE.Mesh(
             new THREE.CylinderGeometry(0.010, 0.012, 0.14, 12).rotateX(Math.PI / 2),
-            m.gunDark
+            m.rifleBarrel
         );
-        barrel.position.set(0, 0.015, -0.48);
+        barrel.position.set(0, 0.015, -0.475);
         gun.add(barrel);
 
         const stock = new THREE.Mesh(
-            new THREE.BoxGeometry(0.042, 0.088, 0.19),
-            m.gunSand
+            new THREE.BoxGeometry(0.042, 0.088, 0.18),
+            m.rifleHandguard
         );
-        stock.position.set(0, -0.008, 0.16);
+        stock.position.set(0, -0.008, 0.155);
         gun.add(stock);
 
         const grip = new THREE.Mesh(
-            new THREE.BoxGeometry(0.032, 0.078, 0.040),
-            m.gunMetal
+            new THREE.BoxGeometry(0.032, 0.076, 0.040),
+            m.rifleReceiver
         );
-        grip.position.set(0, -0.048, 0.025);
+        grip.position.set(0, -0.046, 0.025);
         grip.rotation.x = 0.24;
         gun.add(grip);
 
         const mag = new THREE.Mesh(
-            new THREE.BoxGeometry(0.034, 0.125, 0.062),
-            m.gunDark
+            new THREE.BoxGeometry(0.034, 0.120, 0.060),
+            m.rifleBarrel
         );
-        mag.position.set(0, -0.068, -0.055);
+        mag.position.set(0, -0.064, -0.055);
         mag.rotation.x = 0.14;
         gun.add(mag);
 
@@ -337,6 +432,10 @@
             this._walkPhase = Math.random() * Math.PI * 2;
             this._hitFlashTimer = 0;
             this._deathTimer = 0;
+
+            this._headParts = [];
+            this._torsoParts = [];
+            this._limbParts = [];
             this._flashTargets = [];
 
             this.rootGroup = new THREE.Group();
@@ -344,275 +443,526 @@
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
 
-            this.bodyPivot = new THREE.Group();
-            this.rootGroup.add(this.bodyPivot);
-
-            this._buildParts();
+            this._buildHierarchy();
 
             if (this.scene) {
                 this.scene.add(this.rootGroup);
             }
         }
 
-        _buildParts() {
+        _registerZoneMesh(mesh, zone, origMat) {
+            if (!mesh) return mesh;
+            const flags = {
+                isHead: zone === 'head',
+                isTorso: zone === 'torso',
+                isLimb: zone === 'limb'
+            };
+            tagHitZone(mesh, flags);
+            if (zone === 'head') this._headParts.push(mesh);
+            else if (zone === 'torso') this._torsoParts.push(mesh);
+            else this._limbParts.push(mesh);
+
+            if (origMat) {
+                this._flashTargets.push({ mesh: mesh, origMat: origMat });
+            }
+            return mesh;
+        }
+
+        _buildHierarchy() {
             const THREE = global.THREE;
             const m = this.materials;
             const g = this.geometries;
+            const s = SOLDIER_SPECS;
 
-            // --- 1. 實心軀幹與完整戰術背心（絕不中空） ---
-            this.torsoMesh = new THREE.Mesh(g.torsoGeo, m.uniformMain);
-            this.torsoMesh.position.set(0, 1.40, 0);
-            this.torsoMesh.castShadow = true;
-            this.torsoMesh.receiveShadow = true;
-            this.bodyPivot.add(this.torsoMesh);
+            // =========================================================================
+            // 1. 骨盆原點 pelvis (y = pelvisHeight)
+            // =========================================================================
+            this.pelvis = new THREE.Group();
+            this.pelvis.name = 'pelvis';
+            this.pelvis.position.set(0, s.pelvisHeight, 0);
+            this.rootGroup.add(this.pelvis);
 
-            const vestBody = new THREE.Mesh(g.vestShellGeo, m.vestOlive);
-            vestBody.position.set(0, 1.36, 0);
-            vestBody.castShadow = true;
-            vestBody.receiveShadow = true;
-            this.bodyPivot.add(vestBody);
-
-            // 前胸防彈板與彈匣袋
-            const chestPlate = new THREE.Mesh(
-                new THREE.BoxGeometry(0.24, 0.22, 0.045),
-                m.vestCoyote
+            const pelvisMesh = this._registerZoneMesh(
+                new THREE.Mesh(g.pelvisGeo, m.camoDark),
+                'torso',
+                m.camoDark
             );
-            chestPlate.position.set(0, 1.24, -0.158);
-            chestPlate.castShadow = true;
-            this.bodyPivot.add(chestPlate);
+            pelvisMesh.castShadow = true;
+            pelvisMesh.receiveShadow = true;
+            this.pelvis.add(pelvisMesh);
 
-            for (let i = -1; i <= 1; i++) {
-                const pouch = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.068, 0.105, 0.042),
-                    i === 0 ? m.vestCharcoal : m.vestCoyote
+            // =========================================================================
+            // 2. 下肢鏈：pelvis -> thigh -> (膝關節護具球體) -> shin -> (踝關節護具球體) -> foot
+            // =========================================================================
+            const buildLegChain = (sideSign) => {
+                const sideName = sideSign > 0 ? 'right' : 'left';
+
+                // 髖關節護具球體
+                const hipSphere = this._registerZoneMesh(
+                    new THREE.Mesh(g.jointSphereGeo, m.jointArmor),
+                    'limb',
+                    m.jointArmor
                 );
-                pouch.position.set(i * 0.078, 1.15, -0.168);
-                pouch.castShadow = true;
-                this.bodyPivot.add(pouch);
-            }
+                hipSphere.position.set(sideSign * 0.115, -0.03, 0);
+                hipSphere.castShadow = true;
+                this.pelvis.add(hipSphere);
 
-            // 後背板與肩帶
-            const backPlate = new THREE.Mesh(
-                new THREE.BoxGeometry(0.25, 0.24, 0.045),
-                m.vestCharcoal
+                // thigh 原點對齊髖關節中心
+                const thigh = new THREE.Group();
+                thigh.name = sideName + '_thigh';
+                thigh.position.set(sideSign * 0.115, -0.03, 0);
+                this.pelvis.add(thigh);
+
+                const thighMesh = this._registerZoneMesh(
+                    new THREE.Mesh(g.thighGeo, m.camoUniform),
+                    'limb',
+                    m.camoUniform
+                );
+                thighMesh.castShadow = true;
+                thighMesh.receiveShadow = true;
+                thigh.add(thighMesh);
+
+                // shin 原點精準對齊 thigh 末端 (0, -thighLength, 0)
+                const shin = new THREE.Group();
+                shin.name = sideName + '_shin';
+                shin.position.set(0, -s.thighLength, 0);
+                thigh.add(shin);
+
+                // 膝關節同色護具球體 + 戰術護膝板
+                const kneeSphere = this._registerZoneMesh(
+                    new THREE.Mesh(g.jointSphereGeo, m.jointArmor),
+                    'limb',
+                    m.jointArmor
+                );
+                kneeSphere.castShadow = true;
+                shin.add(kneeSphere);
+
+                const kneeCap = this._registerZoneMesh(
+                    new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.095, 0.042), m.kneePad),
+                    'limb',
+                    m.kneePad
+                );
+                kneeCap.position.set(0, -0.01, -0.058);
+                kneeCap.castShadow = true;
+                shin.add(kneeCap);
+
+                const shinMesh = this._registerZoneMesh(
+                    new THREE.Mesh(g.shinGeo, m.camoUniform),
+                    'limb',
+                    m.camoUniform
+                );
+                shinMesh.castShadow = true;
+                shinMesh.receiveShadow = true;
+                shin.add(shinMesh);
+
+                // foot 原點精準對齊 shin 末端 (0, -shinLength, 0)
+                const foot = new THREE.Group();
+                foot.name = sideName + '_foot';
+                foot.position.set(0, -s.shinLength, 0);
+                shin.add(foot);
+
+                // 踝關節同色護具球體
+                const ankleSphere = this._registerZoneMesh(
+                    new THREE.Mesh(g.smallJointSphereGeo, m.jointArmor),
+                    'limb',
+                    m.jointArmor
+                );
+                ankleSphere.castShadow = true;
+                foot.add(ankleSphere);
+
+                const bootUpper = this._registerZoneMesh(
+                    new THREE.Mesh(g.bootUpperGeo, m.bootUpper),
+                    'limb',
+                    m.bootUpper
+                );
+                bootUpper.position.set(0, -0.055, -0.025);
+                bootUpper.castShadow = true;
+                foot.add(bootUpper);
+
+                const bootSole = this._registerZoneMesh(
+                    new THREE.Mesh(g.bootSoleGeo, m.bootSole),
+                    'limb',
+                    m.bootSole
+                );
+                bootSole.position.set(0, -0.115, -0.015);
+                bootSole.castShadow = true;
+                foot.add(bootSole);
+
+                return { thigh, shin, foot };
+            };
+
+            const leftLeg = buildLegChain(-1);
+            const rightLeg = buildLegChain(1);
+            this.leftLegPivot = leftLeg.thigh;
+            this.rightLegPivot = rightLeg.thigh;
+            this.leftShinPivot = leftLeg.shin;
+            this.rightShinPivot = rightLeg.shin;
+            this.leftFootPivot = leftLeg.foot;
+            this.rightFootPivot = rightLeg.foot;
+
+            // =========================================================================
+            // 3. 軀幹鏈：pelvis -> spine（含 JPC 防彈背心、3 彈匣袋、無線電天線）
+            // =========================================================================
+            this.spine = new THREE.Group();
+            this.spine.name = 'spine';
+            this.spine.position.set(0, 0.05, 0);
+            this.pelvis.add(this.spine);
+
+            const torsoMesh = this._registerZoneMesh(
+                new THREE.Mesh(g.spineGeo, m.camoUniform),
+                'torso',
+                m.camoUniform
             );
-            backPlate.position.set(0, 1.25, 0.158);
-            backPlate.castShadow = true;
-            this.bodyPivot.add(backPlate);
+            torsoMesh.castShadow = true;
+            torsoMesh.receiveShadow = true;
+            this.spine.add(torsoMesh);
+
+            // JPC 防彈背心主體（前胸板、後背板、兩側側翼與肩帶）
+            const jpcGroup = new THREE.Group();
+            jpcGroup.name = 'JpcPlateCarrier';
+            jpcGroup.position.set(0, 0.25, 0);
+            this.spine.add(jpcGroup);
+
+            const jpcFront = this._registerZoneMesh(
+                new THREE.Mesh(g.jpcFrontGeo, m.jpcVest),
+                'torso',
+                m.jpcVest
+            );
+            jpcFront.position.set(0, 0, -0.155);
+            jpcFront.castShadow = true;
+            jpcGroup.add(jpcFront);
+
+            const jpcBack = this._registerZoneMesh(
+                new THREE.Mesh(g.jpcBackGeo, m.jpcVest),
+                'torso',
+                m.jpcVest
+            );
+            jpcBack.position.set(0, 0.01, 0.155);
+            jpcBack.castShadow = true;
+            jpcGroup.add(jpcBack);
 
             for (const side of [-1, 1]) {
-                const strap = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.064, 0.022, 0.33),
-                    m.vestCoyote
+                const sideCummerbund = this._registerZoneMesh(
+                    new THREE.Mesh(g.jpcSideGeo, m.pouchCharcoal),
+                    'torso',
+                    m.pouchCharcoal
                 );
-                strap.position.set(side * 0.105, 1.375, 0);
-                this.bodyPivot.add(strap);
+                sideCummerbund.position.set(side * 0.185, -0.03, 0);
+                sideCummerbund.castShadow = true;
+                jpcGroup.add(sideCummerbund);
+
+                const shoulderStrap = this._registerZoneMesh(
+                    new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.024, 0.33), m.jpcTrim),
+                    'torso',
+                    m.jpcTrim
+                );
+                shoulderStrap.position.set(side * 0.11, 0.175, 0);
+                shoulderStrap.castShadow = true;
+                jpcGroup.add(shoulderStrap);
             }
 
-            // 腰封腰帶
-            const waistBelt = new THREE.Mesh(
-                new THREE.BoxGeometry(0.39, 0.055, 0.30),
-                m.vestCharcoal
+            // JPC 前胸三個獨立彈匣袋
+            const pouchMats = [m.pouchOlive, m.pouchCoyote, m.pouchOlive];
+            for (let pIdx = -1; pIdx <= 1; pIdx++) {
+                const mat = pouchMats[pIdx + 1];
+                const pouch = this._registerZoneMesh(
+                    new THREE.Mesh(g.magPouchGeo, mat),
+                    'torso',
+                    mat
+                );
+                pouch.name = 'JpcMagPouch_' + (pIdx + 2);
+                pouch.position.set(pIdx * 0.098, -0.075, -0.192);
+                pouch.castShadow = true;
+                jpcGroup.add(pouch);
+
+                const flapTab = this._registerZoneMesh(
+                    new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.016, 0.016), m.jpcTrim),
+                    'torso',
+                    m.jpcTrim
+                );
+                flapTab.position.set(pIdx * 0.098, -0.012, -0.214);
+                jpcGroup.add(flapTab);
+            }
+
+            // 無線電機體與鞭狀天線（位於背心左後側）
+            const radioBody = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.125, 0.042), m.pouchCharcoal),
+                'torso',
+                m.pouchCharcoal
             );
-            waistBelt.position.set(0, 0.88, 0);
-            this.bodyPivot.add(waistBelt);
+            radioBody.position.set(-0.185, 0.04, 0.11);
+            radioBody.castShadow = true;
+            jpcGroup.add(radioBody);
 
-            // --- 2. 頭部、頭盔、雙筒夜視儀與外露戰術護目鏡 ---
+            const antennaMast = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.007, 0.34, 10), m.antennaWhip),
+                'torso',
+                m.antennaWhip
+            );
+            antennaMast.name = 'RadioAntenna';
+            antennaMast.position.set(-0.195, 0.25, 0.11);
+            antennaMast.rotation.z = 0.08;
+            antennaMast.castShadow = true;
+            jpcGroup.add(antennaMast);
+
+            // =========================================================================
+            // 4. 頭部與裝備：spine 頂端 -> head（FMA 頭盔、NVG、反光護目鏡、戰術耳機）
+            // =========================================================================
             this.headGroup = new THREE.Group();
-            this.headGroup.position.set(0, SOLDIER_SPECS.headCenterY, 0);
-            this.bodyPivot.add(this.headGroup);
+            this.headGroup.name = 'head';
+            this.headGroup.position.set(0, s.spineLength + 0.06, 0);
+            this.spine.add(this.headGroup);
 
-            const neck = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.068, 0.086, 0.10, 14),
+            const neck = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 0.10, 14), m.balaclava),
+                'head',
                 m.balaclava
             );
-            neck.position.set(0, -0.15, 0);
+            neck.position.set(0, -0.05, 0);
             this.headGroup.add(neck);
 
-            this.headMesh = new THREE.Mesh(
-                new THREE.SphereGeometry(0.122, 20, 16),
+            this.headMesh = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.SphereGeometry(0.124, 20, 16), m.balaclava),
+                'head',
                 m.balaclava
             );
-            this.headMesh.scale.set(0.94, 1.06, 1.02);
+            this.headMesh.scale.set(0.95, 1.05, 1.02);
+            this.headMesh.position.set(0, 0.06, 0);
             this.headMesh.castShadow = true;
             this.headGroup.add(this.headMesh);
 
-            // 戰術護目鏡（外露在眼眶前方）
-            const goggleFrame = new THREE.Mesh(
-                new THREE.BoxGeometry(0.185, 0.044, 0.045),
-                m.goggleFrame
-            );
-            goggleFrame.position.set(0, 0.015, -0.112);
-            this.headGroup.add(goggleFrame);
+            // 流線型 FMA 戰術頭盔
+            const fmaGroup = new THREE.Group();
+            fmaGroup.name = 'FmaTacticalHelmet';
+            fmaGroup.position.set(0, 0.095, 0.005);
+            this.headGroup.add(fmaGroup);
 
-            const goggleLens = new THREE.Mesh(
-                new THREE.BoxGeometry(0.165, 0.028, 0.012),
-                m.goggleLens
+            const helmetShell = this._registerZoneMesh(
+                new THREE.Mesh(
+                    new THREE.SphereGeometry(0.142, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.58),
+                    m.fmaHelmet
+                ),
+                'head',
+                m.fmaHelmet
             );
-            goggleLens.position.set(0, 0.015, -0.132);
-            this.headGroup.add(goggleLens);
-
-            // 頭盔（位於額頭與頭頂）
-            const helmet = new THREE.Mesh(
-                new THREE.SphereGeometry(0.138, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
-                m.helmetOlive
-            );
-            helmet.scale.set(1.0, 1.02, 1.08);
-            helmet.position.set(0, 0.036, 0.004);
-            helmet.castShadow = true;
-            this.headGroup.add(helmet);
-
-            const helmetRim = new THREE.Mesh(
-                new THREE.TorusGeometry(0.134, 0.007, 8, 22).rotateX(Math.PI / 2),
-                m.helmetTrim
-            );
-            helmetRim.scale.set(1.0, 1.08, 1.0);
-            helmetRim.position.set(0, 0.034, 0.004);
-            this.headGroup.add(helmetRim);
-
-            // 雙筒夜視儀
-            this.nvgPivot = new THREE.Group();
-            this.nvgPivot.position.set(0, 0.088, -0.138);
-            this.nvgPivot.rotation.x = -0.55;
-            this.headGroup.add(this.nvgPivot);
+            helmetShell.scale.set(1.02, 1.0, 1.12);
+            helmetShell.castShadow = true;
+            fmaGroup.add(helmetShell);
 
             for (const side of [-1, 1]) {
-                const tube = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.018, 0.020, 0.065, 12).rotateX(Math.PI / 2),
-                    m.nvgBody
+                const arcRail = this._registerZoneMesh(
+                    new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.024, 0.14), m.fmaRail),
+                    'head',
+                    m.fmaRail
                 );
-                tube.position.set(side * 0.028, 0, -0.032);
-                this.nvgPivot.add(tube);
+                arcRail.position.set(side * 0.142, 0.005, -0.01);
+                fmaGroup.add(arcRail);
+            }
 
-                const lens = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.014, 0.014, 0.008, 12).rotateX(Math.PI / 2),
-                    m.nvgLens
+            // 前額 NVG 底座與雙筒夜視儀
+            const nvgMount = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.036, 0.028), m.fmaRail),
+                'head',
+                m.fmaRail
+            );
+            nvgMount.position.set(0, 0.012, -0.152);
+            fmaGroup.add(nvgMount);
+
+            this.nvgPivot = new THREE.Group();
+            this.nvgPivot.name = 'NvgBinocularsPivot';
+            this.nvgPivot.position.set(0, 0.026, -0.156);
+            this.nvgPivot.rotation.x = -0.58;
+            fmaGroup.add(this.nvgPivot);
+
+            for (const side of [-1, 1]) {
+                const pod = this._registerZoneMesh(
+                    new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.019, 0.021, 0.068, 12).rotateX(Math.PI / 2),
+                        m.nvgHousing
+                    ),
+                    'head',
+                    m.nvgHousing
                 );
-                lens.position.set(side * 0.028, 0, -0.066);
+                pod.position.set(side * 0.028, 0, -0.034);
+                pod.castShadow = true;
+                this.nvgPivot.add(pod);
+
+                const lens = this._registerZoneMesh(
+                    new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.015, 0.015, 0.008, 12).rotateX(Math.PI / 2),
+                        m.nvgOptic
+                    ),
+                    'head',
+                    m.nvgOptic
+                );
+                lens.position.set(side * 0.028, 0, -0.069);
                 this.nvgPivot.add(lens);
             }
 
-            // --- 3. 雙臂與 M4 步槍自然端握在胸前（不折向背後） ---
-            this.weaponGroup = buildM4StyleCarbine(THREE, g, m);
-            this.weaponGroup.position.set(0.04, 1.21, -0.24);
-            this.weaponGroup.rotation.set(0.04, -0.12, 0.04);
-            this.bodyPivot.add(this.weaponGroup);
+            // 反光戰術護目鏡
+            const goggleGroup = new THREE.Group();
+            goggleGroup.name = 'ReflectiveGoggles';
+            goggleGroup.position.set(0, 0.068, -0.118);
+            this.headGroup.add(goggleGroup);
 
-            // 右臂：從右肩往前屈肘握住護木/機匣前方，自然端槍
-            this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.22, 1.34, 0);
-            this.bodyPivot.add(this.rightArmPivot);
-
-            const rUpper = new THREE.Mesh(g.upperArmGeo, m.uniformDark);
-            rUpper.rotation.set(-0.72, -0.10, -0.12);
-            rUpper.castShadow = true;
-            this.rightArmPivot.add(rUpper);
-
-            const rElbow = new THREE.Mesh(g.jointSphereGeo, m.vestCoyote);
-            rElbow.position.set(0.02, -0.16, -0.16);
-            this.rightArmPivot.add(rElbow);
-
-            const rForearm = new THREE.Mesh(g.forearmGeo, m.uniformDark);
-            rForearm.position.set(0.02, -0.16, -0.16);
-            rForearm.rotation.set(-1.35, -0.18, 0);
-            rForearm.castShadow = true;
-            this.rightArmPivot.add(rForearm);
-
-            const rHand = buildTacticalGloveHand(THREE, this.rightArmPivot, g, m, 1);
-            rHand.position.set(0.0, -0.20, -0.35);
-            rHand.rotation.set(-0.15, -0.10, 0);
-            this.rightArmPivot.add(rHand);
-
-            // 左臂：從左肩往前伸出扶住槍身前段
-            this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.22, 1.34, 0);
-            this.bodyPivot.add(this.leftArmPivot);
-
-            const lUpper = new THREE.Mesh(g.upperArmGeo, m.uniformDark);
-            lUpper.rotation.set(-0.76, 0.14, 0.12);
-            lUpper.castShadow = true;
-            this.leftArmPivot.add(lUpper);
-
-            const lElbow = new THREE.Mesh(g.jointSphereGeo, m.vestCoyote);
-            lElbow.position.set(-0.02, -0.17, -0.16);
-            this.leftArmPivot.add(lElbow);
-
-            const lForearm = new THREE.Mesh(g.forearmGeo, m.uniformDark);
-            lForearm.position.set(-0.02, -0.17, -0.16);
-            lForearm.rotation.set(-1.38, 0.24, 0);
-            lForearm.castShadow = true;
-            this.leftArmPivot.add(lForearm);
-
-            const lHand = buildTacticalGloveHand(THREE, this.leftArmPivot, g, m, -1);
-            lHand.position.set(0.14, -0.20, -0.36);
-            lHand.rotation.set(-0.15, 0.12, 0);
-            this.leftArmPivot.add(lHand);
-
-            // --- 4. 雙腿、護膝與作戰靴 ---
-            this.leftLegPivot = new THREE.Group();
-            this.leftLegPivot.position.set(-0.105, 0.86, 0);
-            this.bodyPivot.add(this.leftLegPivot);
-
-            const lThigh = new THREE.Mesh(g.thighGeo, m.uniformMain);
-            lThigh.castShadow = true;
-            this.leftLegPivot.add(lThigh);
-
-            const lKnee = new THREE.Mesh(
-                new THREE.BoxGeometry(0.105, 0.095, 0.045),
-                m.vestCoyote
+            const gFrame = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.048, 0.042), m.goggleFrame),
+                'head',
+                m.goggleFrame
             );
-            lKnee.position.set(0, -0.355, -0.062);
-            this.leftLegPivot.add(lKnee);
+            gFrame.castShadow = true;
+            goggleGroup.add(gFrame);
 
-            const lShin = new THREE.Mesh(g.shinGeo, m.uniformMain);
-            lShin.position.set(0, -0.36, 0);
-            lShin.castShadow = true;
-            this.leftLegPivot.add(lShin);
-
-            const lBootSole = new THREE.Mesh(g.bootSoleGeo, m.bootSole);
-            lBootSole.position.set(0, -0.71, -0.025);
-            this.leftLegPivot.add(lBootSole);
-
-            const lBootUpper = new THREE.Mesh(g.bootUpperGeo, m.bootDark);
-            lBootUpper.position.set(0, -0.64, -0.015);
-            this.leftLegPivot.add(lBootUpper);
-
-            this.rightLegPivot = new THREE.Group();
-            this.rightLegPivot.position.set(0.105, 0.86, 0);
-            this.bodyPivot.add(this.rightLegPivot);
-
-            const rThigh = new THREE.Mesh(g.thighGeo, m.uniformMain);
-            rThigh.castShadow = true;
-            this.rightLegPivot.add(rThigh);
-
-            const rKnee = new THREE.Mesh(
-                new THREE.BoxGeometry(0.105, 0.095, 0.045),
-                m.vestCoyote
+            const gLens = this._registerZoneMesh(
+                new THREE.Mesh(new THREE.BoxGeometry(0.174, 0.032, 0.010), m.goggleReflect),
+                'head',
+                m.goggleReflect
             );
-            rKnee.position.set(0, -0.355, -0.062);
-            this.rightLegPivot.add(rKnee);
+            gLens.position.set(0, 0, -0.020);
+            goggleGroup.add(gLens);
 
-            const rShin = new THREE.Mesh(g.shinGeo, m.uniformMain);
-            rShin.position.set(0, -0.36, 0);
-            rShin.castShadow = true;
-            this.rightLegPivot.add(rShin);
+            // 戰術耳機（耳罩 + 頭頂弓形頭帶）
+            const headsetBand = this._registerZoneMesh(
+                new THREE.Mesh(
+                    new THREE.TorusGeometry(0.132, 0.008, 8, 24, Math.PI),
+                    m.headsetBand
+                ),
+                'head',
+                m.headsetBand
+            );
+            headsetBand.position.set(0, 0.075, 0.025);
+            headsetBand.rotation.y = Math.PI * 0.5;
+            this.headGroup.add(headsetBand);
 
-            const rBootSole = new THREE.Mesh(g.bootSoleGeo, m.bootSole);
-            rBootSole.position.set(0, -0.71, -0.025);
-            this.rightLegPivot.add(rBootSole);
+            for (const side of [-1, 1]) {
+                const earCup = this._registerZoneMesh(
+                    new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.042, 0.042, 0.024, 16).rotateZ(Math.PI / 2),
+                        m.headsetCup
+                    ),
+                    'head',
+                    m.headsetCup
+                );
+                earCup.position.set(side * 0.132, 0.055, 0.015);
+                earCup.castShadow = true;
+                this.headGroup.add(earCup);
+            }
 
-            const rBootUpper = new THREE.Mesh(g.bootUpperGeo, m.bootDark);
-            rBootUpper.position.set(0, -0.64, -0.015);
-            this.rightLegPivot.add(rBootUpper);
+            // =========================================================================
+            // 5. 上肢鏈：spine -> upperArm -> (肩/肘護具球體) -> forearm -> (腕護具球體) -> hand
+            // =========================================================================
+            const buildArmChain = (sideSign) => {
+                const sideName = sideSign > 0 ? 'right' : 'left';
 
-            this._flashTargets = [
-                { mesh: this.torsoMesh, origMat: m.uniformMain },
-                { mesh: vestBody, origMat: m.vestOlive },
-                { mesh: this.headMesh, origMat: m.balaclava },
-                { mesh: helmet, origMat: m.helmetOlive },
-                { mesh: lThigh, origMat: m.uniformMain },
-                { mesh: rThigh, origMat: m.uniformMain }
-            ];
+                // 肩關節同色護具球體
+                const shoulderSphere = this._registerZoneMesh(
+                    new THREE.Mesh(g.jointSphereGeo, m.jointArmor),
+                    'limb',
+                    m.jointArmor
+                );
+                shoulderSphere.position.set(sideSign * 0.225, s.spineLength - 0.04, 0);
+                shoulderSphere.castShadow = true;
+                this.spine.add(shoulderSphere);
+
+                // upperArm 原點對齊肩關節中心
+                const upperArm = new THREE.Group();
+                upperArm.name = sideName + '_upperArm';
+                upperArm.position.set(sideSign * 0.225, s.spineLength - 0.04, 0);
+                this.spine.add(upperArm);
+
+                const upperArmMesh = this._registerZoneMesh(
+                    new THREE.Mesh(g.upperArmGeo, m.camoUniform),
+                    'limb',
+                    m.camoUniform
+                );
+                upperArmMesh.castShadow = true;
+                upperArmMesh.receiveShadow = true;
+                upperArm.add(upperArmMesh);
+
+                // forearm 原點精準對齊 upperArm 末端 (0, -upperArmLength, 0)
+                const forearm = new THREE.Group();
+                forearm.name = sideName + '_forearm';
+                forearm.position.set(0, -s.upperArmLength, 0);
+                upperArm.add(forearm);
+
+                // 肘關節同色護具球體
+                const elbowSphere = this._registerZoneMesh(
+                    new THREE.Mesh(g.smallJointSphereGeo, m.jointArmor),
+                    'limb',
+                    m.jointArmor
+                );
+                elbowSphere.castShadow = true;
+                forearm.add(elbowSphere);
+
+                const forearmMesh = this._registerZoneMesh(
+                    new THREE.Mesh(g.forearmGeo, m.camoDark),
+                    'limb',
+                    m.camoDark
+                );
+                forearmMesh.castShadow = true;
+                forearmMesh.receiveShadow = true;
+                forearm.add(forearmMesh);
+
+                // hand 原點精準對齊 forearm 末端 (0, -forearmLength, 0)
+                const hand = new THREE.Group();
+                hand.name = sideName + '_hand';
+                hand.position.set(0, -s.forearmLength, 0);
+                forearm.add(hand);
+
+                const gloveMesh = buildGloveHand(THREE, hand, g, m, sideSign);
+                this._registerZoneMesh(gloveMesh, 'limb', m.glovePalm);
+
+                return { upperArm, forearm, hand };
+            };
+
+            const leftArm = buildArmChain(-1);
+            const rightArm = buildArmChain(1);
+            this.leftArmPivot = leftArm.upperArm;
+            this.rightArmPivot = rightArm.upperArm;
+            this.leftForearmPivot = leftArm.forearm;
+            this.rightForearmPivot = rightArm.forearm;
+            this.leftHandPivot = leftArm.hand;
+            this.rightHandPivot = rightArm.hand;
+
+            // 自然端槍姿態：雙臂前伸屈肘，步槍端在胸前
+            this.rightArmPivot.rotation.set(-1.12, -0.14, -0.08);
+            this.rightForearmPivot.rotation.set(-0.65, -0.22, 0);
+            this.rightHandPivot.rotation.set(0.25, 0, 0);
+
+            this.leftArmPivot.rotation.set(-1.16, 0.24, 0.10);
+            this.leftForearmPivot.rotation.set(-0.58, 0.38, 0);
+            this.leftHandPivot.rotation.set(0.22, 0, 0);
+
+            this.weaponGroup = buildCarbineRifle(THREE, g, m);
+            this.weaponGroup.position.set(0.03, 0.24, -0.25);
+            this.weaponGroup.rotation.set(0.03, -0.10, 0.03);
+            this._registerZoneMesh(this.weaponGroup, 'limb', m.rifleReceiver);
+            this.spine.add(this.weaponGroup);
+        }
+
+        getPartHitInfo(obj) {
+            let cur = obj;
+            let guard = 0;
+            while (cur && guard < 16) {
+                if (cur.userData && (cur.userData.isHead || cur.userData.isTorso || cur.userData.isLimb)) {
+                    return {
+                        isHead: Boolean(cur.userData.isHead),
+                        isTorso: Boolean(cur.userData.isTorso),
+                        isLimb: Boolean(cur.userData.isLimb),
+                        hitZone: cur.userData.hitZone || 'limb',
+                        enemy: this
+                    };
+                }
+                cur = cur.parent;
+                guard++;
+            }
+            return {
+                isHead: false,
+                isTorso: true,
+                isLimb: false,
+                hitZone: 'torso',
+                enemy: this
+            };
         }
 
         triggerHitFlash() {
@@ -620,7 +970,7 @@
             if (!this.materials || !this.materials.hitFlash) return;
             for (let i = 0; i < this._flashTargets.length; i++) {
                 const item = this._flashTargets[i];
-                if (item && item.mesh) {
+                if (item && item.mesh && item.mesh.material) {
                     item.mesh.material = this.materials.hitFlash;
                 }
             }
@@ -665,7 +1015,7 @@
 
             if (!this.alive) {
                 this._deathTimer += dt;
-                this.bodyPivot.rotation.x = -Math.min(Math.PI * 0.5, this._deathTimer * 6.5);
+                this.pelvis.rotation.x = -Math.min(Math.PI * 0.5, this._deathTimer * 6.5);
                 if (this._deathTimer > 1.4) {
                     this.rootGroup.visible = false;
                 }
@@ -676,52 +1026,69 @@
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
 
-            const targetY = this.isCrouching ? -0.26 : 0;
-            this.bodyPivot.position.y = lerpNum(this.bodyPivot.position.y, targetY, 1 - Math.exp(-12 * dt));
-            this.bodyPivot.rotation.x = 0;
+            const crouchY = this.isCrouching ? -0.24 : 0;
+            this.pelvis.position.y = lerpNum(this.pelvis.position.y, SOLDIER_SPECS.pelvisHeight + crouchY, 1 - Math.exp(-12 * dt));
 
             const peekTarget = this.isPeeking ? 1.0 : 0.0;
             this._peekBlend = lerpNum(this._peekBlend, peekTarget, 1 - Math.exp(-14 * dt));
             const pDir = this.peekSide >= 0 ? 1 : -1;
-            this.bodyPivot.position.x = pDir * 0.10 * this._peekBlend;
-            this.bodyPivot.rotation.z = -pDir * 0.14 * this._peekBlend;
+            this.spine.position.x = pDir * 0.08 * this._peekBlend;
+            this.spine.rotation.z = -pDir * 0.12 * this._peekBlend;
 
             const nvgTarget = this.nvgDeployed ? 1.0 : 0.0;
             this._nvgBlend = lerpNum(this._nvgBlend, nvgTarget, 1 - Math.exp(-12 * dt));
             if (this.nvgPivot) {
-                this.nvgPivot.rotation.x = lerpNum(-0.55, 0.05, this._nvgBlend);
+                this.nvgPivot.rotation.x = lerpNum(-0.58, 0.05, this._nvgBlend);
             }
 
             const spd = typeof moveSpeed === 'number' ? moveSpeed : 0;
             if (spd > 0.25) {
                 this._walkPhase += (5.2 + spd * 1.2) * dt;
-                const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.08, 0.05, 0.25);
+                const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.09, 0.05, 0.28);
                 this.leftLegPivot.rotation.x = swing;
                 this.rightLegPivot.rotation.x = -swing;
+                this.leftShinPivot.rotation.x = Math.max(0, -swing) * 0.65;
+                this.rightShinPivot.rotation.x = Math.max(0, swing) * 0.65;
             } else {
                 const rest = Math.exp(-10 * dt);
                 this.leftLegPivot.rotation.x *= rest;
                 this.rightLegPivot.rotation.x *= rest;
+                this.leftShinPivot.rotation.x *= rest;
+                this.rightShinPivot.rotation.x *= rest;
             }
         }
 
         getHitVolumes() {
-            const crouchOffset = this.isCrouching ? -0.26 : 0;
-            const peekX = this.position.x + (this.peekSide >= 0 ? 1 : -1) * 0.10 * this._peekBlend;
+            const crouchOffset = this.isCrouching ? -0.24 : 0;
+            const peekX = this.position.x + (this.peekSide >= 0 ? 1 : -1) * 0.08 * this._peekBlend;
             return {
                 id: this.id,
                 alive: this.alive,
                 radius: SOLDIER_SPECS.radius,
                 position: { x: this.position.x, y: this.position.y, z: this.position.z },
                 head: {
+                    isHead: true,
+                    isTorso: false,
+                    isLimb: false,
                     x: peekX,
                     y: this.position.y + SOLDIER_SPECS.headCenterY + crouchOffset,
                     z: this.position.z,
                     radius: SOLDIER_SPECS.headRadius
                 },
                 torso: {
-                    minY: this.position.y + 0.15,
-                    maxY: this.position.y + 1.46 + crouchOffset,
+                    isHead: false,
+                    isTorso: true,
+                    isLimb: false,
+                    minY: this.position.y + 0.84 + crouchOffset,
+                    maxY: this.position.y + 1.48 + crouchOffset,
+                    radius: 0.24
+                },
+                limbs: {
+                    isHead: false,
+                    isTorso: false,
+                    isLimb: true,
+                    minY: this.position.y + 0.0,
+                    maxY: this.position.y + 1.42 + crouchOffset,
                     radius: SOLDIER_SPECS.radius
                 }
             };
@@ -741,7 +1108,7 @@
             this.scene = null;
             this.entities = new Map();
             this._materials = null;
-            this._geometries = null;
+            this._geometries = [];
             this._textures = [];
             this._unsubscribers = [];
         }
@@ -760,7 +1127,8 @@
 
             this.clearAll();
             this._materials = createEnemyMaterials(THREE, [], this._textures);
-            this._geometries = createEnemyGeometries(THREE, []);
+            this._geometries = [];
+            this._geometriesBundle = createEnemyGeometries(THREE, this._geometries);
 
             if (!this.initialized) {
                 this._bindEvents();
@@ -861,7 +1229,7 @@
         }
 
         createSoldier(id, spawnPos) {
-            const entity = new SoldierRigEntity(id, this.scene, this._materials, this._geometries, spawnPos);
+            const entity = new SoldierRigEntity(id, this.scene, this._materials, this._geometriesBundle, spawnPos);
             this.entities.set(entity.id, entity);
             return entity;
         }
@@ -903,12 +1271,11 @@
                 });
                 this._materials = null;
             }
-            if (this._geometries) {
-                Object.keys(this._geometries).forEach((k) => {
-                    if (this._geometries[k] && typeof this._geometries[k].dispose === 'function') this._geometries[k].dispose();
-                });
-                this._geometries = null;
+            for (let i = 0; i < this._geometries.length; i++) {
+                if (this._geometries[i] && typeof this._geometries[i].dispose === 'function') this._geometries[i].dispose();
             }
+            this._geometries = [];
+            this._geometriesBundle = null;
             this.initialized = false;
         }
     }
@@ -918,7 +1285,8 @@
         EnemySoldierMeshClass: EnemySoldierMesh,
         SoldierRigEntityClass: SoldierRigEntity,
         instance: enemySoldierMeshInstance,
-        SOLDIER_SPECS: SOLDIER_SPECS
+        SOLDIER_SPECS: SOLDIER_SPECS,
+        tagHitZone: tagHitZone
     };
 
     TacticalWarfare.EnemySoldierMesh = enemySoldierMeshInstance;
