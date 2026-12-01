@@ -297,7 +297,7 @@
             if (!pos || !Array.isArray(boxes) || boxes.length === 0) return false;
             let moved = false;
             const feetY = typeof pos.y === 'number' ? pos.y : 0;
-            const topY = feetY + (height || 1.84);
+            const topY = feetY + (height || 1.98);
 
             for (let pass = 0; pass < 2; pass = pass + 1) {
                 for (let i = 0; i < boxes.length; i = i + 1) {
@@ -363,10 +363,11 @@
         _resolveObstacleCollisionForPos(phys, pos, vel, radius, height, boxes) {
             if (!phys && !boxes) return false;
             let adjusted = false;
+            const charHeight = height || 1.98;
 
             if (phys) {
                 if (typeof phys.resolveCircleObstacles === 'function') {
-                    const res = phys.resolveCircleObstacles(pos, radius, vel, height || 1.84);
+                    const res = phys.resolveCircleObstacles(pos, radius, vel, charHeight);
                     if (res && typeof res.x === 'number' && typeof res.z === 'number') {
                         if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
                             pos.x = res.x;
@@ -377,7 +378,7 @@
                         adjusted = true;
                     }
                 } else if (typeof phys.resolveWorldCollision === 'function') {
-                    const res = phys.resolveWorldCollision(pos, radius, vel, height || 1.84);
+                    const res = phys.resolveWorldCollision(pos, radius, vel, charHeight);
                     if (res && typeof res.x === 'number' && typeof res.z === 'number') {
                         if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
                             pos.x = res.x;
@@ -393,7 +394,7 @@
                 }
             }
 
-            if (this._pushCircleOutOfAabb(pos, vel, radius, height || 1.84, boxes)) {
+            if (this._pushCircleOutOfAabb(pos, vel, radius, charHeight, boxes)) {
                 adjusted = true;
             }
 
@@ -440,7 +441,10 @@
                 || (playerMod && playerMod.velocity)
                 || null;
             const playerRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
-            const enemyRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48;
+            const enemyRadius = Math.max(
+                (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48,
+                0.50
+            );
 
             let playerMoved = false;
             const prevPX = playerPos ? playerPos.x : 0;
@@ -450,7 +454,7 @@
                 const sA = aliveSoldiers[i];
                 const posA = this._resolveEntityPos(sA);
                 const velA = this._resolveEntityVel(sA);
-                const rA = typeof sA.radius === 'number' ? sA.radius : enemyRadius;
+                const rA = typeof sA.radius === 'number' ? Math.max(sA.radius, enemyRadius) : enemyRadius;
                 const prevAX = posA.x;
                 const prevAZ = posA.z;
 
@@ -473,7 +477,7 @@
                     const sB = aliveSoldiers[j];
                     const posB = this._resolveEntityPos(sB);
                     const velB = this._resolveEntityVel(sB);
-                    const rB = typeof sB.radius === 'number' ? sB.radius : enemyRadius;
+                    const rB = typeof sB.radius === 'number' ? Math.max(sB.radius, enemyRadius) : enemyRadius;
                     const prevBX = posB.x;
                     const prevBZ = posB.z;
 
@@ -489,14 +493,14 @@
                         );
                     }
 
-                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.84, boxes);
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.98, boxes);
                     if (obsB || posB.x !== prevBX || posB.z !== prevBZ) {
                         this._syncEnemyMeshPosition(sB, posB);
                         this._writeBackEnemyPositionToSources(sB.id, posB);
                     }
                 }
 
-                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.84, boxes);
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.98, boxes);
                 if (obsA || posA.x !== prevAX || posA.z !== prevAZ) {
                     this._syncEnemyMeshPosition(sA, posA);
                     this._writeBackEnemyPositionToSources(sA.id, posA);
@@ -1040,15 +1044,15 @@
                             const vol = typeof s.getHitVolumes === 'function' ? s.getHitVolumes() : null;
                             const pos = vol && vol.position ? vol.position : s.position;
                             if (!pos) continue;
-                            const head = vol && vol.head ? vol.head : { x: pos.x, y: pos.y + 1.58, z: pos.z, radius: 0.22 };
-                            const torso = vol && vol.torso ? vol.torso : { minY: pos.y + 0.15, maxY: pos.y + 1.42, radius: 0.48 };
-                            const r = Math.max(torso.radius || 0.48, 0.46);
+                            const head = vol && vol.head ? vol.head : { x: pos.x, y: pos.y + 1.65, z: pos.z, radius: 0.22 };
+                            const torso = vol && vol.torso ? vol.torso : { minY: pos.y + 0.15, maxY: pos.y + 1.48, radius: 0.50 };
+                            const r = Math.max(torso.radius || 0.50, 0.48);
                             out.push({
                                 zone: 'head',
                                 active: true,
                                 enemy: s,
                                 center: { x: head.x, y: head.y, z: head.z },
-                                radius: Math.max(head.radius || 0.18, 0.20)
+                                radius: Math.max(head.radius || 0.19, 0.21)
                             });
                             out.push({
                                 zone: 'torso',
