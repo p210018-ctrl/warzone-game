@@ -1,3 +1,12 @@
+/**
+ * ============================================================================
+ * 37_main_bootstrap.js（更新 37）
+ * 主啟動與核心迴圈協調器：
+ * - 初始化渲染、地形/建築/掩體/爆裂物、輸入、玩家移動、武器與彈道系統
+ * - 協調 Lobby 與 Combat 階段切換、射擊場安全保護、手榴彈投擲與爆炸判定
+ * - 同步敵軍位置、實體碰撞分離、第一人稱手部/槍械動畫與 HUD 更新
+ * ============================================================================
+ */
 (function (global) {
     'use strict';
 
@@ -204,7 +213,7 @@
 
                 if (item.active === false || item.enabled === false || item.isObstacle === false) return;
 
-                let b = item.box || item.aabb || item.bounds || item;
+                const b = item.box || item.aabb || item.bounds || item;
                 if (typeof b.minX === 'number' && typeof b.maxX === 'number' && typeof b.minZ === 'number' && typeof b.maxZ === 'number') {
                     boxes.push({
                         minX: b.minX,
@@ -772,7 +781,9 @@
                 GameState.patch('weapons', { activeId: targetId, isAiming: false, fastDraw: fastDraw, isReloading: false, reloadProgress: 0 }, true);
                 if (typeof GameState.getWeaponAttachments === 'function') {
                     const currentAtt = GameState.getWeaponAttachments(targetId);
-                    GameState.patch('gunsmith', { optic: currentAtt.optic, laser: currentAtt.laser }, true);
+                    if (currentAtt) {
+                        GameState.patch('gunsmith', { optic: currentAtt.optic, laser: currentAtt.laser }, true);
+                    }
                 }
             }
 
@@ -1923,3 +1934,6 @@
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
     TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
 })(window);
+```[cite: 26]
+
+如果你這份 `37_main_bootstrap` 還有特定想要調整的行為（例如特定事件、切換邏輯或除錯訊息），直接告訴我要改哪一段就好。
