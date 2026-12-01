@@ -135,6 +135,13 @@
 
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
+            if (soldier.rootGroup && soldier.rootGroup.position) {
+                soldier.rootGroup.position.x = pos.x;
+                soldier.rootGroup.position.z = pos.z;
+                if (typeof pos.y === 'number') {
+                    soldier.rootGroup.position.y = pos.y;
+                }
+            }
             if (soldier.mesh && soldier.mesh.position) {
                 soldier.mesh.position.x = pos.x;
                 soldier.mesh.position.z = pos.z;
@@ -770,15 +777,15 @@
                             const vol = typeof s.getHitVolumes === 'function' ? s.getHitVolumes() : null;
                             const pos = vol && vol.position ? vol.position : s.position;
                             if (!pos) continue;
-                            const head = vol && vol.head ? vol.head : { x: pos.x, y: pos.y + 1.56, z: pos.z, radius: 0.22 };
-                            const torso = vol && vol.torso ? vol.torso : { minY: pos.y + 0.1, maxY: pos.y + 1.42, radius: 0.48 };
+                            const head = vol && vol.head ? vol.head : { x: pos.x, y: pos.y + 1.58, z: pos.z, radius: 0.22 };
+                            const torso = vol && vol.torso ? vol.torso : { minY: pos.y + 0.15, maxY: pos.y + 1.42, radius: 0.48 };
                             const r = Math.max(torso.radius || 0.48, 0.46);
                             out.push({
                                 zone: 'head',
                                 active: true,
                                 enemy: s,
                                 center: { x: head.x, y: head.y, z: head.z },
-                                radius: Math.max(head.radius || 0.17, 0.20)
+                                radius: Math.max(head.radius || 0.18, 0.20)
                             });
                             out.push({
                                 zone: 'torso',
