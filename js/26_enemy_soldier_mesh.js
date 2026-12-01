@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 26_enemy_soldier_mesh.js
- * 敵軍特勤士兵高密度寫實雕刻、作戰靴、手部與雙手持 M4A1 URGI 姿態
+ * 敵軍特勤士兵高密度寫實雕刻、防穿透作戰靴、精準雙手持 M4A1 URGI 與細節堆疊
  * ============================================================================
  */
 (function (global) {
@@ -691,7 +691,7 @@
         return geo;
     }
 
-    // 雕刻寫實作戰靴：鞋頭弧度、腳背拱起、鞋跟與鞋底輪廓（-Z 為前方）
+    // 雕刻寫實作戰靴：鞋底底部在 y = -0.044，鞋筒頂部在 y = +0.044（中心 y = 0），防止穿進地面或與小腿錯位
     function createCombatBootGeo(ThreeMod, geoBucket, isSole) {
         const nu = 22;
         const nv = 28;
@@ -703,36 +703,35 @@
         const zCenter = -0.045;
 
         for (let i = 0; i < nu; i++) {
-            const v = i / (nu - 1); // 0 = 鞋底, 1 = 鞋口上方
-            const yBase = isSole ? (v - 0.5) * 0.024 : (v - 0.5) * 0.088;
+            const v = i / (nu - 1); // 0 = 底部, 1 = 頂部
+            const yBase = isSole ? (v - 0.5) * 0.022 : (v - 0.5) * 0.076;
 
             for (let j = 0; j < nv; j++) {
                 const u = j / (nv - 1);
                 const th = u * Math.PI * 2.0;
-                const cosT = Math.cos(th); // 左右寬度
-                const sinT = Math.sin(th); // 前後深度（-sinT 朝向 -Z 前方）
+                const cosT = Math.cos(th);
+                const sinT = Math.sin(th);
 
                 const zLocal = -sinT * (bootLen * 0.5);
                 const forwardNorm = clampNum((-zLocal + bootLen * 0.42) / (bootLen * 0.85), 0, 1);
 
-                // 鞋頭收窄、鞋跟微方圓、腳背拱起與鞋尖微翹
                 const toeTaper = 1.0 - 0.26 * Math.pow(forwardNorm, 1.8) - 0.14 * Math.pow(Math.max(0, forwardNorm - 0.72) / 0.28, 2);
                 const widthScale = (isSole ? 0.052 : 0.048) * toeTaper;
-                const ankleHeight = isSole ? 0.012 : lerpNum(0.085, 0.036, Math.pow(forwardNorm, 1.25));
+                const heightScale = isSole ? 1.0 : lerpNum(1.0, 0.45, Math.pow(forwardNorm, 1.25));
 
-                const archLift = !isSole
-                    ? (0.026 * Math.sin(forwardNorm * Math.PI) * Math.max(0, cosT)
-                        + 0.008 * Math.pow(forwardNorm, 2.5))
+                const archLift = !isSole && v > 0.2
+                    ? (0.018 * Math.sin(forwardNorm * Math.PI) * Math.max(0, cosT)
+                        + 0.005 * Math.pow(forwardNorm, 2.5)) * v
                     : 0;
                 const soleTread = isSole && v < 0.35
-                    ? 0.0022 * Math.sin(zLocal * 130.0) * Math.cos(cosT * 8.0)
+                    ? 0.0018 * Math.sin(zLocal * 130.0) * Math.cos(cosT * 8.0)
                     : 0;
-                const leatherCrease = !isSole
-                    ? 0.0018 * Math.sin(forwardNorm * 26.0 + cosT * 5.0)
+                const leatherCrease = !isSole && v > 0.15
+                    ? 0.0015 * Math.sin(forwardNorm * 26.0 + cosT * 5.0) * v
                     : 0;
 
                 const x = cosT * widthScale;
-                const y = (yBase * (ankleHeight / 0.088)) + archLift + soleTread + leatherCrease;
+                const y = (yBase * heightScale) + archLift + soleTread + leatherCrease;
                 const z = zCenter + zLocal;
 
                 const vIdx = i * nv + j;
@@ -765,7 +764,6 @@
         return geo;
     }
 
-    // 雕刻戰術手掌與手指關節幾何（避免球體拼接感）
     function createSculptedPalmGeo(ThreeMod, geoBucket) {
         const nu = 16;
         const nv = 20;
@@ -774,7 +772,7 @@
         const indices = [];
 
         for (let i = 0; i < nu; i++) {
-            const v = i / (nu - 1); // 0 = 手腕根部, 1 = 指根掌緣
+            const v = i / (nu - 1);
             const zPos = -v * 0.082;
             const widthCurve = 0.038 + 0.008 * Math.sin(v * Math.PI * 0.85) - 0.004 * Math.pow(v, 2);
             const thickCurve = lerpNum(0.022, 0.017, v) * (1.0 + 0.12 * Math.sin(v * Math.PI));
@@ -783,7 +781,7 @@
                 const u = j / (nv - 1);
                 const th = u * Math.PI * 2.0;
                 const cosT = Math.cos(th);
-                const sinT = Math.sin(th); // +sinT = 手背, -sinT = 掌心
+                const sinT = Math.sin(th);
 
                 const dorsalArch = sinT > 0 ? Math.pow(sinT, 1.2) * thickCurve : -Math.pow(-sinT, 1.3) * thickCurve * 0.72;
                 const crease = 0.0012 * Math.sin(v * 24.0 + cosT * 4.0);
@@ -867,15 +865,15 @@
     function createEnemyGeometriesBundle(ThreeMod, geoBucket) {
         const torsoGeo = createWrinkledTorsoGeo(ThreeMod, geoBucket);
 
-        const lUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.27, 0.066, 0.060, 0.055, 0.050, 1);
-        const rUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.27, 0.065, 0.059, 0.054, 0.049, 2);
-        const lForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.25, 0.055, 0.049, 0.042, 0.037, 3);
-        const rForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.25, 0.054, 0.048, 0.041, 0.036, 4);
+        const lUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.26, 0.064, 0.058, 0.054, 0.049, 1);
+        const rUpperArmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.26, 0.063, 0.057, 0.053, 0.048, 2);
+        const lForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.24, 0.054, 0.048, 0.041, 0.036, 3);
+        const rForearmGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.24, 0.053, 0.047, 0.040, 0.035, 4);
 
-        const lThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.39, 0.090, 0.082, 0.073, 0.067, 5);
-        const rThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.39, 0.089, 0.081, 0.072, 0.066, 6);
-        const lShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.35, 0.070, 0.065, 0.049, 0.046, 7);
-        const rShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.35, 0.069, 0.064, 0.048, 0.045, 8);
+        const lThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.38, 0.088, 0.080, 0.072, 0.066, 5);
+        const rThighGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.38, 0.087, 0.079, 0.071, 0.065, 6);
+        const lShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.34, 0.068, 0.063, 0.048, 0.045, 7);
+        const rShinGeo = createWrinkledLimbGeo(ThreeMod, geoBucket, 0.34, 0.067, 0.062, 0.047, 0.044, 8);
 
         const frontPlateGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.33, 0.34, 0.225, Math.PI * 0.72, Math.PI, 0.0025);
         const backPlateGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.34, 0.36, 0.222, Math.PI * 0.74, 0, 0.0025);
@@ -888,8 +886,8 @@
         const fingerSegGeo = createFingerSegmentGeo(ThreeMod, geoBucket, 0.022, 0.0086, 0.0072);
         const thumbSegGeo = createFingerSegmentGeo(ThreeMod, geoBucket, 0.020, 0.0102, 0.0085);
 
-        const jointSphereGeo = new ThreeMod.SphereGeometry(0.054, 16, 14);
-        const kneeArmorGeo = new ThreeMod.SphereGeometry(0.076, 16, 14);
+        const jointSphereGeo = new ThreeMod.SphereGeometry(0.052, 16, 14);
+        const kneeArmorGeo = new ThreeMod.SphereGeometry(0.074, 16, 14);
         kneeArmorGeo.scale(0.96, 0.88, 0.76);
 
         geoBucket.push(
@@ -937,14 +935,13 @@
         };
     }
 
-    // 雕刻寫實戰術手部（手掌弧面、指節護甲片、手指分段彎曲握持）
     function buildSculptedHand(ThreeMod, parentGroup, sideSign, geos, mats, gripCurl) {
         const handGroup = new ThreeMod.Group();
-        handGroup.scale.set(1.12, 1.12, 1.12);
+        handGroup.scale.set(1.06, 1.06, 1.06);
         parentGroup.add(handGroup);
 
         const cuffBand = new ThreeMod.Mesh(
-            new ThreeMod.CylinderGeometry(0.039, 0.041, 0.016, 16),
+            new ThreeMod.CylinderGeometry(0.038, 0.040, 0.016, 16),
             mats.gloveDark
         );
         cuffBand.position.set(0, -0.004, 0);
@@ -960,11 +957,11 @@
         const fingerLengths = [0.88, 1.0, 0.94, 0.78];
 
         for (let i = 0; i < 4; i++) {
-            const xOff = (-1.5 + i) * 0.0175;
+            const xOff = (-1.5 + i) * 0.017;
             const lenScale = fingerLengths[i];
 
             const knucklePlate = new ThreeMod.Mesh(
-                new ThreeMod.BoxGeometry(0.0155, 0.0075, 0.014),
+                new ThreeMod.BoxGeometry(0.015, 0.007, 0.014),
                 mats.gloveArmor
             );
             knucklePlate.position.set(xOff, 0.003, -0.088);
@@ -1002,7 +999,7 @@
         }
 
         const thumbPivot = new ThreeMod.Group();
-        thumbPivot.position.set(sideSign * 0.038, -0.006, -0.042);
+        thumbPivot.position.set(sideSign * 0.036, -0.006, -0.042);
         thumbPivot.rotation.set(0.32, sideSign * -0.58, sideSign * 0.25);
         handGroup.add(thumbPivot);
 
@@ -1059,13 +1056,26 @@
         handguard.castShadow = true;
         rifleGroup.add(handguard);
 
-        // 護木頂部導軌與側邊護片細節
         const topRail = new THREE.Mesh(
             new THREE.BoxGeometry(0.024, 0.008, 0.33),
             m.m4Barrel
         );
         topRail.position.set(0, 0.039, -0.315);
         rifleGroup.add(topRail);
+
+        const sideRailR = new THREE.Mesh(
+            new THREE.BoxGeometry(0.008, 0.014, 0.26),
+            m.m4Barrel
+        );
+        sideRailR.position.set(0.031, 0.012, -0.32);
+        rifleGroup.add(sideRailR);
+
+        const sideRailL = new THREE.Mesh(
+            new THREE.BoxGeometry(0.008, 0.014, 0.26),
+            m.m4Barrel
+        );
+        sideRailL.position.set(-0.031, 0.012, -0.32);
+        rifleGroup.add(sideRailL);
 
         const barrel = new THREE.Mesh(
             new THREE.CylinderGeometry(0.01, 0.012, 0.14, 14).rotateX(Math.PI / 2),
@@ -1175,7 +1185,7 @@
             const m = this.materials;
             const g = this.geometries;
 
-            // --- 1. 褶皺軀幹、護領、防彈插板與不對稱戰術腰掛 ---
+            // --- 1. 褶皺軀幹、護領、防彈插板、MOLLE 織帶與不對稱戰術腰掛 ---
             this.torsoMesh = new THREE.Mesh(g.torsoGeo, m.uniform);
             this.torsoMesh.position.set(0, 1.13, 0);
             this.torsoMesh.castShadow = true;
@@ -1209,6 +1219,16 @@
             backPlate.castShadow = true;
             this.bodyPivot.add(backPlate);
 
+            // 胸前 MOLLE 橫向織帶細節
+            for (let row = 0; row < 3; row++) {
+                const molleStrip = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.28, 0.012, 0.014),
+                    m.armorTan
+                );
+                molleStrip.position.set(0, 1.24 + row * 0.032, -0.175);
+                this.bodyPivot.add(molleStrip);
+            }
+
             for (const side of [-1, 1]) {
                 const buckle = new THREE.Mesh(
                     new THREE.BoxGeometry(0.056, 0.022, 0.096),
@@ -1219,11 +1239,11 @@
                 this.bodyPivot.add(buckle);
 
                 const deltoidPad = new THREE.Mesh(
-                    new THREE.SphereGeometry(0.084, 16, 14),
+                    new THREE.SphereGeometry(0.082, 16, 14),
                     side > 0 ? m.armorTan : m.armorOlive
                 );
-                deltoidPad.scale.set(1.08, 0.85, 0.96);
-                deltoidPad.position.set(side * 0.248, 1.335, side > 0 ? -0.006 : 0.004);
+                deltoidPad.scale.set(1.06, 0.84, 0.94);
+                deltoidPad.position.set(side * 0.242, 1.335, side > 0 ? -0.006 : 0.004);
                 deltoidPad.castShadow = true;
                 this.bodyPivot.add(deltoidPad);
 
@@ -1231,7 +1251,7 @@
                     new THREE.BoxGeometry(0.032, 0.116, 0.056),
                     side > 0 ? m.pouchDark : m.pouchTan
                 );
-                vestSideMag.position.set(side * 0.216, 1.12, side > 0 ? -0.048 : -0.036);
+                vestSideMag.position.set(side * 0.214, 1.12, side > 0 ? -0.048 : -0.036);
                 vestSideMag.rotation.set(side * 0.04, side * 0.35, -side * 0.03);
                 this.bodyPivot.add(vestSideMag);
             }
@@ -1394,99 +1414,104 @@
                 this.headGroup.add(sideRail);
             }
 
-            // --- 3. 雙手托握／抵肩持 M4A1 URGI 步槍姿態與雕刻手部 ---
-            // 以步槍為基準對齊右手握把、左手前托護木與槍托抵肩位置，消除懸空與亂擺
+            // --- 3. 精準對齊雙手持 M4A1 URGI（右肩抵槍托、右手握握把、左手托沙色護木前段） ---
+            // 以步槍握把中心與前護木托點為基準計算手臂與手部位置，避免手臂亂晃或手部懸空
             this.weaponHoldGroup = new THREE.Group();
-            this.weaponHoldGroup.position.set(0.065, 1.18, -0.22);
-            this.weaponHoldGroup.rotation.set(0.04, -0.14, -0.02);
+            this.weaponHoldGroup.position.set(0.072, 1.23, -0.14);
+            this.weaponHoldGroup.rotation.set(-0.04, -0.16, -0.03);
             this.bodyPivot.add(this.weaponHoldGroup);
 
             const m4Rifle = buildEnemyM4UrgiRifle(THREE, m);
             m4Rifle.position.set(0, 0, 0);
             this.weaponHoldGroup.add(m4Rifle);
 
-            // 右手：貼合槍身握把位置
+            // 右臂：從右肩出發延伸至握把區（grip 約在 weaponHoldGroup 局部 (0, -0.076, -0.006)）
             this.rightArmPivot = new THREE.Group();
-            this.rightArmPivot.position.set(0.242, 1.32, 0.01);
+            this.rightArmPivot.position.set(0.236, 1.32, 0.01);
             this.bodyPivot.add(this.rightArmPivot);
 
             const rUpperMesh = new THREE.Mesh(g.rUpperArmGeo, m.sleeve);
-            rUpperMesh.rotation.set(-0.36, 0.12, -0.18);
+            rUpperMesh.rotation.set(-0.42, 0.08, -0.22);
             rUpperMesh.castShadow = true;
             this.rightArmPivot.add(rUpperMesh);
 
             const rElbow = new THREE.Mesh(g.jointSphereGeo, m.armorTan);
-            rElbow.position.set(0.045, -0.245, 0.095);
+            rElbow.position.set(0.052, -0.225, 0.085);
             this.rightArmPivot.add(rElbow);
 
             const rForearmMesh = new THREE.Mesh(g.rForearmGeo, m.sleeve);
-            rForearmMesh.position.set(0.045, -0.245, 0.095);
-            rForearmMesh.rotation.set(-1.28, -0.35, 0.25);
+            rForearmMesh.position.set(0.052, -0.225, 0.085);
+            rForearmMesh.rotation.set(-1.18, -0.28, 0.28);
             rForearmMesh.castShadow = true;
             this.rightArmPivot.add(rForearmMesh);
 
-            const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m, 0.92);
-            rHand.position.set(-0.178, -0.205, -0.235);
-            rHand.rotation.set(-0.45, -0.22, -0.35);
+            const rHand = buildSculptedHand(THREE, this.rightArmPivot, 1, g, m, 0.94);
+            // 對齊槍身握把位置
+            rHand.position.set(-0.158, -0.155, -0.145);
+            rHand.rotation.set(0.28, -0.15, 0.12);
             this.rightArmPivot.add(rHand);
 
-            // 左手：向前延伸托住 URGI 六角沙色護木前段
+            // 左臂：從左肩出發橫跨胸前延伸至沙色護木前段（handguard 約在 weaponHoldGroup 局部 (0, 0.01, -0.34)）
             this.leftArmPivot = new THREE.Group();
-            this.leftArmPivot.position.set(-0.242, 1.32, 0.01);
+            this.leftArmPivot.position.set(-0.236, 1.32, 0.01);
             this.bodyPivot.add(this.leftArmPivot);
 
             const lUpperMesh = new THREE.Mesh(g.lUpperArmGeo, m.sleeve);
-            lUpperMesh.rotation.set(-0.52, -0.18, 0.22);
+            lUpperMesh.rotation.set(-0.58, -0.22, 0.28);
             lUpperMesh.castShadow = true;
             this.leftArmPivot.add(lUpperMesh);
 
             const lElbow = new THREE.Mesh(g.jointSphereGeo, m.armorTan);
-            lElbow.position.set(-0.055, -0.225, -0.125);
+            lElbow.position.set(-0.048, -0.215, -0.115);
             this.leftArmPivot.add(lElbow);
 
             const lForearmMesh = new THREE.Mesh(g.lForearmGeo, m.sleeve);
-            lForearmMesh.position.set(-0.055, -0.225, -0.125);
-            lForearmMesh.rotation.set(-1.35, 0.42, -0.28);
+            lForearmMesh.position.set(-0.048, -0.215, -0.115);
+            lForearmMesh.rotation.set(-1.32, 0.45, -0.34);
             lForearmMesh.castShadow = true;
             this.leftArmPivot.add(lForearmMesh);
 
-            const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m, 0.85);
-            lHand.position.set(0.285, -0.185, -0.455);
-            lHand.rotation.set(-0.25, 0.35, 0.45);
+            const lHand = buildSculptedHand(THREE, this.leftArmPivot, -1, g, m, 0.88);
+            // 對齊沙色六角護木底部托握點
+            lHand.position.set(0.298, -0.122, -0.455);
+            lHand.rotation.set(0.12, 0.22, -0.25);
             this.leftArmPivot.add(lHand);
 
-            // --- 4. 褶皺長褲、護膝、快拔槍套與雕刻作戰靴 ---
+            // --- 4. 褶皺長褲、護膝、快拔槍套與防穿透作戰靴 ---
+            // 左腿與左靴：大腿長 0.38，小腿長 0.34，靴底中心在 y = -0.752，靴底最底點 y = -0.763（避免穿進 y = 0 地面）
             this.leftLegPivot = new THREE.Group();
-            this.leftLegPivot.position.set(-0.118, 0.82, 0);
+            this.leftLegPivot.position.set(-0.116, 0.81, 0);
 
             const lThighMesh = new THREE.Mesh(g.lThighGeo, m.uniform);
             lThighMesh.castShadow = true;
             this.leftLegPivot.add(lThighMesh);
 
             const lKneeJoint = new THREE.Mesh(g.kneeArmorGeo, m.armorTan);
-            lKneeJoint.position.set(0, -0.38, -0.052);
+            lKneeJoint.position.set(0, -0.37, -0.048);
             this.leftLegPivot.add(lKneeJoint);
 
             const lShinMesh = new THREE.Mesh(g.lShinGeo, m.uniform);
-            lShinMesh.position.set(0, -0.39, 0);
+            lShinMesh.position.set(0, -0.38, 0);
             lShinMesh.castShadow = true;
             this.leftLegPivot.add(lShinMesh);
 
             const lBootGroup = new THREE.Group();
-            lBootGroup.position.set(0, -0.775, 0);
+            lBootGroup.position.set(0, -0.742, 0);
             const lBootSole = new THREE.Mesh(g.bootSoleGeo, m.bootSole);
-            lBootSole.position.set(0, -0.032, 0);
+            lBootSole.position.set(0, -0.011, 0);
             lBootSole.castShadow = true;
             lBootGroup.add(lBootSole);
             const lBootUpper = new THREE.Mesh(g.bootUpperGeo, m.bootUpper);
+            lBootUpper.position.set(0, 0.028, 0);
             lBootUpper.castShadow = true;
             lBootGroup.add(lBootUpper);
             this.leftLegPivot.add(lBootGroup);
 
             this.bodyPivot.add(this.leftLegPivot);
 
+            // 右腿與右靴
             this.rightLegPivot = new THREE.Group();
-            this.rightLegPivot.position.set(0.118, 0.82, 0);
+            this.rightLegPivot.position.set(0.116, 0.81, 0);
 
             const rThighMesh = new THREE.Mesh(g.rThighGeo, m.uniform);
             rThighMesh.castShadow = true;
@@ -1517,21 +1542,22 @@
             this.rightLegPivot.add(sidearmGrip);
 
             const rKneeJoint = new THREE.Mesh(g.kneeArmorGeo, m.armorTan);
-            rKneeJoint.position.set(0, -0.38, -0.052);
+            rKneeJoint.position.set(0, -0.37, -0.048);
             this.rightLegPivot.add(rKneeJoint);
 
             const rShinMesh = new THREE.Mesh(g.rShinGeo, m.uniform);
-            rShinMesh.position.set(0, -0.39, 0);
+            rShinMesh.position.set(0, -0.38, 0);
             rShinMesh.castShadow = true;
             this.rightLegPivot.add(rShinMesh);
 
             const rBootGroup = new THREE.Group();
-            rBootGroup.position.set(0, -0.775, 0);
+            rBootGroup.position.set(0, -0.742, 0);
             const rBootSole = new THREE.Mesh(g.bootSoleGeo, m.bootSole);
-            rBootSole.position.set(0, -0.032, 0);
+            rBootSole.position.set(0, -0.011, 0);
             rBootSole.castShadow = true;
             rBootGroup.add(rBootSole);
             const rBootUpper = new THREE.Mesh(g.bootUpperGeo, m.bootUpper);
+            rBootUpper.position.set(0, 0.028, 0);
             rBootUpper.castShadow = true;
             rBootGroup.add(rBootUpper);
             this.rightLegPivot.add(rBootGroup);
@@ -1619,18 +1645,18 @@
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
 
-            const targetBodyY = this.isCrouching ? -0.35 : 0;
+            const targetBodyY = this.isCrouching ? -0.32 : 0;
             this.bodyPivot.position.y = lerpNum(this.bodyPivot.position.y, targetBodyY, 1 - Math.exp(-12 * dt));
             this.bodyPivot.rotation.x = 0;
 
             const peekTarget = this.isPeeking ? 1.0 : 0.0;
             this._peekBlend = lerpNum(this._peekBlend, peekTarget, 1 - Math.exp(-14 * dt));
             const pDir = this.peekSide >= 0 ? 1 : -1;
-            this.bodyPivot.position.x = pDir * 0.13 * this._peekBlend;
-            this.bodyPivot.rotation.z = -pDir * 0.22 * this._peekBlend;
+            this.bodyPivot.position.x = pDir * 0.12 * this._peekBlend;
+            this.bodyPivot.rotation.z = -pDir * 0.18 * this._peekBlend;
             if (this.headGroup) {
-                this.headGroup.position.x = pDir * 0.05 * this._peekBlend;
-                this.headGroup.rotation.z = -pDir * 0.14 * this._peekBlend;
+                this.headGroup.position.x = pDir * 0.04 * this._peekBlend;
+                this.headGroup.rotation.z = -pDir * 0.12 * this._peekBlend;
             }
 
             const nvgTarget = this.nvgDeployed ? 1.0 : 0.0;
@@ -1641,26 +1667,27 @@
 
             const spd = typeof moveSpeed === 'number' ? moveSpeed : 0;
             if (spd > 0.25) {
-                this._walkPhase += (5.5 + spd * 1.4) * dt;
-                const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.12, 0.08, 0.55);
+                this._walkPhase += (5.2 + spd * 1.2) * dt;
+                // 限制摆幅避免鞋底穿進地面
+                const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.09, 0.06, 0.34);
                 this.leftLegPivot.rotation.x = swing;
                 this.rightLegPivot.rotation.x = -swing;
                 if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = 1.18 + Math.abs(Math.sin(this._walkPhase)) * 0.015;
+                    this.weaponHoldGroup.position.y = 1.23 + Math.abs(Math.sin(this._walkPhase)) * 0.012;
                 }
             } else {
                 const rest = Math.exp(-10 * dt);
                 this.leftLegPivot.rotation.x *= rest;
                 this.rightLegPivot.rotation.x *= rest;
                 if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.18, 1 - rest);
+                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.23, 1 - rest);
                 }
             }
         }
 
         getHitVolumes() {
-            const crouchOffset = this.isCrouching ? -0.35 : 0;
-            const peekX = this.position.x + (this.peekSide >= 0 ? 1 : -1) * 0.13 * this._peekBlend;
+            const crouchOffset = this.isCrouching ? -0.32 : 0;
+            const peekX = this.position.x + (this.peekSide >= 0 ? 1 : -1) * 0.12 * this._peekBlend;
             return {
                 id: this.id,
                 alive: this.alive,
