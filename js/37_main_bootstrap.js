@@ -571,7 +571,7 @@
             }
         }
 
-        // [27_enemy_upper_lower_ik 批次姿態與 IK 上下文組裝]
+        // [27_enemy_upper_lower_ik 步態、關節解耦與手掌 IK 批次更新]
         _updateEnemyUpperLowerIK(dt, playerCtx) {
             const ikMod = TacticalWarfare.EnemyUpperLowerIK;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
