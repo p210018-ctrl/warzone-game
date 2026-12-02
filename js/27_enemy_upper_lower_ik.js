@@ -13,8 +13,8 @@
 
     // 幾何說明：
     // - 站姿拉高：bodyPivot.position.y 接近自然站立（-0.05），不再坐太低
-    // - 身體微幅前傾：bodyPivot.rotation.x 約 -4.5° ~ -6°
-    // - 大腿與小腿角度放大：thighBaseRad 調高至 62°、kneeAngle95Rad 放開至 -52°，讓腿部角度更大、站姿更挺拔
+    // - 上半身再傾斜一點：bodyPivot.rotation.x 約 -10° ~ -14°
+    // - 大腿與小腿前後斜度維持不變，雙腿之間岔開 30°（左 -15°、右 +15°）
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -27,9 +27,12 @@
         pelvisYawAmp: 0.04,
         pelvisRollAmp: 0.015,
 
-        // 身體微幅前傾（rad）
-        torsoForwardLeanBaseRad: -4.5 * DEG2RAD,
-        torsoForwardLeanMoveRad: -1.5 * DEG2RAD,
+        // 上半身傾斜角度加大（rad）
+        torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
+        torsoForwardLeanMoveRad: -4.0 * DEG2RAD,
+
+        // 雙腿之間岔開 30°（單側 15°）
+        legSpreadHalfAngleRad: 15.0 * DEG2RAD,
 
         backwardCadenceMult: 1.05,
         backwardStrideScale: 0.75,
@@ -37,12 +40,12 @@
         crabCadenceMult: 1.05,
         crabSideSwing: 0.10,
 
-        // 大腿角度放大（正值往前抬起）
+        // 大腿角度（正值往前抬起，維持原斜度）
         thighBaseRad: 62.0 * DEG2RAD,
         thighMoveBiasRad: 5.0 * DEG2RAD,
         thighSwingAmpRad: -12.0 * DEG2RAD,
 
-        // 小腿角度放大（夾角更開、更自然站立/行走）
+        // 小腿角度（維持原斜度）
         kneeAngle95Rad: -52.0 * DEG2RAD,
         kneeSwingAddRad: -8.0 * DEG2RAD,
 
@@ -306,7 +309,6 @@
             const leftGait = sampleGaitCycle(st.phase);
             const rightGait = sampleGaitCycle(st.phase + Math.PI);
 
-            // 整體站姿高度（不再坐太低）
             const lowStanceDrop = IK_CONFIG.baseLowPelvisY * (1.0 - 0.35 * st.crouchBlend);
             const crouchDrop = IK_CONFIG.crouchPelvisY * st.crouchBlend;
             const slideDrop = IK_CONFIG.slidePelvisY * st.slideBlend;
@@ -323,12 +325,11 @@
             const swingAmp = IK_CONFIG.thighSwingAmpRad * (0.75 + 0.35 * speedNorm) * strideScale * st.moveBlend;
             const legAlpha = expAlpha(18.0, dt);
 
-            // 大腿角度放大
+            // 腿部前後斜度維持原設定
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
                 + IK_CONFIG.crouchHipDelta * st.crouchBlend;
 
-            // 小腿角度放大
             const baseKnee = IK_CONFIG.kneeAngle95Rad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
 
             const applySegmentedLeg = (legPivot, sidePrefix, gait, phaseOffset, sideSign) => {
@@ -338,18 +339,20 @@
                 const swingSin = Math.sin(st.phase + phaseOffset) * st.moveBlend;
                 let thighRotX = baseThigh - Math.abs(swingSin) * swingAmp * 0.5 - swingSin * swingAmp * 0.5;
                 let shinRotX = baseKnee + Math.max(0.0, -swingSin) * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
-                let rollZ = 0.0;
+
+                // 雙腿之間岔開 30°（左 -15°、右 +15°），並疊加側向移動擺動
+                let rollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
 
                 if (loc.isCrab && st.crabBlend > 0.05) {
                     const rightDir = loc.rightSpeed >= 0.0 ? 1.0 : -1.0;
                     const lead = gait.swingArc;
                     const follow = gait.footRoll + gait.toePush * 0.5;
                     if (rightDir > 0.0) {
-                        rollZ = sideSign > 0.0
+                        rollZ += sideSign > 0.0
                             ? -IK_CONFIG.crabSideSwing * lead * st.crabBlend
                             : -IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     } else {
-                        rollZ = sideSign < 0.0
+                        rollZ += sideSign < 0.0
                             ? IK_CONFIG.crabSideSwing * lead * st.crabBlend
                             : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     }
@@ -382,7 +385,7 @@
                 soldier.bodyPivot.position.y = lerpNum(soldier.bodyPivot.position.y, targetBodyY, fastAlpha);
                 soldier.bodyPivot.position.z = lerpNum(soldier.bodyPivot.position.z, 0.0, fastAlpha);
 
-                soldier.bodyPivot.rotation.x = lerpNum(soldier.bodyPivot.rotation.x, clampNum(targetLeanX, -0.35, 0.2), blendAlpha);
+                soldier.bodyPivot.rotation.x = lerpNum(soldier.bodyPivot.rotation.x, clampNum(targetLeanX, -0.45, 0.2), blendAlpha);
 
                 const crabPelvisYaw = loc.isCrab ? clampNum(loc.rightSpeed * 0.14, -0.2, 0.2) * st.crabBlend : 0.0;
                 soldier.bodyPivot.rotation.y = lerpNum(soldier.bodyPivot.rotation.y, pelvisYaw + crabPelvisYaw, blendAlpha);
