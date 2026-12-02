@@ -15,7 +15,7 @@
     // - 整體坐低：bodyPivot.position.y 壓低（-0.16），讓重心下沉
     // - 身體微微向前傾斜一點點：bodyPivot.rotation.x 給微幅前傾（約 -9° ~ -11°）
     // - 腿分兩部分（thighGroup 大腿段、shinGroup 小腿段）：
-    //   大腿往前抬（hipPitch 約 -42°，往 -Z 前方抬起），小腿在膝蓋處折出 95° 夾角（kneeBendAngle = 95°）
+    //   大腿角度正負號已反轉（正值為往前/朝 -Z 抬起），小腿在膝蓋處折出 95° 夾角
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.20,
         crouchShoulderY: 1.02,
@@ -38,19 +38,19 @@
         crabCadenceMult: 1.05,
         crabSideSwing: 0.10,
 
-        // 大腿往前抬角度（負值為朝 -Z 前方抬起）與小腿 95° 折角設定
-        thighBaseRad: -42.0 * DEG2RAD,
-        thighMoveBiasRad: -6.0 * DEG2RAD,
-        thighSwingAmpRad: 14.0 * DEG2RAD,
+        // 大腿角度正負號反轉（正值為往前抬起）與小腿 95° 折角設定
+        thighBaseRad: 42.0 * DEG2RAD,
+        thighMoveBiasRad: 6.0 * DEG2RAD,
+        thighSwingAmpRad: -14.0 * DEG2RAD,
 
-        // 小腿與大腿呈 95 度（內部折角 95°：在局部座標中對應 +95° 彎折方向）
-        kneeAngle95Rad: 95.0 * DEG2RAD,
-        kneeSwingAddRad: 10.0 * DEG2RAD,
+        // 小腿與大腿呈 95 度折角
+        kneeAngle95Rad: -95.0 * DEG2RAD,
+        kneeSwingAddRad: -10.0 * DEG2RAD,
 
-        ankleBaseRad: -42.0 * DEG2RAD,
-        crouchHipDelta: -8.0 * DEG2RAD,
-        crouchKneeDelta: 5.0 * DEG2RAD,
-        crouchAnkleDelta: 3.0 * DEG2RAD,
+        ankleBaseRad: 42.0 * DEG2RAD,
+        crouchHipDelta: 8.0 * DEG2RAD,
+        crouchKneeDelta: -5.0 * DEG2RAD,
+        crouchAnkleDelta: -3.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
         fireKickDecay: 20.0,
@@ -324,7 +324,7 @@
             const swingAmp = IK_CONFIG.thighSwingAmpRad * (0.75 + 0.35 * speedNorm) * strideScale * st.moveBlend;
             const legAlpha = expAlpha(18.0, dt);
 
-            // 大腿往前抬（負 X 旋轉朝 -Z 前方）
+            // 大腿角度已反轉（正值往前抬）
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
                 + IK_CONFIG.crouchHipDelta * st.crouchBlend;
@@ -337,7 +337,7 @@
                 const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
                 const swingSin = Math.sin(st.phase + phaseOffset) * st.moveBlend;
-                // 向前擺動時 rotation.x 更負（往 -Z 前方抬起），絕不往正值/後方反轉
+                // 大腿角度正負號反轉：向前擺動時 rotation.x 為正值抬起
                 let thighRotX = baseThigh - Math.abs(swingSin) * swingAmp * 0.5 - swingSin * swingAmp * 0.5;
                 let shinRotX = baseKnee95 + Math.max(0.0, -swingSin) * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
                 let rollZ = 0.0;
@@ -364,11 +364,11 @@
                 legPivot.rotation.z = lerpNum(legPivot.rotation.z, rollZ, legAlpha);
 
                 if (seg.thigh) {
-                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, -1.35, -0.15), legAlpha);
+                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, 0.15, 1.35), legAlpha);
                 }
                 if (seg.shin) {
-                    // 小腿與大腿保持 95° 折角（約 1.658 rad）
-                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, 1.25, 2.05), legAlpha);
+                    // 小腿與大腿保持 95° 折角
+                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -2.05, -1.25), legAlpha);
                 }
             };
 
