@@ -12,10 +12,9 @@
     const DEG2RAD = Math.PI / 180.0;
 
     // 幾何說明：
-    // - 站姿拉高：bodyPivot.position.y 接近自然站立（-0.05），不再坐太低
-    // - 上半身再傾斜一點：bodyPivot.rotation.x 約 -10° ~ -14°
-    // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉，非側抬）
-    // - 小腿折角加大（kneeAngle95Rad = -68°）
+    // - 雙腿相隔 30° 基礎（左腿側張 +15°、右腿側張 -15°，繞 Z 軸張開）
+    // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉）
+    // - 小腿折角加大（kneeAngle95Rad = -95°，膝蓋彎折更明顯）
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -28,13 +27,13 @@
         pelvisYawAmp: 0.04,
         pelvisRollAmp: 0.015,
 
-        // 上半身傾斜角度加大（rad）
+        // 上半身傾斜角度（rad）
         torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
         torsoForwardLeanMoveRad: -4.0 * DEG2RAD,
 
-        // 腿部向外扭轉角度（單側 5°，左腿逆時針 +5°、右腿順時針 -5°）
+        // 雙腿相隔 30° 基礎（單側 15°）＋ 各自向外扭轉 5°（左腿逆時針 +5°、右腿順時針 -5°）
+        legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
-        legSpreadHalfAngleRad: 2.0 * DEG2RAD,
 
         backwardCadenceMult: 1.05,
         backwardStrideScale: 0.75,
@@ -42,18 +41,18 @@
         crabCadenceMult: 1.05,
         crabSideSwing: 0.10,
 
-        // 大腿角度（正值往前抬起，維持原斜度）
+        // 大腿角度（正值往前抬起）
         thighBaseRad: 62.0 * DEG2RAD,
         thighMoveBiasRad: 5.0 * DEG2RAD,
         thighSwingAmpRad: -12.0 * DEG2RAD,
 
         // 小腿折角加大（負值越大膝蓋彎折角越大）
-        kneeAngle95Rad: -68.0 * DEG2RAD,
-        kneeSwingAddRad: -8.0 * DEG2RAD,
+        kneeAngle95Rad: -95.0 * DEG2RAD,
+        kneeSwingAddRad: -10.0 * DEG2RAD,
 
         ankleBaseRad: 42.0 * DEG2RAD,
         crouchHipDelta: 8.0 * DEG2RAD,
-        crouchKneeDelta: -6.0 * DEG2RAD,
+        crouchKneeDelta: -8.0 * DEG2RAD,
         crouchAnkleDelta: -3.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
@@ -341,20 +340,22 @@
                 let thighRotX = baseThigh - Math.abs(swingSin) * swingAmp * 0.5 - swingSin * swingAmp * 0.5;
                 let shinRotX = baseKnee + Math.max(0.0, -swingSin) * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
 
-                // 左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
+                // 雙腿相隔 30° 基礎（左腿 sideSign=-1 往外張 +15°；右腿 sideSign=+1 往外張 -15°）
+                let spreadRollZ = -sideSign * IK_CONFIG.legSpreadHalfAngleRad;
+
+                // 在 30° 張開基礎上：左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
                 const outwardTwistY = -sideSign * IK_CONFIG.legTwistOutRad;
-                let rollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
 
                 if (loc.isCrab && st.crabBlend > 0.05) {
                     const rightDir = loc.rightSpeed >= 0.0 ? 1.0 : -1.0;
                     const lead = gait.swingArc;
                     const follow = gait.footRoll + gait.toePush * 0.5;
                     if (rightDir > 0.0) {
-                        rollZ += sideSign > 0.0
+                        spreadRollZ += sideSign > 0.0
                             ? -IK_CONFIG.crabSideSwing * lead * st.crabBlend
                             : -IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     } else {
-                        rollZ += sideSign < 0.0
+                        spreadRollZ += sideSign < 0.0
                             ? IK_CONFIG.crabSideSwing * lead * st.crabBlend
                             : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     }
@@ -364,14 +365,14 @@
                 }
 
                 legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, legAlpha);
-                legPivot.rotation.z = lerpNum(legPivot.rotation.z, rollZ, legAlpha);
+                legPivot.rotation.z = lerpNum(legPivot.rotation.z, spreadRollZ, legAlpha);
 
                 if (seg.thigh) {
-                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, 0.35, 1.65), legAlpha);
+                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, 0.35, 1.75), legAlpha);
                     seg.thigh.rotation.y = lerpNum(seg.thigh.rotation.y, outwardTwistY, legAlpha);
                 }
                 if (seg.shin) {
-                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -1.55, -0.35), legAlpha);
+                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -2.15, -0.35), legAlpha);
                     seg.shin.rotation.y = lerpNum(seg.shin.rotation.y, outwardTwistY * 0.35, legAlpha);
                 }
             };
