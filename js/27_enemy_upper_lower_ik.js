@@ -11,88 +11,80 @@
 
     const DEG2RAD = Math.PI / 180.0;
 
-    // 依你的幾何定義與座標系：
-    // - 身體在象限 4 方向，與 +Y 軸前傾約 25°
-    // - 大腿在前下方象限 3，與 -X 軸夾角約 40°
-    // - 小腿以大腿為基準，折出約 95° 夾角，讓腳掌自然落地
+    // 右手系座標（Y 向上、-Z 向前）：
+    // 上體前傾使用負 X 旋轉（-22°）；大腿前抬使用負 X 旋轉；膝蓋彎曲使用正 X 旋轉
     const IK_CONFIG = Object.freeze({
-        // 瞄準與上半身轉向限制
-        maxTorsoYaw: 0.72,
-        maxHeadYaw: 0.52,
-        minAimPitch: -0.62,
-        maxAimPitch: 0.62,
-        torsoAimPitchRatio: 0.14,
-        headAimPitchRatio: 0.64,
+        maxTorsoYaw: 0.68,
+        maxHeadYaw: 0.48,
+        minAimPitch: -0.58,
+        maxAimPitch: 0.58,
+        torsoAimPitchRatio: 0.16,
+        headAimPitchRatio: 0.55,
         aimSmoothRate: 14.0,
 
-        // 肩部高度與雙臂持槍追蹤
         standingShoulderY: 1.345,
         crouchShoulderY: 1.05,
-        weaponBasePos: Object.freeze({ x: 0.225, y: 1.345, z: -0.225 }),
-        weaponBaseRot: Object.freeze({ x: 0.01, y: -0.05, z: 0.02 }),
         upperArmAimPitchWeight: 0.28,
-        upperArmTorsoYawWeight: 0.12,
-        upperArmAbduction: 0.05,
+        upperArmTorsoYawWeight: 0.14,
+        upperArmAbduction: 0.06,
         crouchUpperArmAbduction: 0.03,
-        crouchRibHugOffset: 0.025,
-        upperArmBobAmp: 0.012,
+        crouchRibHugOffset: 0.035,
+        upperArmBobAmp: 0.014,
         crouchBobScale: 0.35,
 
-        // 前臂與手腕彈簧慣性、後座與受擊回饋
-        foreArmAimPitchWeight: 0.18,
-        foreArmSpringStiffness: 62.0,
-        foreArmSpringDamping: 14.0,
-        foreArmAccelPitchGain: 0.028,
-        foreArmAccelYawGain: 0.025,
-        foreArmRecoilGain: 0.22,
-        wristCounterGain: 0.45,
+        foreArmAimPitchWeight: 0.22,
+        foreArmSpringStiffness: 64.0,
+        foreArmSpringDamping: 15.0,
+        foreArmAccelPitchGain: 0.024,
+        foreArmAccelYawGain: 0.024,
+        foreArmRecoilGain: 0.16,
+        wristCounterGain: 0.35,
 
-        // 骨盆坐低與軀幹前傾 (~25°)
-        baseLowPelvisY: -0.055,
-        crouchPelvisY: -0.155,
-        slidePelvisY: -0.18,
-        pelvisBobAmp: 0.02,
-        pelvisSwayXAmp: 0.018,
-        pelvisYawAmp: 0.075,
-        pelvisRollAmp: 0.03,
+        baseLowPelvisY: -0.05,
+        crouchPelvisY: -0.15,
+        slidePelvisY: -0.17,
+        pelvisBobAmp: 0.018,
+        pelvisSwayXAmp: 0.016,
+        pelvisYawAmp: 0.06,
+        pelvisRollAmp: 0.025,
 
-        torsoForwardLeanDeg: 25.0 * DEG2RAD,
-        idleForwardLean: 25.0 * DEG2RAD,
-        forwardLeanPitch: 0.04,
+        // 負值代表向前傾（-Z 方向）
+        torsoForwardLeanRad: -20.0 * DEG2RAD,
+        idleForwardLeanRad: -18.0 * DEG2RAD,
+        forwardLeanPitch: -0.04,
         crouchSpineStraightness: 0.5,
-        backwardLeanPitch: -0.06,
-        backwardArchPitch: -0.04,
-        headUpTilt: -0.05,
-        backwardCadenceMult: 1.1,
+        backwardLeanPitch: 0.05,
+        backwardArchPitch: 0.03,
+        headUpTilt: 0.04,
+        backwardCadenceMult: 1.05,
         backwardStrideScale: 0.7,
         crouchStrideScale: 0.75,
         crabCadenceMult: 1.05,
-        crabSideSwing: 0.15,
-        crabCounterTorsoGain: 0.9,
+        crabSideSwing: 0.14,
+        crabCounterTorsoGain: 0.85,
 
-        // 大腿（象限 3，與 -X 約 40°）與小腿折角（約 95°）
-        // 若實機軸向相反，可調 thighSign / kneeSign（+1 或 -1）
+        // 膝蓋與大腿基準角度
         thighSign: -1.0,
         kneeSign: 1.0,
-        thighBaseAngle: 40.0 * DEG2RAD,
-        kneeBaseAngle: 95.0 * DEG2RAD,
-        ankleBaseAngle: -35.0 * DEG2RAD,
+        thighBaseAngle: 28.0 * DEG2RAD,
+        kneeBaseAngle: 48.0 * DEG2RAD,
+        ankleBaseAngle: -20.0 * DEG2RAD,
 
         kneeLocalY: -0.365,
         ankleLocalY: -0.345,
-        crouchHipDelta: -0.10,
-        crouchKneeDelta: 0.14,
-        crouchAnkleDelta: -0.04,
+        crouchHipDelta: 0.18,
+        crouchKneeDelta: 0.36,
+        crouchAnkleDelta: -0.18,
 
-        thighSwingRange: 0.36,
+        thighSwingRange: 0.32,
         shinSwingShareOfThigh: 0.45,
         shinSlopeRatioCap: 0.65,
 
-        fireKickImpulse: 0.14,
+        fireKickImpulse: 0.12,
         fireKickDecay: 20.0,
         flinchDecay: 15.0,
-        flinchPitchCap: 0.20,
-        flinchYawCap: 0.16,
+        flinchPitchCap: 0.18,
+        flinchYawCap: 0.15,
         flinchRollCap: 0.12
     });
 
@@ -131,71 +123,51 @@
         return n * n * (3.0 - 2.0 * n);
     }
 
-    function findExactOrPrefixChild(root, exactNames, fallbackTokens) {
+    function findDescendantByName(root, tokens) {
         if (!root || !Array.isArray(root.children)) return null;
         for (let i = 0; i < root.children.length; i = i + 1) {
-            const c = root.children[i];
-            if (!c) continue;
-            const n = String(c.name || '');
-            for (let k = 0; k < exactNames.length; k = k + 1) {
-                if (n === exactNames[k]) return c;
+            const child = root.children[i];
+            if (!child) continue;
+            const lower = String(child.name || '').toLowerCase();
+            for (let k = 0; k < tokens.length; k = k + 1) {
+                if (lower.indexOf(tokens[k]) !== -1) return child;
             }
-        }
-        for (let i = 0; i < root.children.length; i = i + 1) {
-            const c = root.children[i];
-            if (!c) continue;
-            const lower = String(c.name || '').toLowerCase();
-            for (let k = 0; k < fallbackTokens.length; k = k + 1) {
-                if (lower.indexOf(fallbackTokens[k]) !== -1) return c;
-            }
-            const found = findExactOrPrefixChild(c, exactNames, fallbackTokens);
+            const found = findDescendantByName(child, tokens);
             if (found) return found;
         }
         return null;
     }
 
-    /**
-     * 安全綁定 26_enemy_soldier_mesh 建好的手臂關節層級，
-     * 絕對不把 HandMesh / HandJoint 當成手腕旋轉，避免手掌飛脫。
-     */
-    function ensureArmRig(armPivot, side) {
+    function ensureArmRig(armPivot) {
         if (!armPivot) {
-            return { shoulder: null, upperArm: null, foreArm: null };
+            return { shoulder: null, upperArm: null, foreArm: null, wrist: null };
         }
         if (!armPivot.userData) armPivot.userData = {};
-        if (armPivot.userData.ikArmRigSafe) return armPivot.userData.ikArmRigSafe;
+        if (armPivot.userData.ikArmRig) return armPivot.userData.ikArmRig;
 
-        const isRight = side > 0;
-        const upperExact = isRight ? ['RightUpperJoint'] : ['LeftUpperJoint'];
-        const foreExact = isRight ? ['RightForearmJoint'] : ['LeftForearmJoint'];
-
-        const upperArm = findExactOrPrefixChild(armPivot, upperExact, ['upperjoint']) || null;
-        const foreArm = findExactOrPrefixChild(armPivot, foreExact, ['forearmjoint']) || null;
+        const upperArm = findDescendantByName(armPivot, ['upperjoint', 'upperarm', 'upper_arm']) || armPivot;
+        const foreArm = findDescendantByName(armPivot, ['forearmjoint', 'forearm', 'fore_arm', 'lowerarm', 'lower_arm']) || null;
+        const wrist = findDescendantByName(armPivot, ['handmesh', 'handjoint', 'wrist', 'palm', 'hand']) || null;
 
         const rig = {
             shoulder: armPivot,
             upperArm: upperArm,
             foreArm: foreArm,
-            baseShoulderPos: {
-                x: armPivot.position.x,
-                y: armPivot.position.y,
-                z: armPivot.position.z
-            },
-            baseUpperRot: upperArm
-                ? { x: upperArm.rotation.x, y: upperArm.rotation.y, z: upperArm.rotation.z }
-                : { x: 0.0, y: 0.0, z: 0.0 },
+            wrist: wrist,
+            baseShoulderPos: { x: armPivot.position.x, y: armPivot.position.y, z: armPivot.position.z },
+            baseUpperRot: { x: upperArm.rotation.x, y: upperArm.rotation.y, z: upperArm.rotation.z },
             baseForeRot: foreArm
                 ? { x: foreArm.rotation.x, y: foreArm.rotation.y, z: foreArm.rotation.z }
+                : { x: 0.0, y: 0.0, z: 0.0 },
+            baseWristRot: wrist
+                ? { x: wrist.rotation.x, y: wrist.rotation.y, z: wrist.rotation.z }
                 : { x: 0.0, y: 0.0, z: 0.0 }
         };
 
-        armPivot.userData.ikArmRigSafe = rig;
+        armPivot.userData.ikArmRig = rig;
         return rig;
     }
 
-    /**
-     * 建立髖 / 膝 / 踝三層 IK 關節群組，保留 legPivot 原本的子模型。
-     */
     function ensureLegRig(THREE, legPivot, label) {
         if (!legPivot) {
             return { hip: null, knee: null, ankle: null };
@@ -361,8 +333,8 @@
         triggerEnemyFireKick(soldierId) {
             if (!soldierId) return;
             const st = this._getState(soldierId);
-            st.fireKick = clampNum(st.fireKick + IK_CONFIG.fireKickImpulse, 0.0, 0.42);
-            st.foreVelPitch = clampNum(st.foreVelPitch + 1.85, -4.5, 4.5);
+            st.fireKick = clampNum(st.fireKick + IK_CONFIG.fireKickImpulse, 0.0, 0.35);
+            st.foreVelPitch = clampNum(st.foreVelPitch + 1.2, -3.0, 3.0);
         }
 
         triggerHitFlinch(soldierId, intensity, dirSign) {
@@ -450,13 +422,13 @@
 
             const targetForePitch = clampNum(
                 -st.accelZ * IK_CONFIG.foreArmAccelPitchGain + st.fireKick * IK_CONFIG.foreArmRecoilGain,
-                -0.25,
-                0.25
+                -0.14,
+                0.14
             );
             const targetForeYaw = clampNum(
                 -st.accelX * IK_CONFIG.foreArmAccelYawGain,
-                -0.22,
-                0.22
+                -0.14,
+                0.14
             );
 
             const fPitch = (targetForePitch - st.forePitch) * IK_CONFIG.foreArmSpringStiffness
@@ -464,11 +436,11 @@
             const fYaw = (targetForeYaw - st.foreYaw) * IK_CONFIG.foreArmSpringStiffness
                 - st.foreVelYaw * IK_CONFIG.foreArmSpringDamping;
 
-            st.foreVelPitch = clampNum(st.foreVelPitch + fPitch * safeDt, -5.0, 5.0);
-            st.foreVelYaw = clampNum(st.foreVelYaw + fYaw * safeDt, -5.0, 5.0);
+            st.foreVelPitch = clampNum(st.foreVelPitch + fPitch * safeDt, -3.5, 3.5);
+            st.foreVelYaw = clampNum(st.foreVelYaw + fYaw * safeDt, -3.5, 3.5);
 
-            st.forePitch = clampNum(st.forePitch + st.foreVelPitch * safeDt, -0.26, 0.26);
-            st.foreYaw = clampNum(st.foreYaw + st.foreVelYaw * safeDt, -0.24, 0.24);
+            st.forePitch = clampNum(st.forePitch + st.foreVelPitch * safeDt, -0.15, 0.15);
+            st.foreYaw = clampNum(st.foreYaw + st.foreVelYaw * safeDt, -0.15, 0.15);
         }
 
         _stepPelvisAndLegs(THREE, soldier, st, dt, loc) {
@@ -506,13 +478,15 @@
             const pelvisBobY = -Math.abs(Math.sin(st.phase)) * IK_CONFIG.pelvisBobAmp * bobScale
                 + idleWave * 0.004;
             const pelvisSwayX = Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend
-                + idleWave * 0.005;
+                + idleWave * 0.004;
             const pelvisYaw = Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend
-                + idleWave * 0.01;
+                + idleWave * 0.008;
             const pelvisRoll = -Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
+            // 修正前傾方向：負 X 旋轉為向前傾（-Z）
             const spineStraight = 1.0 - IK_CONFIG.crouchSpineStraightness * st.crouchBlend;
-            const baseFwdTilt = IK_CONFIG.idleForwardLean * (0.7 + 0.3 * spineStraight);
+            const baseFwdTilt = lerpNum(IK_CONFIG.idleForwardLeanRad, IK_CONFIG.torsoForwardLeanRad, st.moveBlend)
+                * (0.75 + 0.25 * spineStraight);
             const fwdLean = baseFwdTilt + IK_CONFIG.forwardLeanPitch * st.forwardBlend * st.moveBlend * spineStraight;
             const bwdLean = IK_CONFIG.backwardLeanPitch * st.backwardBlend * st.moveBlend * (1.0 - 0.5 * st.crouchBlend);
             const crabPelvisYaw = loc.isCrab ? clampNum(loc.rightSpeed * 0.14, -0.2, 0.2) * st.crabBlend : 0.0;
@@ -528,17 +502,17 @@
 
                 soldier.bodyPivot.rotation.x = lerpNum(
                     soldier.bodyPivot.rotation.x,
-                    fwdLean + bwdLean + 0.2 * st.slideBlend + st.flinchPitch * 0.3,
+                    clampNum(fwdLean + bwdLean + 0.15 * st.slideBlend - st.flinchPitch * 0.2, -0.55, 0.25),
                     blendAlpha
                 );
                 soldier.bodyPivot.rotation.y = lerpNum(soldier.bodyPivot.rotation.y, pelvisYaw + crabPelvisYaw, blendAlpha);
-                soldier.bodyPivot.rotation.z = lerpNum(soldier.bodyPivot.rotation.z, pelvisRoll + st.flinchRoll * 0.3, blendAlpha);
+                soldier.bodyPivot.rotation.z = lerpNum(soldier.bodyPivot.rotation.z, pelvisRoll + st.flinchRoll * 0.25, blendAlpha);
             }
 
             const strideScale = loc.isBackward
                 ? IK_CONFIG.backwardStrideScale
                 : (loc.isCrouching ? IK_CONFIG.crouchStrideScale : 1.0);
-            const strideAmp = clampNum(0.30 + speedNorm * 0.24, 0.30, IK_CONFIG.thighSwingRange) * strideScale * st.moveBlend;
+            const strideAmp = clampNum(0.28 + speedNorm * 0.22, 0.28, IK_CONFIG.thighSwingRange) * strideScale * st.moveBlend;
             const hipAlpha = expAlpha(15.0, dt);
             const shinAlpha = expAlpha(9.5, dt);
             const safeDt = Math.max(0.004, dt);
@@ -618,7 +592,6 @@
                     const desiredKnee = lerpNum(prevKnee, kneePitch, shinAlpha);
                     const desiredKneeDelta = desiredKnee - prevKnee;
 
-                    // 小腿變化斜率嚴格小於大腿變化斜率
                     const hipSlopeMag = Math.abs(actualHipDelta) / safeDt;
                     const maxAllowedKneeDelta = hipSlopeMag * IK_CONFIG.shinSlopeRatioCap * safeDt;
                     const clampedKneeDelta = clampNum(desiredKneeDelta, -maxAllowedKneeDelta, maxAllowedKneeDelta);
@@ -684,16 +657,16 @@
 
             if (soldier.torsoMesh) {
                 soldier.torsoMesh.rotation.y = clampNum(
-                    st.torsoYaw + counterCrabYaw + st.flinchYaw * 0.4,
+                    st.torsoYaw + counterCrabYaw + st.flinchYaw * 0.35,
                     -Math.PI * 0.6,
                     Math.PI * 0.6
                 );
                 soldier.torsoMesh.rotation.x = clampNum(
-                    st.torsoPitch + backArch - st.flinchPitch * 0.35 - st.fireKick * 0.16,
-                    -0.7,
-                    0.7
+                    -st.torsoPitch + backArch + st.flinchPitch * 0.25 + st.fireKick * 0.10,
+                    -0.45,
+                    0.45
                 );
-                soldier.torsoMesh.rotation.z = clampNum(st.flinchRoll * 0.35, -0.35, 0.35);
+                soldier.torsoMesh.rotation.z = clampNum(st.flinchRoll * 0.3, -0.3, 0.3);
             }
 
             if (soldier.headGroup) {
@@ -703,42 +676,31 @@
                     Math.PI * 0.7
                 );
                 soldier.headGroup.rotation.x = clampNum(
-                    st.headPitch + IK_CONFIG.headUpTilt - st.flinchPitch * 0.4,
-                    -0.8,
-                    0.8
+                    -st.headPitch + IK_CONFIG.headUpTilt + st.flinchPitch * 0.25,
+                    -0.55,
+                    0.55
                 );
-                soldier.headGroup.rotation.z = clampNum(st.flinchRoll * 0.4, -0.35, 0.35);
+                soldier.headGroup.rotation.z = clampNum(st.flinchRoll * 0.3, -0.3, 0.3);
             }
 
             if (soldier.weaponHoldGroup) {
                 const holdAlpha = expAlpha(20.0, dt);
-                const lift = -st.aimPitch;
-                const wBase = IK_CONFIG.weaponBasePos;
-                const wRot = IK_CONFIG.weaponBaseRot;
-
-                soldier.weaponHoldGroup.position.x = lerpNum(soldier.weaponHoldGroup.position.x, wBase.x, holdAlpha);
+                const lift = st.aimPitch;
                 soldier.weaponHoldGroup.position.y = lerpNum(
                     soldier.weaponHoldGroup.position.y,
-                    wBase.y + Math.sin(lift) * 0.07 + st.fireKick * 0.035,
+                    1.345 + Math.sin(lift) * 0.07 + st.fireKick * 0.02,
                     holdAlpha
                 );
-                soldier.weaponHoldGroup.position.z = lerpNum(
-                    soldier.weaponHoldGroup.position.z,
-                    wBase.z + st.fireKick * 0.03,
-                    holdAlpha
-                );
-
                 soldier.weaponHoldGroup.rotation.x = lerpNum(
                     soldier.weaponHoldGroup.rotation.x,
-                    wRot.x + lift - st.fireKick * 0.32 + st.forePitch * 0.22,
+                    clampNum(lift + st.fireKick * 0.14 + st.forePitch * 0.18, -0.45, 0.45),
                     holdAlpha
                 );
                 soldier.weaponHoldGroup.rotation.y = lerpNum(
                     soldier.weaponHoldGroup.rotation.y,
-                    wRot.y + st.torsoYaw * 0.18 + st.foreYaw * 0.20,
+                    -0.05 + st.torsoYaw * 0.2 + st.foreYaw * 0.18,
                     holdAlpha
                 );
-                soldier.weaponHoldGroup.rotation.z = lerpNum(soldier.weaponHoldGroup.rotation.z, wRot.z, holdAlpha);
             }
 
             const bobScale = (1.0 - (1.0 - IK_CONFIG.crouchBobScale) * st.crouchBlend) * st.moveBlend;
@@ -747,7 +709,7 @@
 
             const applyArm = (armPivot, sideSign) => {
                 if (!armPivot) return;
-                const rig = ensureArmRig(armPivot, sideSign);
+                const rig = ensureArmRig(armPivot);
                 const basePos = rig.baseShoulderPos;
 
                 rig.shoulder.position.x = lerpNum(
@@ -767,12 +729,12 @@
                 if (rig.upperArm) {
                     rig.upperArm.rotation.x = lerpNum(
                         rig.upperArm.rotation.x,
-                        rig.baseUpperRot.x - st.aimPitch * IK_CONFIG.upperArmAimPitchWeight - st.fireKick * 0.14,
+                        clampNum(rig.baseUpperRot.x + st.aimPitch * IK_CONFIG.upperArmAimPitchWeight + st.fireKick * 0.10, -0.65, 0.65),
                         armAlpha
                     );
                     rig.upperArm.rotation.y = lerpNum(
                         rig.upperArm.rotation.y,
-                        rig.baseUpperRot.y + st.torsoYaw * IK_CONFIG.upperArmTorsoYawWeight,
+                        clampNum(rig.baseUpperRot.y + st.torsoYaw * IK_CONFIG.upperArmTorsoYawWeight, -0.5, 0.5),
                         armAlpha
                     );
                     rig.upperArm.rotation.z = lerpNum(rig.upperArm.rotation.z, rig.baseUpperRot.z + abductZ, armAlpha);
@@ -781,12 +743,26 @@
                 if (rig.foreArm) {
                     rig.foreArm.rotation.x = lerpNum(
                         rig.foreArm.rotation.x,
-                        rig.baseForeRot.x - st.aimPitch * IK_CONFIG.foreArmAimPitchWeight - st.fireKick * 0.20 + st.forePitch * 0.65,
+                        clampNum(rig.baseForeRot.x + st.aimPitch * IK_CONFIG.foreArmAimPitchWeight + st.fireKick * 0.12 + st.forePitch * 0.65, -0.65, 0.65),
                         armAlpha
                     );
                     rig.foreArm.rotation.y = lerpNum(
                         rig.foreArm.rotation.y,
-                        rig.baseForeRot.y + st.foreYaw * 0.55,
+                        clampNum(rig.baseForeRot.y + st.foreYaw * 0.45, -0.45, 0.45),
+                        armAlpha
+                    );
+                }
+
+                // 保持手掌貼合握把與護木，不讓手腕反方向亂飛
+                if (rig.wrist) {
+                    rig.wrist.rotation.x = lerpNum(
+                        rig.wrist.rotation.x,
+                        clampNum(rig.baseWristRot.x - st.forePitch * IK_CONFIG.wristCounterGain * 0.25, -0.25, 0.25),
+                        armAlpha
+                    );
+                    rig.wrist.rotation.y = lerpNum(
+                        rig.wrist.rotation.y,
+                        clampNum(rig.baseWristRot.y - st.foreYaw * IK_CONFIG.wristCounterGain * 0.25, -0.25, 0.25),
                         armAlpha
                     );
                 }
