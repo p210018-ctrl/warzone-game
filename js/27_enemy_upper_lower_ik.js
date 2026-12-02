@@ -11,8 +11,8 @@
 
     const DEG2RAD = Math.PI / 180.0;
 
-    // 數學參考系：骨盆連接點為 (0,0)，+X 前方，-X 後方，+Y 上方，-Y 下方
-    // 軀幹前傾 ~25°；大腿往前下方延伸（與垂直向下 -Y 約 40° 夾角），膝蓋折角 ~95°
+    // 依你的數學座標與角度設定：
+    // 身體與 +Y 軸前傾 ~25°；大腿在前下方象限 3（與 -X 約 40°）；小腿折角 ~95°
     const IK_CONFIG = Object.freeze({
         maxTorsoYaw: 0.72,
         maxHeadYaw: 0.52,
@@ -23,13 +23,13 @@
         aimSmoothRate: 14.0,
 
         standingShoulderY: 1.345,
-        crouchShoulderY: 1.02,
+        crouchShoulderY: 1.05,
         upperArmAimPitchWeight: 0.34,
         upperArmTorsoYawWeight: 0.14,
         upperArmAbduction: 0.08,
         crouchUpperArmAbduction: 0.04,
-        crouchRibHugOffset: 0.045,
-        upperArmBobAmp: 0.02,
+        crouchRibHugOffset: 0.04,
+        upperArmBobAmp: 0.018,
         crouchBobScale: 0.35,
 
         foreArmAimPitchWeight: 0.24,
@@ -40,41 +40,44 @@
         foreArmRecoilGain: 0.24,
         wristCounterGain: 0.65,
 
-        // 坐低重心（保留足夠離地高度避免穿地/懸空），軀幹微前傾 ~25°
-        baseLowPelvisY: -0.08,
-        crouchPelvisY: -0.20,
+        // 坐低重心、上體微前傾 ~25°
+        baseLowPelvisY: -0.06,
+        crouchPelvisY: -0.16,
         slidePelvisY: -0.18,
-        pelvisBobAmp: 0.025,
-        pelvisSwayXAmp: 0.025,
-        pelvisYawAmp: 0.10,
-        pelvisRollAmp: 0.045,
+        pelvisBobAmp: 0.022,
+        pelvisSwayXAmp: 0.02,
+        pelvisYawAmp: 0.08,
+        pelvisRollAmp: 0.035,
 
         torsoForwardLeanDeg: 25.0 * DEG2RAD,
         idleForwardLean: 25.0 * DEG2RAD,
-        forwardLeanPitch: 0.06,
-        crouchSpineStraightness: 0.65,
-        backwardLeanPitch: -0.08,
-        backwardArchPitch: -0.05,
-        headUpTilt: -0.06,
-        backwardCadenceMult: 1.15,
-        backwardStrideScale: 0.75,
-        crouchStrideScale: 0.78,
-        crabCadenceMult: 1.08,
-        crabSideSwing: 0.20,
-        crabCounterTorsoGain: 0.94,
+        forwardLeanPitch: 0.04,
+        crouchSpineStraightness: 0.5,
+        backwardLeanPitch: -0.06,
+        backwardArchPitch: -0.04,
+        headUpTilt: -0.05,
+        backwardCadenceMult: 1.1,
+        backwardStrideScale: 0.7,
+        crouchStrideScale: 0.75,
+        crabCadenceMult: 1.05,
+        crabSideSwing: 0.16,
+        crabCounterTorsoGain: 0.9,
 
-        // 大腿往前下方（-Y 往 +X 偏 ~40° => Three.js 局部 X 約 -0.70 rad），膝折角 ~95°
-        thighBasePitch: -40.0 * DEG2RAD,
-        kneeBaseBend: 95.0 * DEG2RAD,
-        ankleBalanceDeg: -35.0 * DEG2RAD,
+        // 象限 3 大腿（與 -X 約 40° 夾角）與小腿折角 ~95°
+        // 註：若實機軸向反轉，可將 thighSign / kneeSign 設為 -1
+        thighSign: -1.0,
+        kneeSign: 1.0,
+        thighBaseAngle: 40.0 * DEG2RAD,
+        kneeBaseAngle: 95.0 * DEG2RAD,
+        ankleBaseAngle: -35.0 * DEG2RAD,
 
         kneeLocalY: -0.365,
         ankleLocalY: -0.345,
-        crouchHipDelta: -0.14,
-        crouchKneeDelta: 0.18,
+        crouchHipDelta: -0.10,
+        crouchKneeDelta: 0.14,
         crouchAnkleDelta: -0.04,
 
-        thighSwingRange: 0.48,
+        thighSwingRange: 0.38,
         shinSwingShareOfThigh: 0.45,
         shinSlopeRatioCap: 0.65,
 
@@ -166,7 +169,6 @@
         return rig;
     }
 
-    // 保留原有腿部骨架子節點原始位置，僅建立關節群組避免零件懸空或錯位
     function ensureLegRig(THREE, legPivot, label) {
         if (!legPivot) {
             return { hip: null, knee: null, ankle: null };
@@ -469,24 +471,24 @@
             const leftGait = sampleGaitCycle(st.phase);
             const rightGait = sampleGaitCycle(st.phase + Math.PI);
 
-            const lowStanceDrop = IK_CONFIG.baseLowPelvisY * (1.0 - 0.4 * st.crouchBlend);
+            const lowStanceDrop = IK_CONFIG.baseLowPelvisY * (1.0 - 0.35 * st.crouchBlend);
             const crouchDrop = IK_CONFIG.crouchPelvisY * st.crouchBlend;
             const slideDrop = IK_CONFIG.slidePelvisY * st.slideBlend;
 
             const bobScale = (1.0 - (1.0 - IK_CONFIG.crouchBobScale) * st.crouchBlend) * (0.3 + 0.7 * st.moveBlend);
             const pelvisBobY = -Math.abs(Math.sin(st.phase)) * IK_CONFIG.pelvisBobAmp * bobScale
-                + idleWave * 0.005;
+                + idleWave * 0.004;
             const pelvisSwayX = Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend
-                + idleWave * 0.006;
+                + idleWave * 0.005;
             const pelvisYaw = Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend
-                + idleWave * 0.012;
+                + idleWave * 0.01;
             const pelvisRoll = -Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
             const spineStraight = 1.0 - IK_CONFIG.crouchSpineStraightness * st.crouchBlend;
-            const baseFwdTilt = IK_CONFIG.idleForwardLean * (0.65 + 0.35 * spineStraight);
+            const baseFwdTilt = IK_CONFIG.idleForwardLean * (0.7 + 0.3 * spineStraight);
             const fwdLean = baseFwdTilt + IK_CONFIG.forwardLeanPitch * st.forwardBlend * st.moveBlend * spineStraight;
             const bwdLean = IK_CONFIG.backwardLeanPitch * st.backwardBlend * st.moveBlend * (1.0 - 0.5 * st.crouchBlend);
-            const crabPelvisYaw = loc.isCrab ? clampNum(loc.rightSpeed * 0.16, -0.22, 0.22) * st.crabBlend : 0.0;
+            const crabPelvisYaw = loc.isCrab ? clampNum(loc.rightSpeed * 0.14, -0.2, 0.2) * st.crabBlend : 0.0;
 
             if (soldier.bodyPivot) {
                 soldier.bodyPivot.position.x = lerpNum(soldier.bodyPivot.position.x, pelvisSwayX, fastAlpha);
@@ -499,24 +501,27 @@
 
                 soldier.bodyPivot.rotation.x = lerpNum(
                     soldier.bodyPivot.rotation.x,
-                    fwdLean + bwdLean + 0.24 * st.slideBlend + st.flinchPitch * 0.35,
+                    fwdLean + bwdLean + 0.2 * st.slideBlend + st.flinchPitch * 0.3,
                     blendAlpha
                 );
                 soldier.bodyPivot.rotation.y = lerpNum(soldier.bodyPivot.rotation.y, pelvisYaw + crabPelvisYaw, blendAlpha);
-                soldier.bodyPivot.rotation.z = lerpNum(soldier.bodyPivot.rotation.z, pelvisRoll + st.flinchRoll * 0.35, blendAlpha);
+                soldier.bodyPivot.rotation.z = lerpNum(soldier.bodyPivot.rotation.z, pelvisRoll + st.flinchRoll * 0.3, blendAlpha);
             }
 
             const strideScale = loc.isBackward
                 ? IK_CONFIG.backwardStrideScale
                 : (loc.isCrouching ? IK_CONFIG.crouchStrideScale : 1.0);
-            const strideAmp = clampNum(0.32 + speedNorm * 0.26, 0.32, IK_CONFIG.thighSwingRange) * strideScale * st.moveBlend;
+            const strideAmp = clampNum(0.30 + speedNorm * 0.24, 0.30, IK_CONFIG.thighSwingRange) * strideScale * st.moveBlend;
             const hipAlpha = expAlpha(15.0, dt);
             const shinAlpha = expAlpha(9.5, dt);
             const safeDt = Math.max(0.004, dt);
 
-            const baseHip = IK_CONFIG.thighBasePitch + IK_CONFIG.crouchHipDelta * st.crouchBlend;
-            const baseKnee = IK_CONFIG.kneeBaseBend + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
-            const baseAnkle = IK_CONFIG.ankleBalanceDeg + IK_CONFIG.crouchAnkleDelta * st.crouchBlend;
+            const tSign = IK_CONFIG.thighSign;
+            const kSign = IK_CONFIG.kneeSign;
+
+            const baseHip = tSign * (IK_CONFIG.thighBaseAngle + IK_CONFIG.crouchHipDelta * st.crouchBlend);
+            const baseKnee = kSign * (IK_CONFIG.kneeBaseAngle + IK_CONFIG.crouchKneeDelta * st.crouchBlend);
+            const baseAnkle = IK_CONFIG.ankleBaseAngle + IK_CONFIG.crouchAnkleDelta * st.crouchBlend;
 
             const applyLeg = (legPivot, gait, sideSign, name) => {
                 if (!legPivot) return;
@@ -543,31 +548,31 @@
                     }
 
                     const crabHipSwing = gait.swingArc * strideAmp * 0.65;
-                    hipPitch = baseHip - crabHipSwing;
-                    kneePitch = baseKnee + Math.abs(crabHipSwing) * IK_CONFIG.shinSwingShareOfThigh;
-                    anklePitch = baseAnkle + crabHipSwing * 0.25;
+                    hipPitch = baseHip + tSign * crabHipSwing;
+                    kneePitch = baseKnee + kSign * Math.abs(crabHipSwing) * IK_CONFIG.shinSwingShareOfThigh;
+                    anklePitch = baseAnkle + crabHipSwing * 0.2;
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
-                    const probeLift = gait.isStance ? 0.0 : gait.swingArc * strideAmp * 0.75;
-                    const backHipSwing = probeLift - (gait.isStance ? 0.0 : gait.rearProbe * 0.16 * st.backwardBlend);
+                    const probeLift = gait.isStance ? 0.0 : gait.swingArc * strideAmp * 0.7;
+                    const backHipSwing = probeLift - (gait.isStance ? 0.0 : gait.rearProbe * 0.14 * st.backwardBlend);
 
-                    hipPitch = baseHip - backHipSwing;
-                    kneePitch = baseKnee + Math.abs(backHipSwing) * IK_CONFIG.shinSwingShareOfThigh * 0.75;
+                    hipPitch = baseHip + tSign * backHipSwing;
+                    kneePitch = baseKnee + kSign * Math.abs(backHipSwing) * IK_CONFIG.shinSwingShareOfThigh * 0.75;
                     anklePitch = baseAnkle
-                        + gait.toePush * 0.12 * st.backwardBlend
-                        - gait.rearProbe * 0.08 * st.backwardBlend;
+                        + gait.toePush * 0.1 * st.backwardBlend
+                        - gait.rearProbe * 0.06 * st.backwardBlend;
                 } else {
                     const strideWave = Math.sin(gait.isStance
                         ? gait.stanceT * Math.PI - Math.PI * 0.5
                         : gait.swingT * Math.PI + Math.PI * 0.5) * strideAmp;
-                    const swingLift = gait.isStance ? 0.0 : gait.swingArc * 0.14 * st.moveBlend;
+                    const swingLift = gait.isStance ? 0.0 : gait.swingArc * 0.12 * st.moveBlend;
 
-                    hipPitch = baseHip - strideWave - swingLift;
+                    hipPitch = baseHip + tSign * (strideWave + swingLift);
                     kneePitch = baseKnee
-                        + Math.abs(strideWave) * IK_CONFIG.shinSwingShareOfThigh
-                        + (gait.isStance ? gait.heelStrike * 0.05 : gait.swingArc * 0.12) * st.moveBlend;
+                        + kSign * (Math.abs(strideWave) * IK_CONFIG.shinSwingShareOfThigh
+                            + (gait.isStance ? gait.heelStrike * 0.04 : gait.swingArc * 0.10) * st.moveBlend);
                     anklePitch = baseAnkle
-                        + strideWave * 0.20
-                        + gait.toePush * 0.10 * st.moveBlend;
+                        - strideWave * 0.18
+                        + gait.toePush * 0.08 * st.moveBlend;
                 }
 
                 legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, hipAlpha);
@@ -619,7 +624,7 @@
                 const ox = pos.x;
                 const oy = (typeof pos.y === 'number' ? pos.y : 0.0)
                     + lerpNum(IK_CONFIG.standingShoulderY, IK_CONFIG.crouchShoulderY, st.crouchBlend)
-                    + IK_CONFIG.baseLowPelvisY * (1.0 - 0.4 * st.crouchBlend)
+                    + IK_CONFIG.baseLowPelvisY * (1.0 - 0.35 * st.crouchBlend)
                     - IK_CONFIG.slidePelvisY * st.slideBlend;
                 const oz = pos.z;
 
