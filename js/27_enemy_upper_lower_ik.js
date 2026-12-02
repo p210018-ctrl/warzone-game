@@ -29,19 +29,19 @@
         crabCadenceMult: 1.05,
         crabSideSwing: 0.12,
 
-        // 腿部關節角度（右手系：X 負值前抬、正值後擺；膝蓋彎曲為正值）
-        thighBaseRad: -12.0 * DEG2RAD,
-        thighMoveBiasRad: -10.0 * DEG2RAD,
-        thighSwingAmpRad: 26.0 * DEG2RAD,
-        kneeBaseRad: 18.0 * DEG2RAD,
-        kneeSwingAddRad: 16.0 * DEG2RAD,
-        ankleBaseRad: 4.0 * DEG2RAD,
+        // 修正：大腿向前抬、膝蓋向前彎（正負號反轉）
+        thighBaseRad: 14.0 * DEG2RAD,
+        thighMoveBiasRad: 12.0 * DEG2RAD,
+        thighSwingAmpRad: 28.0 * DEG2RAD,
+        kneeBaseRad: -20.0 * DEG2RAD,
+        kneeSwingAddRad: -18.0 * DEG2RAD,
+        ankleBaseRad: 0.0 * DEG2RAD,
 
         kneeLocalY: -0.365,
         ankleLocalY: -0.345,
-        crouchHipDelta: -10.0 * DEG2RAD,
-        crouchKneeDelta: 16.0 * DEG2RAD,
-        crouchAnkleDelta: -3.0 * DEG2RAD,
+        crouchHipDelta: 12.0 * DEG2RAD,
+        crouchKneeDelta: -18.0 * DEG2RAD,
+        crouchAnkleDelta: 0.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
         fireKickDecay: 20.0,
@@ -346,11 +346,10 @@
                 if (!legPivot) return;
                 const rig = ensureLegRig(THREE, legPivot, name);
 
-                // 正弦擺動：往前抬（-Z）為負 X，往後擺（+Z）為正 X
                 const swingSin = Math.sin(st.phase + phaseOffset) * st.moveBlend;
-                let hipPitch = baseHip - swingSin * swingAmp;
-                let kneePitch = baseKnee + Math.max(0.0, -swingSin) * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
-                let anklePitch = baseAnkle + swingSin * 0.08;
+                let hipPitch = baseHip + swingSin * swingAmp;
+                let kneePitch = baseKnee + Math.min(0.0, swingSin) * Math.abs(IK_CONFIG.kneeSwingAddRad) * st.moveBlend;
+                let anklePitch = baseAnkle - swingSin * 0.08;
                 let rollZ = 0.0;
 
                 if (loc.isCrab && st.crabBlend > 0.05) {
@@ -368,21 +367,21 @@
                             : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     }
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
-                    hipPitch = baseHip + swingSin * swingAmp * 0.7 - gait.rearProbe * 0.08;
-                    kneePitch = baseKnee + gait.swingArc * 0.14;
+                    hipPitch = baseHip - swingSin * swingAmp * 0.7 + gait.rearProbe * 0.08;
+                    kneePitch = baseKnee - gait.swingArc * 0.14;
                 }
 
                 legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, legAlpha);
                 legPivot.rotation.z = lerpNum(legPivot.rotation.z, rollZ, legAlpha);
 
                 if (rig.hip) {
-                    rig.hip.rotation.x = lerpNum(rig.hip.rotation.x, clampNum(hipPitch, -1.25, 0.75), legAlpha);
+                    rig.hip.rotation.x = lerpNum(rig.hip.rotation.x, clampNum(hipPitch, -0.75, 1.25), legAlpha);
                 }
                 if (rig.knee) {
-                    rig.knee.rotation.x = lerpNum(rig.knee.rotation.x, clampNum(kneePitch, 0.0, 1.35), legAlpha);
+                    rig.knee.rotation.x = lerpNum(rig.knee.rotation.x, clampNum(kneePitch, -1.35, 0.2), legAlpha);
                 }
                 if (rig.ankle) {
-                    rig.ankle.rotation.x = lerpNum(rig.ankle.rotation.x, clampNum(anklePitch, -0.5, 0.6), legAlpha);
+                    rig.ankle.rotation.x = lerpNum(rig.ankle.rotation.x, clampNum(anklePitch, -0.6, 0.5), legAlpha);
                 }
             };
 
