@@ -571,6 +571,62 @@
             }
         }
 
+        // [27_enemy_upper_lower_ik 批次姿態與 IK 上下文組裝]
+        _updateEnemyUpperLowerIK(dt, playerCtx) {
+            const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+            if (!ikMod || typeof ikMod.updateBatch !== 'function' || !meshMgr || typeof meshMgr.getAllSoldiers !== 'function') {
+                return;
+            }
+
+            const soldiers = meshMgr.getAllSoldiers();
+            if (!Array.isArray(soldiers) || soldiers.length === 0) return;
+
+            const aimTarget = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
+            const contextsById = new Map();
+
+            for (let i = 0; i < soldiers.length; i = i + 1) {
+                const s = soldiers[i];
+                if (!s || s.alive === false || !s.id) continue;
+
+                const vel = this._resolveEntityVel(s);
+                let moveSpeed = typeof s.moveSpeed === 'number' ? s.moveSpeed : 0;
+                if (vel && typeof vel.x === 'number' && typeof vel.z === 'number') {
+                    const horiz = Math.hypot(vel.x, vel.z);
+                    if (horiz > moveSpeed) moveSpeed = horiz;
+                }
+
+                const aiMod = TacticalWarfare.EnemyTacticalAI;
+                let aiState = null;
+                if (aiMod) {
+                    if (typeof aiMod.getEnemyState === 'function') {
+                        aiState = aiMod.getEnemyState(s.id);
+                    } else if (aiMod.states && typeof aiMod.states.get === 'function') {
+                        aiState = aiMod.states.get(s.id);
+                    } else if (aiMod.enemies && typeof aiMod.enemies.get === 'function') {
+                        aiState = aiMod.enemies.get(s.id);
+                    }
+                }
+
+                const hasTarget = Boolean(
+                    aimTarget &&
+                    (aiState ? (aiState.hasTarget !== false && aiState.alerted !== false) : true)
+                );
+
+                contextsById.set(s.id, {
+                    id: s.id,
+                    moveSpeed: moveSpeed,
+                    moveVelocity: vel,
+                    isCrouching: Boolean(s.isCrouching || (aiState && aiState.isCrouching)),
+                    isSliding: Boolean(s.isSliding || (aiState && aiState.isSliding)),
+                    hasTarget: hasTarget,
+                    aimTarget: hasTarget ? aimTarget : null
+                });
+            }
+
+            ikMod.updateBatch(dt, contextsById);
+        }
+
         _syncMapForCurrentState(force) {
             const bldgMod = TacticalWarfare.MapBuildings;
             const terrainMod = TacticalWarfare.MapTerrainGround;
@@ -1909,6 +1965,9 @@
                     if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.update === 'function') {
                         TacticalWarfare.EnemySoldierMesh.update(dt);
                     }
+
+                    // [27_enemy_upper_lower_ik 批次姿態與 IK 更新]
+                    this._updateEnemyUpperLowerIK(dt, playerCtx);
 
                     this._resolveCharacterEntityCollisions(moveRes);
 
