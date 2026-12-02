@@ -581,19 +581,13 @@
 
             const aimTarget = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
             const contextsById = new Map();
+            const aiMod = TacticalWarfare.EnemyTacticalAI;
+            const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
 
             for (let i = 0; i < soldiers.length; i = i + 1) {
                 const s = soldiers[i];
                 if (!s || s.alive === false || !s.id) continue;
 
-                const vel = this._resolveEntityVel(s);
-                let moveSpeed = typeof s.moveSpeed === 'number' ? s.moveSpeed : 0;
-                if (vel && typeof vel.x === 'number' && typeof vel.z === 'number') {
-                    const horiz = Math.hypot(vel.x, vel.z);
-                    if (horiz > moveSpeed) moveSpeed = horiz;
-                }
-
-                const aiMod = TacticalWarfare.EnemyTacticalAI;
                 let aiState = null;
                 if (aiMod) {
                     if (typeof aiMod.getEnemyState === 'function') {
@@ -605,6 +599,34 @@
                     }
                 }
 
+                let locoState = null;
+                if (locoMod) {
+                    if (typeof locoMod.getEnemyState === 'function') {
+                        locoState = locoMod.getEnemyState(s.id);
+                    } else if (locoMod.states && typeof locoMod.states.get === 'function') {
+                        locoState = locoMod.states.get(s.id);
+                    } else if (locoMod.enemies && typeof locoMod.enemies.get === 'function') {
+                        locoState = locoMod.enemies.get(s.id);
+                    }
+                }
+
+                const rawVel = this._resolveEntityVel(s)
+                    || (locoState && (locoState.velocity || locoState.vel))
+                    || (aiState && (aiState.velocity || aiState.vel))
+                    || null;
+
+                let moveSpeed = typeof s.moveSpeed === 'number' ? s.moveSpeed : 0;
+                if (locoState && typeof locoState.speed === 'number' && locoState.speed > moveSpeed) {
+                    moveSpeed = locoState.speed;
+                }
+                if (aiState && typeof aiState.speed === 'number' && aiState.speed > moveSpeed) {
+                    moveSpeed = aiState.speed;
+                }
+                if (rawVel && typeof rawVel.x === 'number' && typeof rawVel.z === 'number') {
+                    const horiz = Math.hypot(rawVel.x, rawVel.z);
+                    if (horiz > moveSpeed) moveSpeed = horiz;
+                }
+
                 const hasTarget = Boolean(
                     aimTarget &&
                     (aiState ? (aiState.hasTarget !== false && aiState.alerted !== false) : true)
@@ -613,9 +635,17 @@
                 contextsById.set(s.id, {
                     id: s.id,
                     moveSpeed: moveSpeed,
-                    moveVelocity: vel,
-                    isCrouching: Boolean(s.isCrouching || (aiState && aiState.isCrouching)),
-                    isSliding: Boolean(s.isSliding || (aiState && aiState.isSliding)),
+                    moveVelocity: rawVel,
+                    isCrouching: Boolean(
+                        s.isCrouching ||
+                        (aiState && aiState.isCrouching) ||
+                        (locoState && locoState.isCrouching)
+                    ),
+                    isSliding: Boolean(
+                        s.isSliding ||
+                        (aiState && aiState.isSliding) ||
+                        (locoState && locoState.isSliding)
+                    ),
                     hasTarget: hasTarget,
                     aimTarget: hasTarget ? aimTarget : null
                 });
@@ -1601,6 +1631,10 @@
 
             if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
                 TacticalWarfare.PlayerMovement.resetToSpawn();
+            }
+
+            if (TacticalWarfare.EnemyTacticalAI && !TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
+                TacticalWarfare.EnemyTacticalAI.upperLowerIK = TacticalWarfare.EnemyUpperLowerIK;
             }
 
             if (isFiringRange) {
