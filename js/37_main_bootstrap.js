@@ -641,11 +641,11 @@
                     || (aiState && (aiState.velocity || aiState.vel))
                     || null;
 
-                let moveSpeed = typeof s.moveSpeed === 'number' ? s.moveSpeed : 0;
-                if (locoState && typeof locoState.speed === 'number' && locoState.speed > moveSpeed) {
+                let moveSpeed = typeof s.moveSpeed === 'number' && !Number.isNaN(s.moveSpeed) ? s.moveSpeed : 0;
+                if (locoState && typeof locoState.speed === 'number' && !Number.isNaN(locoState.speed) && locoState.speed > moveSpeed) {
                     moveSpeed = locoState.speed;
                 }
-                if (aiState && typeof aiState.speed === 'number' && aiState.speed > moveSpeed) {
+                if (aiState && typeof aiState.speed === 'number' && !Number.isNaN(aiState.speed) && aiState.speed > moveSpeed) {
                     moveSpeed = aiState.speed;
                 }
                 if (rawVel && typeof rawVel.x === 'number' && typeof rawVel.z === 'number') {
@@ -659,14 +659,14 @@
                     (aiState && (aiState.isMoving || aiState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = 2.4;
+                    moveSpeed = 2.6;
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
                     ? s.rootGroup.rotation.y
                     : (typeof s.yaw === 'number' ? s.yaw : 0);
 
-                if (!rawVel && moveSpeed > 0.05) {
+                if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
                     rawVel = {
                         x: -Math.sin(yaw) * moveSpeed,
                         z: -Math.cos(yaw) * moveSpeed
@@ -683,6 +683,7 @@
                     yaw: yaw,
                     moveSpeed: moveSpeed,
                     moveVelocity: rawVel,
+                    isMoving: movingFlag || moveSpeed > 0.08,
                     isCrouching: Boolean(
                         s.isCrouching ||
                         (aiState && aiState.isCrouching) ||
