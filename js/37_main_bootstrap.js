@@ -357,7 +357,7 @@
             if (!pos || !Array.isArray(boxes) || boxes.length === 0) return false;
             let moved = false;
             const feetY = typeof pos.y === 'number' ? pos.y : 0;
-            const topY = feetY + (height || 1.98);
+            const topY = feetY + (height || 1.72);
 
             for (let pass = 0; pass < 2; pass = pass + 1) {
                 for (let i = 0; i < boxes.length; i = i + 1) {
@@ -423,7 +423,7 @@
         _resolveObstacleCollisionForPos(phys, pos, vel, radius, height, boxes) {
             if (!phys && !boxes) return false;
             let adjusted = false;
-            const charHeight = height || 1.98;
+            const charHeight = height || 1.72;
 
             if (phys) {
                 if (typeof phys.resolveCircleObstacles === 'function') {
@@ -560,7 +560,7 @@
                         }
                     }
 
-                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.98, boxes);
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.72, boxes);
                     const curBY = typeof posB.y === 'number' ? posB.y : 0;
                     if (obsB || posB.x !== prevBX || posB.z !== prevBZ || curBY !== prevBY) {
                         anyEnemyMoved = true;
@@ -569,7 +569,7 @@
                     }
                 }
 
-                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.98, boxes);
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.72, boxes);
                 const curAY = typeof posA.y === 'number' ? posA.y : 0;
                 if (obsA || posA.x !== prevAX || posA.z !== prevAZ || curAY !== prevAY) {
                     anyEnemyMoved = true;
@@ -662,10 +662,11 @@
                     moveSpeed = 2.4;
                 }
 
+                const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
+                    ? s.rootGroup.rotation.y
+                    : (typeof s.yaw === 'number' ? s.yaw : 0);
+
                 if (!rawVel && moveSpeed > 0.05) {
-                    const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
-                        ? s.rootGroup.rotation.y
-                        : (typeof s.yaw === 'number' ? s.yaw : 0);
                     rawVel = {
                         x: -Math.sin(yaw) * moveSpeed,
                         z: -Math.cos(yaw) * moveSpeed
@@ -679,6 +680,7 @@
 
                 contextsById.set(s.id, {
                     id: s.id,
+                    yaw: yaw,
                     moveSpeed: moveSpeed,
                     moveVelocity: rawVel,
                     isCrouching: Boolean(
@@ -691,12 +693,32 @@
                         (aiState && aiState.isSliding) ||
                         (locoState && locoState.isSliding)
                     ),
+                    isPeeking: Boolean(
+                        s.isPeeking ||
+                        (aiState && (aiState.isPeeking || aiState.peek)) ||
+                        (locoState && (locoState.isPeeking || locoState.peek))
+                    ),
+                    peekSide: typeof s.peekSide === 'number'
+                        ? s.peekSide
+                        : ((aiState && typeof aiState.peekSide === 'number') ? aiState.peekSide : 1),
+                    nvgDeployed: Boolean(
+                        s.nvgDeployed ||
+                        (aiState && aiState.nvgDeployed) ||
+                        (locoState && locoState.nvgDeployed)
+                    ),
                     hasTarget: hasTarget,
                     aimTarget: hasTarget ? aimTarget : null
                 });
             }
 
             ikMod.updateBatch(dt, contextsById);
+
+            for (let i = 0; i < soldiers.length; i = i + 1) {
+                const s = soldiers[i];
+                if (s && s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
+                    s.rootGroup.updateMatrixWorld(true);
+                }
+            }
         }
 
         _syncMapForCurrentState(force) {
@@ -1221,8 +1243,13 @@
                             const vol = typeof s.getHitVolumes === 'function' ? s.getHitVolumes() : null;
                             const pos = vol && vol.position ? vol.position : s.position;
                             if (!pos) continue;
-                            const head = vol && vol.head ? vol.head : { x: pos.x, y: pos.y + 1.65, z: pos.z, radius: 0.22 };
-                            const torso = vol && vol.torso ? vol.torso : { minY: pos.y + 0.15, maxY: pos.y + 1.48, radius: 0.50 };
+                            const lowStanceDrop = s.isCrouching ? -0.32 : -0.16;
+                            const head = vol && vol.head
+                                ? vol.head
+                                : { x: pos.x, y: pos.y + 1.65 + lowStanceDrop, z: pos.z - 0.03, radius: 0.21 };
+                            const torso = vol && vol.torso
+                                ? vol.torso
+                                : { minY: pos.y + 0.10, maxY: pos.y + 1.46 + lowStanceDrop, radius: 0.50 };
                             const r = Math.max(torso.radius || 0.50, 0.48);
                             out.push({
                                 zone: 'head',
@@ -1583,7 +1610,7 @@
                     const s = soldiers[i];
                     if (!s || !s.alive || !s.position) continue;
                     const dx = s.position.x - pos.x;
-                    const dy = (s.position.y + 1.0) - pos.y;
+                    const dy = (s.position.y + 0.85) - pos.y;
                     const dz = s.position.z - pos.z;
                     const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
                     if (dist <= blastRadius) {
@@ -1595,7 +1622,7 @@
                                 enemyId: s.id,
                                 damage: dmg,
                                 isHeadshot: false,
-                                point: { x: s.position.x, y: s.position.y + 1.0, z: s.position.z },
+                                point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
                                 distance: dist,
                                 weaponId: 'GRENADE'
                             });
