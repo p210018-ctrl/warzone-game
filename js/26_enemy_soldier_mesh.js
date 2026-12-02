@@ -2,7 +2,7 @@
  * ============================================================================
  * 26_enemy_soldier_mesh.js
  * FMA 頭盔全配件（側導軌/電筒/線材/電池包/雙筒夜視儀）、前後相連戰術背心、
- * 一體化戰術腰掛與貼合肩甲重做版（骨架與外觀同步層）
+ * 一體化戰術腰掛與貼合肩甲重做版（骨架與外觀同步層 + 分段大腿/小腿關節）
  * ============================================================================
  */
 (function (global) {
@@ -1267,9 +1267,9 @@
         };
     }
 
-    function buildCompleteCombatBoot(ThreeMod, legPivot, g, m) {
+    function buildCompleteCombatBoot(ThreeMod, shinGroup, g, m) {
         const bootRoot = new ThreeMod.Group();
-        bootRoot.position.set(0, -0.71, 0);
+        bootRoot.position.set(0, -0.34, 0);
 
         const outsole = new ThreeMod.Mesh(g.bootOutsoleGeo, m.bootSole);
         outsole.position.set(0, -0.046, 0);
@@ -1305,7 +1305,7 @@
             bootRoot.add(lace);
         }
 
-        legPivot.add(bootRoot);
+        shinGroup.add(bootRoot);
         return bootRoot;
     }
 
@@ -1741,7 +1741,7 @@
                 bGroup.add(flap);
             }
 
-            // --- 2. FMA 戰術頭盔全配件（側導軌、導軌電筒、通訊電線、電池包、雙筒夜視儀） ---
+            // --- 2. FMA 戰術頭盔全配件 ---
             this.headGroup = new THREE.Group();
             this.headGroup.position.set(0, SOLDIER_SPECS.headCenterY, 0);
             this.bodyPivot.add(this.headGroup);
@@ -1938,7 +1938,7 @@
             );
             this.headGroup.add(commsCord);
 
-            // --- 3. 武器、貼合肩甲與連續關節手臂（槍托抵肩口向外撐出、右手握把、左手托護木） ---
+            // --- 3. 武器、貼合肩甲與連續關節手臂 ---
             const rShoulderPos = new THREE.Vector3(0.228, 1.345, 0.015);
             const lShoulderPos = new THREE.Vector3(-0.228, 1.345, 0.015);
             const rUpperLen = 0.25;
@@ -2030,7 +2030,6 @@
             rHandJoint.position.copy(rHandLocal);
             rElbowJoint.add(rHandJoint);
 
-            // 修正右手掌角度，避免向上翻飛
             const rHand = buildSculptedHand(THREE, rHandJoint, 1, g, m, 0.96);
             rHand.name = 'RightHandMesh';
             rHand.rotation.set(0.18, -0.06, -0.08);
@@ -2104,74 +2103,91 @@
             lHandJoint.position.copy(lHandLocal);
             lElbowJoint.add(lHandJoint);
 
-            // 修正左手掌角度，避免向上翻飛
             const lHand = buildSculptedHand(THREE, lHandJoint, -1, g, m, 0.92);
             lHand.name = 'LeftHandMesh';
             lHand.rotation.set(0.22, 0.10, 0.08);
 
-            // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
+            // --- 4. 腿分兩部分：大腿段（thighGroup）＋ 小腿段（shinGroup 接於膝蓋處，呈現 95° 折角） ---
+            // 左腿：髖關節 -> 大腿段 -> 膝關節 -> 小腿段 + 作戰靴
             this.leftLegPivot = new THREE.Group();
             this.leftLegPivot.name = 'LeftLegPivot';
             this.leftLegPivot.position.set(-0.116, 0.81, 0);
 
+            this.leftThighGroup = new THREE.Group();
+            this.leftThighGroup.name = 'LeftThighGroup';
+            this.leftLegPivot.add(this.leftThighGroup);
+
             const lThighMesh = new THREE.Mesh(g.lThighGeo, m.uniform);
             lThighMesh.name = 'LeftThighMesh';
             lThighMesh.castShadow = true;
-            this.leftLegPivot.add(lThighMesh);
+            this.leftThighGroup.add(lThighMesh);
+
+            this.leftKneePivot = new THREE.Group();
+            this.leftKneePivot.name = 'LeftKneePivot';
+            this.leftKneePivot.position.set(0, -0.37, 0);
+            this.leftThighGroup.add(this.leftKneePivot);
 
             const lKneeTrans = new THREE.Mesh(g.kneeTransitionGeo, m.uniform);
-            lKneeTrans.position.set(0, -0.365, -0.004);
-            this.leftLegPivot.add(lKneeTrans);
+            lKneeTrans.position.set(0, 0.005, -0.004);
+            this.leftKneePivot.add(lKneeTrans);
 
             const lKneeCap = new THREE.Mesh(g.kneeCapGeo, m.armorTan);
-            lKneeCap.position.set(0, -0.365, -0.008);
-            this.leftLegPivot.add(lKneeCap);
+            lKneeCap.position.set(0, 0.005, -0.008);
+            this.leftKneePivot.add(lKneeCap);
 
             const lKneeStrap = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.068, 0.064, 0.016, 16),
                 m.pouchDark
             );
-            lKneeStrap.position.set(0, -0.365, -0.004);
-            this.leftLegPivot.add(lKneeStrap);
+            lKneeStrap.position.set(0, 0.005, -0.004);
+            this.leftKneePivot.add(lKneeStrap);
+
+            this.leftShinGroup = new THREE.Group();
+            this.leftShinGroup.name = 'LeftShinGroup';
+            this.leftKneePivot.add(this.leftShinGroup);
 
             const lShinMesh = new THREE.Mesh(g.lShinGeo, m.uniform);
             lShinMesh.name = 'LeftShinMesh';
-            lShinMesh.position.set(0, -0.37, 0);
             lShinMesh.castShadow = true;
-            this.leftLegPivot.add(lShinMesh);
+            this.leftShinGroup.add(lShinMesh);
 
-            buildCompleteCombatBoot(THREE, this.leftLegPivot, g, m);
+            buildCompleteCombatBoot(THREE, this.leftShinGroup, g, m);
             this.bodyPivot.add(this.leftLegPivot);
 
+            // 右腿：髖關節 -> 大腿段（含快拔槍套） -> 膝關節 -> 小腿段 + 作戰靴
             this.rightLegPivot = new THREE.Group();
             this.rightLegPivot.name = 'RightLegPivot';
             this.rightLegPivot.position.set(0.116, 0.81, 0);
 
+            this.rightThighGroup = new THREE.Group();
+            this.rightThighGroup.name = 'RightThighGroup';
+            this.rightLegPivot.add(this.rightThighGroup);
+
             const rThighMesh = new THREE.Mesh(g.rThighGeo, m.uniform);
             rThighMesh.name = 'RightThighMesh';
             rThighMesh.castShadow = true;
-            this.rightLegPivot.add(rThighMesh);
+            this.rightThighGroup.add(rThighMesh);
 
             const dropStrap = new THREE.Mesh(
                 new THREE.BoxGeometry(0.026, 0.135, 0.014),
                 m.armorTan
             );
             dropStrap.position.set(0.088, -0.055, -0.01);
-            this.rightLegPivot.add(dropStrap);
+            this.rightThighGroup.add(dropStrap);
 
             const thighStrapTop = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.086, 0.086, 0.016, 18),
                 m.pouchDark
             );
             thighStrapTop.position.set(0, -0.145, 0);
-            this.rightLegPivot.add(thighStrapTop);
+            this.rightThighGroup.add(thighStrapTop);
 
             const thighStrapBot = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.082, 0.082, 0.016, 18),
                 m.pouchDark
             );
             thighStrapBot.position.set(0, -0.225, 0);
-            this.rightLegPivot.add(thighStrapBot);
+            this.rightThighGroup.add(thighStrapBot);
 
             const holsterMount = new THREE.Mesh(
                 new THREE.BoxGeometry(0.036, 0.145, 0.095),
@@ -2179,7 +2195,7 @@
             );
             holsterMount.position.set(0.088, -0.175, -0.01);
             holsterMount.castShadow = true;
-            this.rightLegPivot.add(holsterMount);
+            this.rightThighGroup.add(holsterMount);
 
             const holsterShell = new THREE.Mesh(
                 new THREE.BoxGeometry(0.042, 0.125, 0.072),
@@ -2187,7 +2203,7 @@
             );
             holsterShell.position.set(0.102, -0.185, -0.01);
             holsterShell.castShadow = true;
-            this.rightLegPivot.add(holsterShell);
+            this.rightThighGroup.add(holsterShell);
 
             const sidearmGrip = new THREE.Mesh(
                 new THREE.BoxGeometry(0.026, 0.065, 0.032),
@@ -2195,30 +2211,38 @@
             );
             sidearmGrip.position.set(0.102, -0.115, 0.012);
             sidearmGrip.rotation.x = 0.25;
-            this.rightLegPivot.add(sidearmGrip);
+            this.rightThighGroup.add(sidearmGrip);
+
+            this.rightKneePivot = new THREE.Group();
+            this.rightKneePivot.name = 'RightKneePivot';
+            this.rightKneePivot.position.set(0, -0.37, 0);
+            this.rightThighGroup.add(this.rightKneePivot);
 
             const rKneeTrans = new THREE.Mesh(g.kneeTransitionGeo, m.uniform);
-            rKneeTrans.position.set(0, -0.365, -0.004);
-            this.rightLegPivot.add(rKneeTrans);
+            rKneeTrans.position.set(0, 0.005, -0.004);
+            this.rightKneePivot.add(rKneeTrans);
 
             const rKneeCap = new THREE.Mesh(g.kneeCapGeo, m.armorTan);
-            rKneeCap.position.set(0, -0.365, -0.008);
-            this.rightLegPivot.add(rKneeCap);
+            rKneeCap.position.set(0, 0.005, -0.008);
+            this.rightKneePivot.add(rKneeCap);
 
             const rKneeStrap = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.068, 0.064, 0.016, 16),
                 m.pouchDark
             );
-            rKneeStrap.position.set(0, -0.365, -0.004);
-            this.rightLegPivot.add(rKneeStrap);
+            rKneeStrap.position.set(0, 0.005, -0.004);
+            this.rightKneePivot.add(rKneeStrap);
+
+            this.rightShinGroup = new THREE.Group();
+            this.rightShinGroup.name = 'RightShinGroup';
+            this.rightKneePivot.add(this.rightShinGroup);
 
             const rShinMesh = new THREE.Mesh(g.rShinGeo, m.uniform);
             rShinMesh.name = 'RightShinMesh';
-            rShinMesh.position.set(0, -0.37, 0);
             rShinMesh.castShadow = true;
-            this.rightLegPivot.add(rShinMesh);
+            this.rightShinGroup.add(rShinMesh);
 
-            buildCompleteCombatBoot(THREE, this.rightLegPivot, g, m);
+            buildCompleteCombatBoot(THREE, this.rightShinGroup, g, m);
             this.bodyPivot.add(this.rightLegPivot);
 
             this._flashTargets = [
@@ -2227,7 +2251,9 @@
                 { mesh: this.headMesh, origMat: m.balaclava },
                 { mesh: helmetMesh, origMat: m.helmet },
                 { mesh: lThighMesh, origMat: m.uniform },
-                { mesh: rThighMesh, origMat: m.uniform }
+                { mesh: rThighMesh, origMat: m.uniform },
+                { mesh: lShinMesh, origMat: m.uniform },
+                { mesh: rShinMesh, origMat: m.uniform }
             ];
         }
 
@@ -2277,10 +2303,6 @@
             }
         }
 
-        /**
-         * 同步根節點位置/朝向、受擊閃爍、死亡倒地與夜視儀展開；
-         * 全身步態、骨盆、上下半身與四肢關節由 27_enemy_upper_lower_ik.js 統一驅動。
-         */
         update(deltaTime, moveSpeed) {
             const dt = clampNum(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
             this.moveSpeed = typeof moveSpeed === 'number' && !Number.isNaN(moveSpeed) ? moveSpeed : 0;
@@ -2324,7 +2346,7 @@
         }
 
         getHitVolumes() {
-            const crouchOffset = this.isCrouching ? -0.32 : 0;
+            const crouchOffset = this.isCrouching ? -0.32 : -0.14;
             const peekX = this.position.x + (this.peekSide >= 0 ? 1 : -1) * 0.12 * this._peekBlend;
             return {
                 id: this.id,
@@ -2338,7 +2360,7 @@
                     radius: SOLDIER_SPECS.headRadius
                 },
                 torso: {
-                    minY: this.position.y + 0.15,
+                    minY: this.position.y + 0.12,
                     maxY: this.position.y + 1.48 + crouchOffset,
                     radius: SOLDIER_SPECS.radius
                 }
