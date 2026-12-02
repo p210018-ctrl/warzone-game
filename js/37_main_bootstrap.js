@@ -569,7 +569,6 @@
             }
         }
 
-        // [27_enemy_upper_lower_ik 步態、上臂/前臂與大腿/小腿獨立關節批次更新]
         _updateEnemyUpperLowerIK(dt, playerCtx) {
             const ikMod = TacticalWarfare.EnemyUpperLowerIK;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
