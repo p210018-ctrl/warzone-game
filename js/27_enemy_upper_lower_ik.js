@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * 27_enemy_upper_lower_ik.js
- * 敵軍骨骼關節解耦、手掌前臂連接對齊、戰術步態/蹲行/螃蟹步與非打斷受擊回饋
+ * 敵軍骨骼關節解耦、手掌前臂嚴格連接、戰術步態/蹲行/螃蟹步與非打斷受擊回饋
  * ============================================================================
  */
 (function (global) {
@@ -16,32 +16,32 @@
     const EventBus = TacticalWarfare.EventBus;
 
     const GAIT_IK_CONFIG = Object.freeze({
-        // 上半身與瞄準限制
+        // 瞄準與上半身轉向限制
         maxTorsoYaw: 0.85,
         maxHeadYaw: 0.56,
         minAimPitch: -0.75,
         maxAimPitch: 0.75,
         torsoPitchRatio: 0.22,
         headPitchRatio: 0.68,
-        aimSmoothSpeed: 14.5,
-        lowerTurnSpeed: 12.5,
+        aimSmoothSpeed: 15.0,
 
-        // 肢體長度與關節慣性
+        // 肢體尺寸與關節解耦慣性
         upperArmLen: 0.25,
         foreArmLen: 0.23,
-        shoulderBobScale: 0.018,
+        maxLimbOffsetFromPivot: 0.42,
+        shoulderWeightBobAmp: 0.024,
         forearmLagSpeed: 8.5,
-        forearmRecoilLag: 0.14,
+        forearmLagDecay: 12.0,
 
-        // 下半身與步態
-        pelvisSwayYaw: 0.065,
-        pelvisSwayRoll: 0.045,
-        pelvisBobAmp: 0.024,
-        crouchPelvisDrop: -0.34,
+        // 下半身與戰術步態
+        pelvisSwayYaw: 0.085,
+        pelvisSwayRoll: 0.065,
+        pelvisStepBobAmp: 0.032,
+        crouchPelvisDrop: -0.36,
         slidePelvisDrop: -0.22,
-        crabStrideAmp: 0.36,
-        backstepStrideScale: 0.72,
-        backstepCadenceBoost: 1.24,
+        crabStepAmp: 0.42,
+        backstepCadenceBoost: 1.28,
+        backstepStrideScale: 0.68,
 
         // 開火後座與受擊抽動
         fireKickStrength: 0.24,
@@ -82,20 +82,20 @@
     function solveTwoBoneArmIK(THREE, rootPos, targetPos, len1, len2, poleHintVec) {
         const toTarget = new THREE.Vector3().subVectors(targetPos, rootPos);
         const rawDist = toTarget.length();
-        const minReach = Math.max(0.02, Math.abs(len1 - len2) + 0.02);
-        const maxReach = Math.max(minReach + 0.02, (len1 + len2) * 0.994);
+        const minReach = Math.max(0.03, Math.abs(len1 - len2) + 0.025);
+        const maxReach = Math.max(minReach + 0.03, (len1 + len2) * 0.99);
         const dist = clamp(rawDist, minReach, maxReach);
 
         const dir = rawDist > 1e-6
             ? toTarget.clone().multiplyScalar(1 / rawDist)
             : new THREE.Vector3(0, 0, -1);
 
-        const cosShoulder = clamp(
+        const cosA = clamp(
             (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist),
             -1,
             1
         );
-        const shoulderAngle = Math.acos(cosShoulder);
+        const shoulderAngle = Math.acos(cosA);
 
         const pole = poleHintVec
             ? poleHintVec.clone().normalize()
@@ -121,7 +121,7 @@
     }
 
     /**
-     * 解析手臂節點（上臂、前臂、手掌/手腕）並確保手掌與前臂末端連接
+     * 找出手臂階層中的上臂、前臂與手掌/手腕節點
      */
     function resolveArmHierarchy(pivot) {
         if (!pivot) {
@@ -133,28 +133,30 @@
         let hand = pivot.handGroup || pivot.handMesh || pivot.wristGroup || null;
 
         if ((!upper || !fore || !hand) && Array.isArray(pivot.children)) {
-            const limbNodes = [];
+            const directChildren = [];
             for (let i = 0; i < pivot.children.length; i = i + 1) {
                 const ch = pivot.children[i];
                 if (!ch || (ch.userData && ch.userData.isIkIgnore)) continue;
-                limbNodes.push(ch);
+                directChildren.push(ch);
             }
 
-            if (!upper && limbNodes[0]) upper = limbNodes[0];
+            if (!upper && directChildren[0]) {
+                upper = directChildren[0];
+            }
 
             if (upper && Array.isArray(upper.children)) {
                 for (let j = 0; j < upper.children.length; j = j + 1) {
                     const uChild = upper.children[j];
                     if (!uChild || (uChild.userData && uChild.userData.isIkIgnore)) continue;
-                    const n = String(uChild.name || '').toLowerCase();
-                    if (!fore && (n.indexOf('fore') !== -1 || n.indexOf('lower') !== -1 || n.indexOf('elbow') !== -1)) {
+                    const name = String(uChild.name || '').toLowerCase();
+                    if (!fore && (name.indexOf('fore') !== -1 || name.indexOf('lower') !== -1 || name.indexOf('elbow') !== -1)) {
                         fore = uChild;
-                    } else if (!hand && (n.indexOf('hand') !== -1 || n.indexOf('palm') !== -1 || n.indexOf('wrist') !== -1)) {
+                    } else if (!hand && (name.indexOf('hand') !== -1 || name.indexOf('palm') !== -1 || name.indexOf('wrist') !== -1)) {
                         hand = uChild;
                     }
                 }
-                if (!fore && limbNodes[1]) {
-                    fore = limbNodes[1];
+                if (!fore && directChildren[1]) {
+                    fore = directChildren[1];
                 }
             }
 
@@ -162,20 +164,23 @@
                 for (let k = 0; k < fore.children.length; k = k + 1) {
                     const fChild = fore.children[k];
                     if (!fChild || (fChild.userData && fChild.userData.isIkIgnore)) continue;
-                    const fn = String(fChild.name || '').toLowerCase();
-                    if (fn.indexOf('hand') !== -1 || fn.indexOf('palm') !== -1 || fn.indexOf('wrist') !== -1 || k === fore.children.length - 1) {
+                    const fName = String(fChild.name || '').toLowerCase();
+                    if (fName.indexOf('hand') !== -1 || fName.indexOf('palm') !== -1 || fName.indexOf('wrist') !== -1) {
                         hand = fChild;
                         break;
                     }
                 }
+                if (!hand && fore.children.length > 0) {
+                    hand = fore.children[fore.children.length - 1];
+                }
             }
 
             if (!hand) {
-                for (let m = 0; m < limbNodes.length; m = m + 1) {
-                    const candidate = limbNodes[m];
+                for (let m = 0; m < directChildren.length; m = m + 1) {
+                    const candidate = directChildren[m];
                     if (candidate !== upper && candidate !== fore) {
-                        const cn = String(candidate.name || '').toLowerCase();
-                        if (cn.indexOf('hand') !== -1 || cn.indexOf('palm') !== -1 || cn.indexOf('wrist') !== -1) {
+                        const cName = String(candidate.name || '').toLowerCase();
+                        if (cName.indexOf('hand') !== -1 || cName.indexOf('palm') !== -1 || cName.indexOf('wrist') !== -1) {
                             hand = candidate;
                             break;
                         }
@@ -188,73 +193,91 @@
     }
 
     /**
-     * 確保手掌/手腕位於前臂末端並對齊握把/護木目標點，消除手掌與手臂分開
+     * 安全地將上臂、前臂與手掌連接在一起，嚴格限制位移範圍防止飛天脫節
      */
-    function connectHandToForearmAndTarget(THREE, pivot, parts, solved, handTargetLocal, foreLen) {
+    function applyConnectedArmIK(THREE, pivot, parts, solved, handTargetInPivot) {
         if (!pivot || !parts || !parts.upper) return;
 
         const downVec = new THREE.Vector3(0, -1, 0);
+        const upperLen = GAIT_IK_CONFIG.upperArmLen;
+        const foreLen = GAIT_IK_CONFIG.foreArmLen;
+        const maxClampRadius = GAIT_IK_CONFIG.maxLimbOffsetFromPivot;
+
+        // 1. 上臂方向更新
         parts.upper.quaternion.setFromUnitVectors(downVec, solved.upperDir);
         parts.upper.updateMatrixWorld(true);
 
-        const elbowPosInPivot = pivot.worldToLocal(
-            parts.upper.localToWorld(new THREE.Vector3(0, -foreLen * (GAIT_IK_CONFIG.upperArmLen / GAIT_IK_CONFIG.foreArmLen), 0))
+        // 2. 前臂連接到上臂末端（手肘位置）
+        const elbowInPivot = pivot.worldToLocal(
+            parts.upper.localToWorld(new THREE.Vector3(0, -upperLen, 0))
         );
+        elbowInPivot.clampLength(0, maxClampRadius);
 
         if (parts.fore) {
             if (parts.fore.parent !== pivot) {
-                parts.fore.position.copy(elbowPosInPivot);
+                parts.fore.position.copy(elbowInPivot);
             }
-            const foreInPivotDir = new THREE.Vector3().subVectors(solved.targetPos, elbowPosInPivot);
-            if (foreInPivotDir.lengthSq() < 1e-6) {
-                foreInPivotDir.copy(solved.foreDir);
+            const foreVec = new THREE.Vector3().subVectors(solved.targetPos, elbowInPivot);
+            if (foreVec.lengthSq() < 1e-6) {
+                foreVec.copy(solved.foreDir);
             } else {
-                foreInPivotDir.normalize();
+                foreVec.normalize();
             }
 
             if (parts.fore.parent === pivot) {
-                parts.fore.quaternion.setFromUnitVectors(downVec, foreInPivotDir);
+                parts.fore.quaternion.setFromUnitVectors(downVec, foreVec);
             } else {
-                const foreWorldDir = pivot.localToWorld(foreInPivotDir.clone()).sub(pivot.localToWorld(elbowPosInPivot.clone())).normalize();
-                const foreLocalDir = parts.fore.parent
-                    ? parts.fore.parent.worldToLocal(parts.fore.parent.localToWorld(new THREE.Vector3(0, 0, 0)).add(foreWorldDir)).normalize()
-                    : foreWorldDir;
-                parts.fore.quaternion.setFromUnitVectors(downVec, foreLocalDir);
+                const worldDir = pivot.localToWorld(foreVec.clone())
+                    .sub(pivot.localToWorld(elbowInPivot.clone()))
+                    .normalize();
+                const parentOriginWorld = parts.fore.parent
+                    ? parts.fore.parent.localToWorld(new THREE.Vector3(0, 0, 0))
+                    : new THREE.Vector3(0, 0, 0);
+                const localDir = parts.fore.parent
+                    ? parts.fore.parent.worldToLocal(parentOriginWorld.clone().add(worldDir))
+                        .sub(parts.fore.parent.worldToLocal(parentOriginWorld))
+                        .normalize()
+                    : worldDir;
+                parts.fore.quaternion.setFromUnitVectors(downVec, localDir);
             }
             parts.fore.updateMatrixWorld(true);
         }
 
+        // 3. 手掌緊貼前臂末端（手腕位置），避免手掌飛走
         if (parts.hand) {
-            const wristAnchorInPivot = parts.fore
+            const wristFromFore = parts.fore
                 ? pivot.worldToLocal(parts.fore.localToWorld(new THREE.Vector3(0, -foreLen, 0)))
                 : solved.targetPos.clone();
 
-            const finalWristPos = handTargetLocal
-                ? wristAnchorInPivot.clone().lerp(handTargetLocal, 0.85)
-                : wristAnchorInPivot;
+            const clampedTarget = handTargetInPivot
+                ? handTargetInPivot.clone().clampLength(0, maxClampRadius)
+                : wristFromFore;
+
+            // 手腕 anchor 以 wristFromFore 為主，並向握把/護木微幅靠攏，確保不脫離前臂
+            const wristAnchor = wristFromFore.clone().lerp(clampedTarget, 0.35);
+            wristAnchor.clampLength(0, maxClampRadius);
 
             if (parts.hand.parent === parts.fore) {
-                const handLocalPos = parts.fore.worldToLocal(pivot.localToWorld(finalWristPos.clone()));
-                parts.hand.position.copy(handLocalPos);
-                if (handTargetLocal) {
-                    const targetInHandParent = parts.fore.worldToLocal(pivot.localToWorld(handTargetLocal.clone()));
-                    const aimVec = targetInHandParent.sub(handLocalPos);
-                    if (aimVec.lengthSq() > 1e-6) {
-                        aimVec.normalize();
-                        parts.hand.quaternion.setFromUnitVectors(downVec, aimVec);
-                    }
+                const localPos = parts.fore.worldToLocal(pivot.localToWorld(wristAnchor.clone()));
+                localPos.clampLength(0, foreLen * 1.15);
+                parts.hand.position.copy(localPos);
+
+                const aimTargetInFore = parts.fore.worldToLocal(pivot.localToWorld(clampedTarget.clone()));
+                const aimDir = aimTargetInFore.sub(localPos);
+                if (aimDir.lengthSq() > 1e-6) {
+                    aimDir.normalize();
+                    parts.hand.quaternion.setFromUnitVectors(downVec, aimDir);
                 }
             } else if (parts.hand.parent === parts.upper) {
-                const handLocalPos = parts.upper.worldToLocal(pivot.localToWorld(finalWristPos.clone()));
-                parts.hand.position.copy(handLocalPos);
-            } else {
-                parts.hand.position.copy(finalWristPos);
-                if (handTargetLocal) {
-                    const aimVec = handTargetLocal.clone().sub(finalWristPos);
-                    if (aimVec.lengthSq() > 1e-6) {
-                        aimVec.normalize();
-                        parts.hand.quaternion.setFromUnitVectors(downVec, aimVec);
-                    }
+                const localPos = parts.upper.worldToLocal(pivot.localToWorld(wristAnchor.clone()));
+                localPos.clampLength(0, upperLen + foreLen * 0.5);
+                parts.hand.position.copy(localPos);
+            } else if (parts.hand.parent === pivot) {
+                parts.hand.position.copy(wristAnchor);
+                const aimDir = clampedTarget.clone().sub(wristAnchor);
+                if (aimDir.lengthSq() > 1e-6) {
+                    aimDir.normalize();
+                    parts.hand.quaternion.setFromUnitVectors(downVec, aimDir);
                 }
             }
         }
@@ -329,10 +352,8 @@
                     headYaw: 0,
                     headPitch: 0,
                     aimPitch: 0,
-                    prevVelX: 0,
-                    prevVelZ: 0,
-                    inertialLeanX: 0,
-                    inertialLeanZ: 0,
+                    prevVx: 0,
+                    prevVz: 0,
                     forearmLagPitch: 0,
                     forearmLagYaw: 0,
                     fireKick: 0,
@@ -352,7 +373,7 @@
             if (!soldierId) return;
             const st = this._getState(soldierId);
             st.fireKick = clamp(st.fireKick + GAIT_IK_CONFIG.fireKickStrength, 0, 0.48);
-            st.forearmLagPitch = clamp(st.forearmLagPitch + GAIT_IK_CONFIG.forearmRecoilLag, -0.35, 0.35);
+            st.forearmLagPitch = clamp(st.forearmLagPitch + 0.16, -0.35, 0.35);
         }
 
         triggerHitFlinch(soldierId, intensity, dirSign) {
@@ -369,7 +390,7 @@
             st.flinchZ = clamp(st.flinchZ + GAIT_IK_CONFIG.flinchMaxOffset * 0.85 * mag, -GAIT_IK_CONFIG.flinchMaxOffset, GAIT_IK_CONFIG.flinchMaxOffset);
         }
 
-        _updateDynamicsAndInertia(soldier, st, dt, ctx) {
+        _updateDynamics(soldier, st, dt, ctx) {
             st.fireKick *= Math.exp(-GAIT_IK_CONFIG.fireKickDecay * dt);
             const flinchDecay = Math.exp(-GAIT_IK_CONFIG.flinchDecay * dt);
             st.flinchPitch *= flinchDecay;
@@ -383,60 +404,54 @@
             const vx = vel && typeof vel.x === 'number' ? vel.x : 0;
             const vz = vel && typeof vel.z === 'number' ? vel.z : 0;
 
-            const accelX = (vx - st.prevVelX) / Math.max(dt, 0.008);
-            const accelZ = (vz - st.prevVelZ) / Math.max(dt, 0.008);
-            st.prevVelX = vx;
-            st.prevVelZ = vz;
+            const ax = (vx - st.prevVx) / Math.max(dt, 0.008);
+            const az = (vz - st.prevVz) / Math.max(dt, 0.008);
+            st.prevVx = vx;
+            st.prevVz = vz;
 
-            const targetLeanZ = clamp(-accelZ * 0.012 - vz * 0.018, -0.14, 0.14);
-            const targetLeanX = clamp(accelX * 0.012 + vx * 0.014, -0.14, 0.14);
-            st.inertialLeanZ = lerp(st.inertialLeanZ, targetLeanZ, 1 - Math.exp(-10 * dt));
-            st.inertialLeanX = lerp(st.inertialLeanX, targetLeanX, 1 - Math.exp(-10 * dt));
-
-            // 前臂比上臂慢半拍產生細微慣性回彈
+            // 急停或變向時，前臂比上臂慢半拍產生細微慣性回彈
             const lagAlpha = 1 - Math.exp(-GAIT_IK_CONFIG.forearmLagSpeed * dt);
-            const targetLagPitch = clamp(-accelZ * 0.015 + st.fireKick * 0.35, -0.22, 0.25);
-            const targetLagYaw = clamp(-accelX * 0.014, -0.22, 0.22);
+            const targetLagPitch = clamp(-az * 0.016 + st.fireKick * 0.35, -0.22, 0.24);
+            const targetLagYaw = clamp(-ax * 0.015, -0.22, 0.22);
             st.forearmLagPitch = lerp(st.forearmLagPitch, targetLagPitch, lagAlpha);
             st.forearmLagYaw = lerp(st.forearmLagYaw, targetLagYaw, lagAlpha);
         }
 
-        _classifyMovementMode(soldier, st, ctx) {
+        _classifyMovement(soldier, st, ctx) {
             const vel = ctx.moveVelocity || ctx.velocity || soldier.velocity || null;
             const vx = vel && typeof vel.x === 'number' ? vel.x : 0;
             const vz = vel && typeof vel.z === 'number' ? vel.z : 0;
             const horizSpeed = Math.hypot(vx, vz);
-            const moveSpeed = typeof ctx.moveSpeed === 'number' && ctx.moveSpeed > 0 ? ctx.moveSpeed : horizSpeed;
+            const rawSpeed = typeof ctx.moveSpeed === 'number' && ctx.moveSpeed > 0 ? ctx.moveSpeed : horizSpeed;
 
             const isCrouching = Boolean(ctx.isCrouching || soldier.isCrouching);
             const isSliding = Boolean(ctx.isSliding);
 
-            const aimYaw = soldier.rootGroup && soldier.rootGroup.rotation
+            const baseYaw = soldier.rootGroup && soldier.rootGroup.rotation
                 ? soldier.rootGroup.rotation.y
                 : (typeof soldier.yaw === 'number' ? soldier.yaw : 0);
 
-            // 將世界水平速度投影到角色面朝方向（-sin(yaw), -cos(yaw)）與側向（cos(yaw), -sin(yaw)）
             let fwdSpeed = 0;
             let rightSpeed = 0;
-            if (horizSpeed > 0.18) {
-                const fwdX = -Math.sin(aimYaw);
-                const fwdZ = -Math.cos(aimYaw);
-                const rightX = Math.cos(aimYaw);
-                const rightZ = -Math.sin(aimYaw);
+            if (horizSpeed > 0.14) {
+                const fwdX = -Math.sin(baseYaw);
+                const fwdZ = -Math.cos(baseYaw);
+                const rightX = Math.cos(baseYaw);
+                const rightZ = -Math.sin(baseYaw);
                 fwdSpeed = vx * fwdX + vz * fwdZ;
                 rightSpeed = vx * rightX + vz * rightZ;
-            } else if (moveSpeed > 0.18) {
-                fwdSpeed = moveSpeed;
+            } else if (rawSpeed > 0.14) {
+                fwdSpeed = rawSpeed;
             }
 
             const absFwd = Math.abs(fwdSpeed);
             const absRight = Math.abs(rightSpeed);
-            const isStrafing = absRight > Math.max(0.28, absFwd * 0.72);
-            const isRetreating = !isStrafing && fwdSpeed < -0.22;
-            const isAdvancing = !isStrafing && !isRetreating && (fwdSpeed > 0.22 || moveSpeed > 0.22);
+            const isStrafing = absRight > Math.max(0.24, absFwd * 0.72);
+            const isRetreating = !isStrafing && fwdSpeed < -0.18;
+            const isAdvancing = !isStrafing && !isRetreating && (fwdSpeed > 0.18 || rawSpeed > 0.18);
 
             return {
-                speed: Math.max(moveSpeed, horizSpeed),
+                speed: Math.max(rawSpeed, horizSpeed),
                 fwdSpeed: fwdSpeed,
                 rightSpeed: rightSpeed,
                 isCrouching: isCrouching,
@@ -447,63 +462,60 @@
             };
         }
 
-        _updateLowerBodyGait(soldier, st, dt, mode) {
-            const activeMove = mode.speed > 0.18 || mode.isSliding;
-            const strideTarget = activeMove ? 1.0 : 0.0;
-            const crouchTarget = mode.isCrouching ? 1.0 : 0.0;
-            const slideTarget = mode.isSliding ? 1.0 : 0.0;
-
-            st.strideBlend = lerp(st.strideBlend, strideTarget, 1 - Math.exp(-12 * dt));
-            st.crouchBlend = lerp(st.crouchBlend, crouchTarget, 1 - Math.exp(-13 * dt));
-            st.slideBlend = lerp(st.slideBlend, slideTarget, 1 - Math.exp(-15 * dt));
+        _updateLowerBody(soldier, st, dt, mode) {
+            const moving = mode.speed > 0.14 || mode.isSliding;
+            st.strideBlend = lerp(st.strideBlend, moving ? 1.0 : 0.0, 1 - Math.exp(-12 * dt));
+            st.crouchBlend = lerp(st.crouchBlend, mode.isCrouching ? 1.0 : 0.0, 1 - Math.exp(-13 * dt));
+            st.slideBlend = lerp(st.slideBlend, mode.isSliding ? 1.0 : 0.0, 1 - Math.exp(-15 * dt));
 
             // 步頻：後退以較快頻率小步探步，坐低戰術蹲行平穩滾動，前進如戰術貓步
-            let cadence = 5.4 + clamp(mode.speed * 1.1, 0, 4.2);
+            let cadence = 5.6 + clamp(mode.speed * 1.15, 0, 4.2);
             if (mode.isRetreating) {
                 cadence *= GAIT_IK_CONFIG.backstepCadenceBoost;
             } else if (mode.isStrafing) {
-                cadence *= 1.08;
+                cadence *= 1.12;
             } else if (st.crouchBlend > 0.35) {
-                cadence *= 0.88;
+                cadence *= 0.9;
             }
 
-            if (activeMove) {
+            if (moving) {
                 st.gaitPhase += cadence * dt;
             }
 
-            const phase = st.gaitPhase;
-            const sinP = Math.sin(phase);
-            const cosP = Math.cos(phase);
+            const p = st.gaitPhase;
+            const sinP = Math.sin(p);
+            const cosP = Math.cos(p);
 
-            // 骨盆高度與左右微擺（坐低身姿如半坐空氣椅但脊椎挺直；移動時消除滑步）
+            // 骨盆下沉：坐低身姿如半坐空氣椅但脊椎挺直；步態垂直緩衝與左右擺動
             const pelvisDrop =
                 GAIT_IK_CONFIG.crouchPelvisDrop * st.crouchBlend +
                 GAIT_IK_CONFIG.slidePelvisDrop * st.slideBlend;
 
-            const stepBob = activeMove
-                ? Math.abs(sinP) * GAIT_IK_CONFIG.pelvisBobAmp * (1.0 - 0.55 * st.crouchBlend) * st.strideBlend
+            const stepBob = moving
+                ? Math.abs(sinP) * GAIT_IK_CONFIG.pelvisStepBobAmp * (1.0 - 0.58 * st.crouchBlend) * st.strideBlend
                 : 0;
 
             const pelvisSwayYaw = sinP * GAIT_IK_CONFIG.pelvisSwayYaw * st.strideBlend;
             const pelvisSwayRoll = -cosP * GAIT_IK_CONFIG.pelvisSwayRoll * st.strideBlend;
 
             if (soldier.bodyPivot) {
-                // 前進略微前傾，後退重心壓後並背微拱，坐低身姿保持脊椎挺直
-                let spinePitch = 0;
+                let posturePitch = 0;
                 if (mode.isAdvancing) {
-                    spinePitch = lerp(0.03, 0.12, st.strideBlend) * (1.0 - 0.65 * st.crouchBlend);
+                    // 前進侵略性前傾重心（坐低蹲行時保持脊椎挺直）
+                    posturePitch = lerp(0.04, 0.14, st.strideBlend) * (1.0 - 0.7 * st.crouchBlend);
                 } else if (mode.isRetreating) {
-                    spinePitch = lerp(-0.02, -0.11, st.strideBlend) * (1.0 - 0.5 * st.crouchBlend);
+                    // 後退重心壓後、背微拱以維持平衡
+                    posturePitch = lerp(-0.03, -0.12, st.strideBlend) * (1.0 - 0.55 * st.crouchBlend);
                 }
 
-                // 橫向拼步時骨盆/下身向側向微轉以配合側跨跟進，同時保持上半身鎖定
-                const crabYaw = mode.isStrafing
-                    ? clamp(mode.rightSpeed * 0.14, -0.22, 0.22) * st.strideBlend
+                // 橫向拼步：骨盆側向發力配合，隨後由上半身精準反向扭轉鎖定目標
+                const crabPelvisYaw = mode.isStrafing
+                    ? clamp(mode.rightSpeed * 0.18, -0.26, 0.26) * st.strideBlend
                     : 0;
 
                 soldier.bodyPivot.position.x = lerp(
                     soldier.bodyPivot.position.x,
-                    st.flinchX + cosP * 0.015 * st.strideBlend,
+                    st.flinchX + cosP * 0.018 * st.strideBlend,
                     1 - Math.exp(-14 * dt)
                 );
                 soldier.bodyPivot.position.y = lerp(
@@ -513,18 +525,18 @@
                 );
                 soldier.bodyPivot.position.z = lerp(
                     soldier.bodyPivot.position.z,
-                    st.flinchZ + st.inertialLeanZ * 0.25,
+                    st.flinchZ,
                     1 - Math.exp(-14 * dt)
                 );
 
                 soldier.bodyPivot.rotation.x = lerp(
                     soldier.bodyPivot.rotation.x,
-                    spinePitch + 0.34 * st.slideBlend + st.flinchPitch * 0.45,
+                    posturePitch + 0.34 * st.slideBlend + st.flinchPitch * 0.45,
                     1 - Math.exp(-13 * dt)
                 );
                 soldier.bodyPivot.rotation.y = lerp(
                     soldier.bodyPivot.rotation.y,
-                    pelvisSwayYaw + crabYaw,
+                    pelvisSwayYaw + crabPelvisYaw,
                     1 - Math.exp(-13 * dt)
                 );
                 soldier.bodyPivot.rotation.z = lerp(
@@ -534,11 +546,11 @@
                 );
             }
 
-            // 雙腿屈伸緩衝（腳跟觸地 / 腳掌滾動 / 腳尖蹬離；後退交替向後探步；橫向拼步側跨併攏）
-            const kneeBendBase = 0.14 + 0.72 * st.crouchBlend;
+            // 雙腿屈伸緩衝：腳跟觸地 / 腳掌滾動 / 腳尖蹬離；後退交替向後探步；橫向拼步側跨併攏
+            const kneeBendBase = 0.16 + 0.76 * st.crouchBlend;
             const strideScale = mode.isRetreating
                 ? GAIT_IK_CONFIG.backstepStrideScale
-                : (st.crouchBlend > 0.35 ? 0.68 : 1.0);
+                : (st.crouchBlend > 0.35 ? 0.65 : 1.0);
 
             if (st.slideBlend > 0.25) {
                 if (soldier.leftLegPivot) {
@@ -557,7 +569,7 @@
             let leftLegZ = 0;
             let rightLegZ = 0;
 
-            if (activeMove) {
+            if (moving) {
                 if (mode.isStrafing) {
                     // 橫向拼步：一腳向側跨出發力、另一腳跟進併攏，雙膝保持深蹲彈性
                     const dirSign = mode.rightSpeed >= 0 ? 1 : -1;
@@ -565,28 +577,28 @@
                     const followWave = Math.max(0, -sinP);
 
                     if (dirSign > 0) {
-                        rightLegZ = -GAIT_IK_CONFIG.crabStrideAmp * leadWave * st.strideBlend;
-                        leftLegZ = -GAIT_IK_CONFIG.crabStrideAmp * 0.65 * followWave * st.strideBlend;
+                        rightLegZ = -GAIT_IK_CONFIG.crabStepAmp * leadWave * st.strideBlend;
+                        leftLegZ = -GAIT_IK_CONFIG.crabStepAmp * 0.68 * followWave * st.strideBlend;
                     } else {
-                        leftLegZ = GAIT_IK_CONFIG.crabStrideAmp * leadWave * st.strideBlend;
-                        rightLegZ = GAIT_IK_CONFIG.crabStrideAmp * 0.65 * followWave * st.strideBlend;
+                        leftLegZ = GAIT_IK_CONFIG.crabStepAmp * leadWave * st.strideBlend;
+                        rightLegZ = GAIT_IK_CONFIG.crabStepAmp * 0.68 * followWave * st.strideBlend;
                     }
-                    leftLegX = -(kneeBendBase + Math.abs(cosP) * 0.22 * st.strideBlend);
-                    rightLegX = -(kneeBendBase + Math.abs(sinP) * 0.22 * st.strideBlend);
+                    leftLegX = -(kneeBendBase + Math.abs(cosP) * 0.24 * st.strideBlend);
+                    rightLegX = -(kneeBendBase + Math.abs(sinP) * 0.24 * st.strideBlend);
                 } else if (mode.isRetreating) {
-                    // 後退：頻率較快、步幅較小的交替向後探步（前腳掌輕觸確認落點再承重）
+                    // 後退：頻率較快、步幅較小的交替向後探步（前腳掌先輕觸確認落點再承重）
                     const stepAmp = clamp(mode.speed * 0.14, 0.14, 0.42) * strideScale;
                     const lProbe = Math.max(0, -sinP);
                     const rProbe = Math.max(0, sinP);
-                    leftLegX = -(kneeBendBase * 0.85 + sinP * stepAmp * st.strideBlend - lProbe * 0.12);
-                    rightLegX = -(kneeBendBase * 0.85 - sinP * stepAmp * st.strideBlend - rProbe * 0.12);
+                    leftLegX = -(kneeBendBase * 0.85 + sinP * stepAmp * st.strideBlend - lProbe * 0.14);
+                    rightLegX = -(kneeBendBase * 0.85 - sinP * stepAmp * st.strideBlend - rProbe * 0.14);
                 } else {
                     // 前進與一般移動：雙膝微彎吸震、腳跟觸地 -> 滾動 -> 腳尖蹬離
-                    const stepAmp = clamp(mode.speed * 0.16, 0.16, 0.56) * strideScale;
-                    const lLift = Math.max(0, sinP) * 0.24 * st.strideBlend;
-                    const rLift = Math.max(0, -sinP) * 0.24 * st.strideBlend;
-                    leftLegX = -(kneeBendBase + sinP * stepAmp * st.strideBlend + lLift);
-                    rightLegX = -(kneeBendBase - sinP * stepAmp * st.strideBlend + rLift);
+                    const stepAmp = clamp(mode.speed * 0.17, 0.18, 0.58) * strideScale;
+                    const lRollLift = Math.max(0, sinP) * 0.26 * st.strideBlend;
+                    const rRollLift = Math.max(0, -sinP) * 0.26 * st.strideBlend;
+                    leftLegX = -(kneeBendBase + sinP * stepAmp * st.strideBlend + lRollLift);
+                    rightLegX = -(kneeBendBase - sinP * stepAmp * st.strideBlend + rRollLift);
                 }
             }
 
@@ -641,10 +653,10 @@
 
             // 橫向拼步時腰與胸腔產生精準反向扭轉，讓雙肩與槍口鎖定目標
             const bodyPivotYaw = soldier.bodyPivot && soldier.bodyPivot.rotation ? soldier.bodyPivot.rotation.y : 0;
-            const counterCrabYaw = -bodyPivotYaw * 0.85;
+            const counterCrabYaw = -bodyPivotYaw * 0.9;
 
             // 後退時背部微拱以維持平衡
-            const backArchPitch = mode.isRetreating ? -0.07 * st.strideBlend : 0;
+            const backArchPitch = mode.isRetreating ? -0.08 * st.strideBlend : 0;
 
             const effTorsoYaw = clamp(
                 st.torsoYaw + counterCrabYaw + st.flinchYaw * 0.65,
@@ -677,9 +689,9 @@
                 return;
             }
 
-            // 上臂與肩關節承擔槍械重量與步伐慣性微幅起伏；坐低身姿時上臂夾緊肋骨
-            const stepWeightBob = Math.sin(st.gaitPhase * 2.0) * GAIT_IK_CONFIG.shoulderBobScale * st.strideBlend;
-            const ribTuckIn = 0.032 * st.crouchBlend;
+            // 上臂與肩關節承擔槍重與步伐慣性微幅起伏；坐低身姿時上臂緊夾肋骨兩側
+            const weightBob = Math.sin(st.gaitPhase * 2.0) * GAIT_IK_CONFIG.shoulderWeightBobAmp * st.strideBlend;
+            const ribClampX = 0.036 * st.crouchBlend;
 
             if (!soldier.rightArmPivot.userData._basePos) {
                 soldier.rightArmPivot.userData._basePos = soldier.rightArmPivot.position.clone();
@@ -691,24 +703,24 @@
             const rBase = soldier.rightArmPivot.userData._basePos;
             const lBase = soldier.leftArmPivot.userData._basePos;
 
-            soldier.rightArmPivot.position.x = rBase.x - ribTuckIn;
-            soldier.rightArmPivot.position.y = rBase.y + stepWeightBob - st.fireKick * 0.025;
+            soldier.rightArmPivot.position.x = rBase.x - ribClampX;
+            soldier.rightArmPivot.position.y = rBase.y + weightBob - st.fireKick * 0.025;
             soldier.rightArmPivot.position.z = rBase.z + st.fireKick * 0.02;
 
-            soldier.leftArmPivot.position.x = lBase.x + ribTuckIn;
-            soldier.leftArmPivot.position.y = lBase.y + stepWeightBob * 0.9 - st.fireKick * 0.02;
+            soldier.leftArmPivot.position.x = lBase.x + ribClampX;
+            soldier.leftArmPivot.position.y = lBase.y + weightBob * 0.92 - st.fireKick * 0.02;
             soldier.leftArmPivot.position.z = lBase.z + st.fireKick * 0.015;
 
-            // 前臂與手腕維持高穩定與剛性，確保槍口穩固指向目標，並帶慢半拍慣性回彈
+            // 前臂與手腕維持高穩定與剛性，確保槍口穩固指向目標，並在急停/變向慢半拍回彈
             const pitchLift = -st.aimPitch;
             const recoilLift = st.fireKick * 0.85 + st.flinchPitch * 0.45;
             const steadyPitch = pitchLift - recoilLift * 0.65 + st.forearmLagPitch * 0.45;
-            const steadyYaw = -0.05 + st.torsoYaw * 0.35 + st.forearmLagYaw * 0.4;
+            const steadyYaw = -0.05 + st.torsoYaw * 0.32 + st.forearmLagYaw * 0.4;
 
             if (soldier.weaponHoldGroup) {
                 soldier.weaponHoldGroup.position.y = lerp(
                     soldier.weaponHoldGroup.position.y,
-                    1.345 + Math.sin(pitchLift) * 0.14 + recoilLift * 0.07 + stepWeightBob * 0.35,
+                    1.345 + Math.sin(pitchLift) * 0.14 + recoilLift * 0.07 + weightBob * 0.25,
                     1 - Math.exp(-18 * dt)
                 );
                 soldier.weaponHoldGroup.rotation.x = lerp(
@@ -723,7 +735,7 @@
                 );
                 soldier.weaponHoldGroup.rotation.z = lerp(
                     soldier.weaponHoldGroup.rotation.z,
-                    0.02 + st.flinchRoll * 0.4,
+                    0.02 + st.flinchRoll * 0.35,
                     1 - Math.exp(-18 * dt)
                 );
                 soldier.weaponHoldGroup.updateMatrixWorld(true);
@@ -753,14 +765,7 @@
                     GAIT_IK_CONFIG.foreArmLen,
                     new THREE.Vector3(0.45, -0.75, 0.25)
                 );
-                connectHandToForearmAndTarget(
-                    THREE,
-                    soldier.rightArmPivot,
-                    rParts,
-                    rSolved,
-                    rGripLocal,
-                    GAIT_IK_CONFIG.foreArmLen
-                );
+                applyConnectedArmIK(THREE, soldier.rightArmPivot, rParts, rSolved, rGripLocal);
             }
 
             // 左臂 Two-Bone IK + 手掌連接至護木
@@ -774,14 +779,7 @@
                     GAIT_IK_CONFIG.foreArmLen,
                     new THREE.Vector3(-0.25, -0.85, -0.20)
                 );
-                connectHandToForearmAndTarget(
-                    THREE,
-                    soldier.leftArmPivot,
-                    lParts,
-                    lSolved,
-                    lHandguardLocal,
-                    GAIT_IK_CONFIG.foreArmLen
-                );
+                applyConnectedArmIK(THREE, soldier.leftArmPivot, lParts, lSolved, lHandguardLocal);
             }
         }
 
@@ -794,9 +792,9 @@
             const ctx = ikCtx || {};
             const st = this._getState(soldier.id);
 
-            this._updateDynamicsAndInertia(soldier, st, dt, ctx);
-            const mode = this._classifyMovementMode(soldier, st, ctx);
-            this._updateLowerBodyGait(soldier, st, dt, mode);
+            this._updateDynamics(soldier, st, dt, ctx);
+            const mode = this._classifyMovement(soldier, st, ctx);
+            this._updateLowerBody(soldier, st, dt, mode);
             this._updateUpperBodyAndArmsIK(THREE, soldier, st, dt, ctx, mode);
         }
 
