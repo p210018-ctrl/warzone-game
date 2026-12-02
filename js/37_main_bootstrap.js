@@ -180,8 +180,8 @@
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
             const nextX = pos.x;
-            const nextY = typeof pos.y === 'number'
-                ? pos.y
+            const nextY = typeof pos.y === 'number' && !Number.isNaN(pos.y)
+                ? clamp(pos.y, -15, 15)
                 : (soldier.position && typeof soldier.position.y === 'number' ? soldier.position.y : 0);
             const nextZ = pos.z;
 
@@ -246,8 +246,8 @@
                     if (targetPos && typeof targetPos.x === 'number' && typeof targetPos.z === 'number') {
                         targetPos.x = pos.x;
                         targetPos.z = pos.z;
-                        if (typeof pos.y === 'number') {
-                            targetPos.y = pos.y;
+                        if (typeof pos.y === 'number' && !Number.isNaN(pos.y)) {
+                            targetPos.y = clamp(pos.y, -15, 15);
                         }
                     }
                 }
@@ -458,17 +458,17 @@
                 adjusted = true;
             }
 
+            // 防止地形高度異常或推擠把敵人 y 拉高飄浮
             const groundMod = TacticalWarfare.MapTerrainGround;
+            let gy = 0;
             if (groundMod && typeof groundMod.getHeightAt === 'function') {
-                const gy = groundMod.getHeightAt(pos.x, pos.z);
-                if (typeof gy === 'number' && !Number.isNaN(gy)) {
-                    if (typeof pos.y !== 'number' || Math.abs(pos.y - gy) > 1e-4) {
-                        pos.y = gy;
-                        adjusted = true;
-                    }
+                const h = groundMod.getHeightAt(pos.x, pos.z);
+                if (typeof h === 'number' && !Number.isNaN(h) && Math.abs(h) < 15) {
+                    gy = h;
                 }
-            } else if (typeof pos.y !== 'number' || Math.abs(pos.y) > 1e-4) {
-                pos.y = 0;
+            }
+            if (typeof pos.y !== 'number' || Number.isNaN(pos.y) || Math.abs(pos.y - gy) > 0.05) {
+                pos.y = gy;
                 adjusted = true;
             }
 
