@@ -1756,7 +1756,9 @@
 
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('match', { isFiringRange: false }, true);
+                GameState.patch('weapons', { isAiming: false, isReloading: false, reloadProgress: 0 }, true);
             }
+            this._isAiming = false;
             this._setGamePhase('lobby');
             this._clearGrenades();
             this._setHandsVisible(false);
@@ -1798,6 +1800,9 @@
 
             const inputCtrl = this._getInputController();
             if (inputCtrl) {
+                if (typeof inputCtrl.clearAdsToggle === 'function') {
+                    inputCtrl.clearAdsToggle();
+                }
                 if (typeof inputCtrl.setEnabled === 'function') {
                     inputCtrl.setEnabled(false);
                 } else {
