@@ -11,9 +11,12 @@
 
     const DEG2RAD = Math.PI / 180.0;
 
-    // 依你的數學座標與角度設定：
-    // 身體與 +Y 軸前傾 ~25°；大腿在前下方象限 3（與 -X 約 40°）；小腿折角 ~95°
+    // 依你的幾何定義與座標系：
+    // - 身體在象限 4 方向，與 +Y 軸前傾約 25°
+    // - 大腿在前下方象限 3，與 -X 軸夾角約 40°
+    // - 小腿以大腿為基準，折出約 95° 夾角，讓腳掌自然落地
     const IK_CONFIG = Object.freeze({
+        // 瞄準與上半身轉向限制
         maxTorsoYaw: 0.72,
         maxHeadYaw: 0.52,
         minAimPitch: -0.62,
@@ -22,32 +25,36 @@
         headAimPitchRatio: 0.64,
         aimSmoothRate: 14.0,
 
+        // 肩部高度與雙臂持槍追蹤
         standingShoulderY: 1.345,
         crouchShoulderY: 1.05,
-        upperArmAimPitchWeight: 0.34,
-        upperArmTorsoYawWeight: 0.14,
-        upperArmAbduction: 0.08,
-        crouchUpperArmAbduction: 0.04,
-        crouchRibHugOffset: 0.04,
-        upperArmBobAmp: 0.018,
+        weaponBasePos: Object.freeze({ x: 0.225, y: 1.345, z: -0.225 }),
+        weaponBaseRot: Object.freeze({ x: 0.01, y: -0.05, z: 0.02 }),
+        upperArmAimPitchWeight: 0.28,
+        upperArmTorsoYawWeight: 0.12,
+        upperArmAbduction: 0.05,
+        crouchUpperArmAbduction: 0.03,
+        crouchRibHugOffset: 0.025,
+        upperArmBobAmp: 0.012,
         crouchBobScale: 0.35,
 
-        foreArmAimPitchWeight: 0.24,
-        foreArmSpringStiffness: 58.0,
-        foreArmSpringDamping: 13.5,
-        foreArmAccelPitchGain: 0.036,
-        foreArmAccelYawGain: 0.032,
-        foreArmRecoilGain: 0.24,
-        wristCounterGain: 0.65,
+        // 前臂與手腕彈簧慣性、後座與受擊回饋
+        foreArmAimPitchWeight: 0.18,
+        foreArmSpringStiffness: 62.0,
+        foreArmSpringDamping: 14.0,
+        foreArmAccelPitchGain: 0.028,
+        foreArmAccelYawGain: 0.025,
+        foreArmRecoilGain: 0.22,
+        wristCounterGain: 0.45,
 
-        // 坐低重心、上體微前傾 ~25°
-        baseLowPelvisY: -0.06,
-        crouchPelvisY: -0.16,
+        // 骨盆坐低與軀幹前傾 (~25°)
+        baseLowPelvisY: -0.055,
+        crouchPelvisY: -0.155,
         slidePelvisY: -0.18,
-        pelvisBobAmp: 0.022,
-        pelvisSwayXAmp: 0.02,
-        pelvisYawAmp: 0.08,
-        pelvisRollAmp: 0.035,
+        pelvisBobAmp: 0.02,
+        pelvisSwayXAmp: 0.018,
+        pelvisYawAmp: 0.075,
+        pelvisRollAmp: 0.03,
 
         torsoForwardLeanDeg: 25.0 * DEG2RAD,
         idleForwardLean: 25.0 * DEG2RAD,
@@ -60,11 +67,11 @@
         backwardStrideScale: 0.7,
         crouchStrideScale: 0.75,
         crabCadenceMult: 1.05,
-        crabSideSwing: 0.16,
+        crabSideSwing: 0.15,
         crabCounterTorsoGain: 0.9,
 
-        // 象限 3 大腿（與 -X 約 40° 夾角）與小腿折角 ~95°
-        // 註：若實機軸向反轉，可將 thighSign / kneeSign 設為 -1
+        // 大腿（象限 3，與 -X 約 40°）與小腿折角（約 95°）
+        // 若實機軸向相反，可調 thighSign / kneeSign（+1 或 -1）
         thighSign: -1.0,
         kneeSign: 1.0,
         thighBaseAngle: 40.0 * DEG2RAD,
@@ -77,16 +84,16 @@
         crouchKneeDelta: 0.14,
         crouchAnkleDelta: -0.04,
 
-        thighSwingRange: 0.38,
+        thighSwingRange: 0.36,
         shinSwingShareOfThigh: 0.45,
         shinSlopeRatioCap: 0.65,
 
-        fireKickImpulse: 0.15,
+        fireKickImpulse: 0.14,
         fireKickDecay: 20.0,
         flinchDecay: 15.0,
-        flinchPitchCap: 0.22,
-        flinchYawCap: 0.18,
-        flinchRollCap: 0.14
+        flinchPitchCap: 0.20,
+        flinchYawCap: 0.16,
+        flinchRollCap: 0.12
     });
 
     function clampNum(val, min, max) {
@@ -124,51 +131,71 @@
         return n * n * (3.0 - 2.0 * n);
     }
 
-    function findDescendantByName(root, tokens) {
+    function findExactOrPrefixChild(root, exactNames, fallbackTokens) {
         if (!root || !Array.isArray(root.children)) return null;
         for (let i = 0; i < root.children.length; i = i + 1) {
-            const child = root.children[i];
-            if (!child) continue;
-            const lower = String(child.name || '').toLowerCase();
-            for (let k = 0; k < tokens.length; k = k + 1) {
-                if (lower.indexOf(tokens[k]) !== -1) return child;
+            const c = root.children[i];
+            if (!c) continue;
+            const n = String(c.name || '');
+            for (let k = 0; k < exactNames.length; k = k + 1) {
+                if (n === exactNames[k]) return c;
             }
-            const found = findDescendantByName(child, tokens);
+        }
+        for (let i = 0; i < root.children.length; i = i + 1) {
+            const c = root.children[i];
+            if (!c) continue;
+            const lower = String(c.name || '').toLowerCase();
+            for (let k = 0; k < fallbackTokens.length; k = k + 1) {
+                if (lower.indexOf(fallbackTokens[k]) !== -1) return c;
+            }
+            const found = findExactOrPrefixChild(c, exactNames, fallbackTokens);
             if (found) return found;
         }
         return null;
     }
 
-    function ensureArmRig(armPivot) {
+    /**
+     * 安全綁定 26_enemy_soldier_mesh 建好的手臂關節層級，
+     * 絕對不把 HandMesh / HandJoint 當成手腕旋轉，避免手掌飛脫。
+     */
+    function ensureArmRig(armPivot, side) {
         if (!armPivot) {
-            return { shoulder: null, upperArm: null, foreArm: null, wrist: null };
+            return { shoulder: null, upperArm: null, foreArm: null };
         }
         if (!armPivot.userData) armPivot.userData = {};
-        if (armPivot.userData.ikArmRig) return armPivot.userData.ikArmRig;
+        if (armPivot.userData.ikArmRigSafe) return armPivot.userData.ikArmRigSafe;
 
-        const upperArm = findDescendantByName(armPivot, ['upperjoint', 'upperarm', 'upper_arm']) || armPivot;
-        const foreArm = findDescendantByName(armPivot, ['forearmjoint', 'forearm', 'fore_arm', 'lowerarm', 'lower_arm']) || null;
-        const wrist = findDescendantByName(armPivot, ['handjoint', 'handmesh', 'wrist', 'palm', 'hand']) || null;
+        const isRight = side > 0;
+        const upperExact = isRight ? ['RightUpperJoint'] : ['LeftUpperJoint'];
+        const foreExact = isRight ? ['RightForearmJoint'] : ['LeftForearmJoint'];
+
+        const upperArm = findExactOrPrefixChild(armPivot, upperExact, ['upperjoint']) || null;
+        const foreArm = findExactOrPrefixChild(armPivot, foreExact, ['forearmjoint']) || null;
 
         const rig = {
             shoulder: armPivot,
             upperArm: upperArm,
             foreArm: foreArm,
-            wrist: wrist,
-            baseShoulderPos: { x: armPivot.position.x, y: armPivot.position.y, z: armPivot.position.z },
-            baseUpperRot: { x: upperArm.rotation.x, y: upperArm.rotation.y, z: upperArm.rotation.z },
+            baseShoulderPos: {
+                x: armPivot.position.x,
+                y: armPivot.position.y,
+                z: armPivot.position.z
+            },
+            baseUpperRot: upperArm
+                ? { x: upperArm.rotation.x, y: upperArm.rotation.y, z: upperArm.rotation.z }
+                : { x: 0.0, y: 0.0, z: 0.0 },
             baseForeRot: foreArm
                 ? { x: foreArm.rotation.x, y: foreArm.rotation.y, z: foreArm.rotation.z }
-                : { x: 0.0, y: 0.0, z: 0.0 },
-            baseWristRot: wrist
-                ? { x: wrist.rotation.x, y: wrist.rotation.y, z: wrist.rotation.z }
                 : { x: 0.0, y: 0.0, z: 0.0 }
         };
 
-        armPivot.userData.ikArmRig = rig;
+        armPivot.userData.ikArmRigSafe = rig;
         return rig;
     }
 
+    /**
+     * 建立髖 / 膝 / 踝三層 IK 關節群組，保留 legPivot 原本的子模型。
+     */
     function ensureLegRig(THREE, legPivot, label) {
         if (!legPivot) {
             return { hip: null, knee: null, ankle: null };
@@ -686,21 +713,32 @@
             if (soldier.weaponHoldGroup) {
                 const holdAlpha = expAlpha(20.0, dt);
                 const lift = -st.aimPitch;
+                const wBase = IK_CONFIG.weaponBasePos;
+                const wRot = IK_CONFIG.weaponBaseRot;
+
+                soldier.weaponHoldGroup.position.x = lerpNum(soldier.weaponHoldGroup.position.x, wBase.x, holdAlpha);
                 soldier.weaponHoldGroup.position.y = lerpNum(
                     soldier.weaponHoldGroup.position.y,
-                    1.345 + Math.sin(lift) * 0.09 + st.fireKick * 0.04,
+                    wBase.y + Math.sin(lift) * 0.07 + st.fireKick * 0.035,
                     holdAlpha
                 );
+                soldier.weaponHoldGroup.position.z = lerpNum(
+                    soldier.weaponHoldGroup.position.z,
+                    wBase.z + st.fireKick * 0.03,
+                    holdAlpha
+                );
+
                 soldier.weaponHoldGroup.rotation.x = lerpNum(
                     soldier.weaponHoldGroup.rotation.x,
-                    lift - st.fireKick * 0.38 + st.forePitch * 0.28,
+                    wRot.x + lift - st.fireKick * 0.32 + st.forePitch * 0.22,
                     holdAlpha
                 );
                 soldier.weaponHoldGroup.rotation.y = lerpNum(
                     soldier.weaponHoldGroup.rotation.y,
-                    -0.05 + st.torsoYaw * 0.2 + st.foreYaw * 0.24,
+                    wRot.y + st.torsoYaw * 0.18 + st.foreYaw * 0.20,
                     holdAlpha
                 );
+                soldier.weaponHoldGroup.rotation.z = lerpNum(soldier.weaponHoldGroup.rotation.z, wRot.z, holdAlpha);
             }
 
             const bobScale = (1.0 - (1.0 - IK_CONFIG.crouchBobScale) * st.crouchBlend) * st.moveBlend;
@@ -709,7 +747,7 @@
 
             const applyArm = (armPivot, sideSign) => {
                 if (!armPivot) return;
-                const rig = ensureArmRig(armPivot);
+                const rig = ensureArmRig(armPivot, sideSign);
                 const basePos = rig.baseShoulderPos;
 
                 rig.shoulder.position.x = lerpNum(
@@ -729,7 +767,7 @@
                 if (rig.upperArm) {
                     rig.upperArm.rotation.x = lerpNum(
                         rig.upperArm.rotation.x,
-                        rig.baseUpperRot.x - st.aimPitch * IK_CONFIG.upperArmAimPitchWeight - st.fireKick * 0.18,
+                        rig.baseUpperRot.x - st.aimPitch * IK_CONFIG.upperArmAimPitchWeight - st.fireKick * 0.14,
                         armAlpha
                     );
                     rig.upperArm.rotation.y = lerpNum(
@@ -743,25 +781,12 @@
                 if (rig.foreArm) {
                     rig.foreArm.rotation.x = lerpNum(
                         rig.foreArm.rotation.x,
-                        rig.baseForeRot.x - st.aimPitch * IK_CONFIG.foreArmAimPitchWeight - st.fireKick * 0.26 + st.forePitch,
+                        rig.baseForeRot.x - st.aimPitch * IK_CONFIG.foreArmAimPitchWeight - st.fireKick * 0.20 + st.forePitch * 0.65,
                         armAlpha
                     );
                     rig.foreArm.rotation.y = lerpNum(
                         rig.foreArm.rotation.y,
-                        rig.baseForeRot.y + st.foreYaw * 0.7,
-                        armAlpha
-                    );
-                }
-
-                if (rig.wrist) {
-                    rig.wrist.rotation.x = lerpNum(
-                        rig.wrist.rotation.x,
-                        rig.baseWristRot.x - st.forePitch * IK_CONFIG.wristCounterGain,
-                        armAlpha
-                    );
-                    rig.wrist.rotation.y = lerpNum(
-                        rig.wrist.rotation.y,
-                        rig.baseWristRot.y - st.foreYaw * IK_CONFIG.wristCounterGain,
+                        rig.baseForeRot.y + st.foreYaw * 0.55,
                         armAlpha
                     );
                 }
