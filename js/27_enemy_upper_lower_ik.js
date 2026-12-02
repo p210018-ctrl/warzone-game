@@ -38,35 +38,36 @@
 
         crouchPelvisY: -0.34,
         slidePelvisY: -0.22,
-        pelvisBobAmp: 0.038,
-        pelvisSwayXAmp: 0.042,
-        pelvisYawAmp: 0.12,
-        pelvisRollAmp: 0.072,
+        pelvisBobAmp: 0.042,
+        pelvisSwayXAmp: 0.045,
+        pelvisYawAmp: 0.13,
+        pelvisRollAmp: 0.075,
 
         forwardLeanPitch: 0.16,
         crouchSpineStraightness: 0.86,
         backwardLeanPitch: -0.10,
         backwardArchPitch: -0.08,
-        backwardCadenceMult: 1.18,
-        backwardStrideScale: 0.62,
-        crouchStrideScale: 0.60,
+        backwardCadenceMult: 1.15,
+        backwardStrideScale: 0.72,
+        crouchStrideScale: 0.72,
         crabCadenceMult: 1.08,
-        crabSideSwing: 0.38,
+        crabSideSwing: 0.42,
         crabCounterTorsoGain: 0.94,
 
+        // 蹲姿時大腿向前（+）、小腿向後（-）、腳踝回正（+）
         kneeLocalY: -0.365,
         ankleLocalY: -0.345,
-        standHipPitch: -0.05,
-        standKneePitch: 0.10,
-        standAnklePitch: -0.05,
-        crouchHipPitch: -1.12,
-        crouchKneePitch: 1.34,
-        crouchAnklePitch: -0.22,
+        standHipPitch: 0.04,
+        standKneePitch: -0.08,
+        standAnklePitch: 0.04,
+        crouchHipPitch: 0.92,
+        crouchKneePitch: -1.16,
+        crouchAnklePitch: 0.24,
 
-        // 大腿為主導，小腿幅度與斜率嚴格低於大腿
-        thighSwingRange: 0.58,
-        shinSwingShareOfThigh: 0.52,
-        shinMaxDeltaPerSec: 1.45,
+        // 大腿大幅擺動，小腿斜率嚴格小於大腿斜率
+        thighSwingRange: 0.92,
+        shinSwingShareOfThigh: 0.45,
+        shinSlopeRatioCap: 0.65,
 
         fireKickImpulse: 0.15,
         fireKickDecay: 20.0,
@@ -465,12 +466,11 @@
             st.backwardBlend = lerpNum(st.backwardBlend, loc.isBackward ? 1.0 : 0.0, blendAlpha);
             st.crabBlend = lerpNum(st.crabBlend, loc.isCrab ? 1.0 : 0.0, blendAlpha);
 
-            // 放慢步頻讓跨步節奏自然、不抽動
             const speedNorm = clampNum(loc.speed / 3.8, 0.0, 1.35);
-            let cadence = 2.55 + speedNorm * 2.85;
+            let cadence = 2.65 + speedNorm * 2.85;
             if (loc.isBackward) cadence *= IK_CONFIG.backwardCadenceMult;
             else if (loc.isCrab) cadence *= IK_CONFIG.crabCadenceMult;
-            else if (loc.isCrouching) cadence *= 0.85;
+            else if (loc.isCrouching) cadence *= 0.88;
 
             if (loc.isMoving && st.moveBlend > 0.02) {
                 st.phase += cadence * dt * (0.45 + 0.55 * st.moveBlend);
@@ -510,10 +510,10 @@
             const strideScale = loc.isBackward
                 ? IK_CONFIG.backwardStrideScale
                 : (loc.isCrouching ? IK_CONFIG.crouchStrideScale : 1.0);
-            const strideAmp = clampNum(0.34 + speedNorm * 0.36, 0.34, 0.72) * strideScale * st.moveBlend;
-            const hipAlpha = expAlpha(12.5, dt);
-            const shinAlpha = expAlpha(8.5, dt);
-            const maxShinStep = IK_CONFIG.shinMaxDeltaPerSec * Math.max(0.004, dt);
+            const strideAmp = clampNum(0.56 + speedNorm * 0.44, 0.56, IK_CONFIG.thighSwingRange) * strideScale * st.moveBlend;
+            const hipAlpha = expAlpha(14.5, dt);
+            const shinAlpha = expAlpha(9.0, dt);
+            const safeDt = Math.max(0.004, dt);
 
             const applyLeg = (legPivot, gait, sideSign, name) => {
                 if (!legPivot) return;
@@ -543,49 +543,62 @@
                             : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     }
 
-                    const crabHipDelta = gait.swingArc * IK_CONFIG.thighSwingRange * 0.55 * st.crabBlend;
-                    hipPitch = baseHip - crabHipDelta;
-                    kneePitch = baseKnee + crabHipDelta * IK_CONFIG.shinSwingShareOfThigh;
-                    anklePitch = baseAnkle - crabHipDelta * 0.35;
+                    const crabHipSwing = gait.swingArc * strideAmp * 0.72;
+                    hipPitch = baseHip + crabHipSwing;
+                    kneePitch = baseKnee - crabHipSwing * IK_CONFIG.shinSwingShareOfThigh;
+                    anklePitch = baseAnkle + crabHipSwing * 0.28;
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
-                    const probeLift = gait.isStance ? 0.0 : gait.swingArc * strideAmp * 0.85;
-                    const probeBack = gait.isStance ? 0.0 : gait.rearProbe * 0.20 * st.backwardBlend;
+                    const probeLift = gait.isStance ? 0.0 : gait.swingArc * strideAmp * 0.88;
+                    const probeBack = gait.isStance ? 0.0 : gait.rearProbe * 0.25 * st.backwardBlend;
                     const backHipSwing = probeLift - probeBack;
 
                     hipPitch = baseHip + backHipSwing;
-                    kneePitch = baseKnee + Math.abs(backHipSwing) * IK_CONFIG.shinSwingShareOfThigh * 0.75;
+                    kneePitch = baseKnee - Math.abs(backHipSwing) * IK_CONFIG.shinSwingShareOfThigh * 0.75;
                     anklePitch = baseAnkle
-                        + gait.rearProbe * 0.10 * st.backwardBlend
-                        - gait.toePush * 0.16 * st.backwardBlend;
+                        + gait.toePush * 0.14 * st.backwardBlend
+                        - gait.rearProbe * 0.10 * st.backwardBlend;
                 } else {
-                    // 正常行走與戰術貓步：大腿做主要前後擺動，小腿幅度與斜率嚴格受限於大腿
+                    // 正常行走與蹲行：大腿前擺為正（+），後擺為負（-），擺幅大幅拉開
                     const swingAngle = gait.isStance
                         ? lerpNum(1.0, -1.0, gait.stanceT) * strideAmp
                         : lerpNum(-1.0, 1.0, gait.swingT) * strideAmp;
 
-                    const hipDelta = -swingAngle - (gait.isStance ? 0.0 : gait.swingArc * 0.18 * st.moveBlend);
-                    hipPitch = baseHip + hipDelta;
+                    const hipLift = gait.isStance ? 0.0 : gait.swingArc * 0.22 * st.moveBlend;
+                    hipPitch = baseHip + swingAngle + hipLift;
 
+                    // 小腿幅度嚴格為大腿擺幅的次級比例，且與蹲姿一致向後收折（-）
                     const shinFollow = Math.abs(swingAngle) * IK_CONFIG.shinSwingShareOfThigh
-                        + (gait.isStance ? gait.heelStrike * 0.08 : gait.swingArc * 0.16) * st.moveBlend;
-                    kneePitch = baseKnee + shinFollow;
+                        + (gait.isStance ? gait.heelStrike * 0.08 : gait.swingArc * 0.18) * st.moveBlend;
+                    kneePitch = baseKnee - shinFollow;
 
                     anklePitch = baseAnkle
-                        + gait.heelStrike * 0.12 * st.moveBlend
-                        - gait.toePush * 0.18 * st.moveBlend;
+                        - gait.heelStrike * 0.12 * st.moveBlend
+                        + gait.toePush * 0.16 * st.moveBlend;
                 }
 
                 legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, hipAlpha);
                 legPivot.rotation.z = lerpNum(legPivot.rotation.z, rollZ, hipAlpha);
 
+                let actualHipDelta = 0.0;
                 if (rig.hip) {
-                    rig.hip.rotation.x = lerpNum(rig.hip.rotation.x, hipPitch, hipAlpha);
+                    const prevHip = rig.hip.rotation.x;
+                    const nextHip = lerpNum(prevHip, hipPitch, hipAlpha);
+                    rig.hip.rotation.x = nextHip;
+                    actualHipDelta = nextHip - prevHip;
                 }
+
                 if (rig.knee) {
-                    const smoothedKnee = lerpNum(rig.knee.rotation.x, kneePitch, shinAlpha);
-                    const deltaKnee = clampNum(smoothedKnee - rig.knee.rotation.x, -maxShinStep, maxShinStep);
-                    rig.knee.rotation.x = rig.knee.rotation.x + deltaKnee;
+                    const prevKnee = rig.knee.rotation.x;
+                    const desiredKnee = lerpNum(prevKnee, kneePitch, shinAlpha);
+                    const desiredKneeDelta = desiredKnee - prevKnee;
+
+                    // 任何時刻小腿斜率（|d(knee)/dt|）都嚴格小於大腿斜率（|d(hip)/dt|）
+                    const hipSlopeMag = Math.abs(actualHipDelta) / safeDt;
+                    const maxAllowedKneeDelta = hipSlopeMag * IK_CONFIG.shinSlopeRatioCap * safeDt;
+                    const clampedKneeDelta = clampNum(desiredKneeDelta, -maxAllowedKneeDelta, maxAllowedKneeDelta);
+                    rig.knee.rotation.x = prevKnee + clampedKneeDelta;
                 }
+
                 if (rig.ankle) {
                     rig.ankle.rotation.x = lerpNum(rig.ankle.rotation.x, anklePitch, hipAlpha);
                 }
