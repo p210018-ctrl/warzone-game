@@ -2169,3 +2169,5 @@
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
     TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
 })(window);
+
+測試完雙腿向外扭轉與小腿折角後，如果還需要再調整其他模組或角度細節，隨時告訴我。
