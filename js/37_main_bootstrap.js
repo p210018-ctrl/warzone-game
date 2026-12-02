@@ -160,6 +160,12 @@
             if (entity.velocity && typeof entity.velocity.x === 'number' && typeof entity.velocity.z === 'number') {
                 return entity.velocity;
             }
+            if (entity.vel && typeof entity.vel.x === 'number' && typeof entity.vel.z === 'number') {
+                return entity.vel;
+            }
+            if (typeof entity.vx === 'number' && typeof entity.vz === 'number') {
+                return { x: entity.vx, z: entity.vz };
+            }
             return null;
         }
 
@@ -610,7 +616,7 @@
                     }
                 }
 
-                const rawVel = this._resolveEntityVel(s)
+                let rawVel = this._resolveEntityVel(s)
                     || (locoState && (locoState.velocity || locoState.vel))
                     || (aiState && (aiState.velocity || aiState.vel))
                     || null;
@@ -625,6 +631,25 @@
                 if (rawVel && typeof rawVel.x === 'number' && typeof rawVel.z === 'number') {
                     const horiz = Math.hypot(rawVel.x, rawVel.z);
                     if (horiz > moveSpeed) moveSpeed = horiz;
+                }
+
+                const movingFlag = Boolean(
+                    s.isMoving ||
+                    (locoState && (locoState.isMoving || locoState.moving)) ||
+                    (aiState && (aiState.isMoving || aiState.moving))
+                );
+                if (moveSpeed <= 0.05 && movingFlag) {
+                    moveSpeed = 2.4;
+                }
+
+                if (!rawVel && moveSpeed > 0.05) {
+                    const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
+                        ? s.rootGroup.rotation.y
+                        : (typeof s.yaw === 'number' ? s.yaw : 0);
+                    rawVel = {
+                        x: -Math.sin(yaw) * moveSpeed,
+                        z: -Math.cos(yaw) * moveSpeed
+                    };
                 }
 
                 const hasTarget = Boolean(
