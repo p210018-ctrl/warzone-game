@@ -12,7 +12,7 @@
     const DEG2RAD = Math.PI / 180.0;
 
     // 右手系座標（Y 向上、-Z 向前）：
-    // 上體前傾使用負 X 旋轉（-22°）；大腿前抬使用負 X 旋轉；膝蓋彎曲使用正 X 旋轉
+    // 大腿向前伸出（朝 -Z）使用負 X 旋轉；膝蓋伸展前推減少後勾正 X 角度
     const IK_CONFIG = Object.freeze({
         maxTorsoYaw: 0.68,
         maxHeadYaw: 0.48,
@@ -40,7 +40,7 @@
         foreArmRecoilGain: 0.16,
         wristCounterGain: 0.35,
 
-        // 下半身前伸與站姿基準（保留上半身不變）
+        // 下半身骨盆基準
         baseLowPelvisY: -0.02,
         crouchPelvisY: -0.14,
         slidePelvisY: -0.17,
@@ -49,7 +49,6 @@
         pelvisYawAmp: 0.055,
         pelvisRollAmp: 0.022,
 
-        // 負值代表向前傾（-Z 方向）——保持原有上身設定
         torsoForwardLeanRad: -20.0 * DEG2RAD,
         idleForwardLeanRad: -18.0 * DEG2RAD,
         forwardLeanPitch: -0.04,
@@ -64,24 +63,23 @@
         crabSideSwing: 0.14,
         crabCounterTorsoGain: 0.85,
 
-        // 膝蓋與大腿基準角度：讓腿向前伸出（-Z 方向）
-        thighSign: -1.0,
-        kneeSign: 1.0,
-        thighBaseAngle: 34.0 * DEG2RAD,
-        kneeBaseAngle: 24.0 * DEG2RAD,
-        ankleBaseAngle: -10.0 * DEG2RAD,
+        // 向前伸腿基準角度（-Z 方向為前）
+        // hip 前抬為負值，knee 減少後勾讓腿向前伸直/前推
+        thighForwardBaseRad: -48.0 * DEG2RAD,   // 靜止/待機也帶有明顯前伸感
+        thighMoveReachRad: -26.0 * DEG2RAD,   // 移動時額外向前伸出的幅度
+        thighSwingAmpRad: 22.0 * DEG2RAD,     // 前後擺動幅度
+        kneeBaseRad: 12.0 * DEG2RAD,          // 基礎微屈，不往後勾死
+        kneeExtendReductionRad: 10.0 * DEG2RAD, // 向前伸腿時減少後勾，讓腿往前伸出
+        ankleBaseRad: 6.0 * DEG2RAD,
 
         kneeLocalY: -0.365,
         ankleLocalY: -0.345,
-        crouchHipDelta: 0.20,
-        crouchKneeDelta: 0.34,
-        crouchAnkleDelta: -0.14,
+        crouchHipDelta: -14.0 * DEG2RAD,
+        crouchKneeDelta: 18.0 * DEG2RAD,
+        crouchAnkleDelta: -4.0 * DEG2RAD,
 
-        // 擴大向前伸腿的擺動幅度，讓前伸腿姿更明顯
-        thighSwingRange: 0.54,
-        forwardReachBoost: 0.22,
-        shinSwingShareOfThigh: 0.48,
-        shinSlopeRatioCap: 0.72,
+        crabSideSwing: 0.14,
+        shinSwingShareOfThigh: 0.35,
 
         fireKickImpulse: 0.12,
         fireKickDecay: 20.0,
@@ -108,67 +106,11 @@
         return 1.0 - Math.exp(-r * d);
     }
 
-    function wrapAngle(rad) {
-        let a = rad;
-        while (a > Math.PI) a -= Math.PI * 2.0;
-        while (a < -Math.PI) a += Math.PI * 2.0;
-        return a;
-    }
-
-    function lerpAngle(cur, target, t) {
-        return wrapAngle(cur + wrapAngle(target - cur) * t);
-    }
-
     function smoothstep01(edge0, edge1, x) {
         const span = edge1 - edge0;
         if (Math.abs(span) < 1e-6) return x >= edge1 ? 1.0 : 0.0;
         const n = clampNum((x - edge0) / span, 0.0, 1.0);
         return n * n * (3.0 - 2.0 * n);
-    }
-
-    function findDescendantByName(root, tokens) {
-        if (!root || !Array.isArray(root.children)) return null;
-        for (let i = 0; i < root.children.length; i = i + 1) {
-            const child = root.children[i];
-            if (!child) continue;
-            const lower = String(child.name || '').toLowerCase();
-            for (let k = 0; k < tokens.length; k = k + 1) {
-                if (lower.indexOf(tokens[k]) !== -1) return child;
-            }
-            const found = findDescendantByName(child, tokens);
-            if (found) return found;
-        }
-        return null;
-    }
-
-    function ensureArmRig(armPivot) {
-        if (!armPivot) {
-            return { shoulder: null, upperArm: null, foreArm: null, wrist: null };
-        }
-        if (!armPivot.userData) armPivot.userData = {};
-        if (armPivot.userData.ikArmRig) return armPivot.userData.ikArmRig;
-
-        const upperArm = findDescendantByName(armPivot, ['upperjoint', 'upperarm', 'upper_arm']) || armPivot;
-        const foreArm = findDescendantByName(armPivot, ['forearmjoint', 'forearm', 'fore_arm', 'lowerarm', 'lower_arm']) || null;
-        const wrist = findDescendantByName(armPivot, ['handmesh', 'handjoint', 'wrist', 'palm', 'hand']) || null;
-
-        const rig = {
-            shoulder: armPivot,
-            upperArm: upperArm,
-            foreArm: foreArm,
-            wrist: wrist,
-            baseShoulderPos: { x: armPivot.position.x, y: armPivot.position.y, z: armPivot.position.z },
-            baseUpperRot: { x: upperArm.rotation.x, y: upperArm.rotation.y, z: upperArm.rotation.z },
-            baseForeRot: foreArm
-                ? { x: foreArm.rotation.x, y: foreArm.rotation.y, z: foreArm.rotation.z }
-                : { x: 0.0, y: 0.0, z: 0.0 },
-            baseWristRot: wrist
-                ? { x: wrist.rotation.x, y: wrist.rotation.y, z: wrist.rotation.z }
-                : { x: 0.0, y: 0.0, z: 0.0 }
-        };
-
-        armPivot.userData.ikArmRig = rig;
-        return rig;
     }
 
     function ensureLegRig(THREE, legPivot, label) {
@@ -220,7 +162,6 @@
         const heelStrike = 1.0 - smoothstep01(0.0, 0.28, stanceT);
         const footRoll = smoothstep01(0.16, 0.52, stanceT) * (1.0 - smoothstep01(0.66, 0.94, stanceT));
         const toePush = smoothstep01(0.62, 1.0, stanceT);
-
         const swingArc = Math.sin(swingT * Math.PI);
         const rearProbe = smoothstep01(0.55, 0.95, swingT);
 
@@ -306,12 +247,6 @@
                     forwardBlend: 0.0,
                     backwardBlend: 0.0,
                     crabBlend: 0.0,
-
-                    torsoYaw: 0.0,
-                    torsoPitch: 0.0,
-                    headYaw: 0.0,
-                    headPitch: 0.0,
-                    aimPitch: 0.0,
 
                     prevVx: 0.0,
                     prevVz: 0.0,
@@ -447,8 +382,8 @@
         }
 
         _stepPelvisAndLegs(THREE, soldier, st, dt, loc) {
-            const blendAlpha = expAlpha(11.0, dt);
-            const fastAlpha = expAlpha(13.0, dt);
+            const blendAlpha = expAlpha(12.0, dt);
+            const fastAlpha = expAlpha(14.0, dt);
 
             st.moveBlend = lerpNum(st.moveBlend, loc.isMoving ? 1.0 : 0.0, blendAlpha);
             st.crouchBlend = lerpNum(st.crouchBlend, loc.isCrouching ? 1.0 : 0.0, blendAlpha);
@@ -461,13 +396,13 @@
             const idleWave = Math.sin(st.idleBreathPhase) * (1.0 - 0.7 * st.moveBlend);
 
             const speedNorm = clampNum(loc.speed / 3.8, 0.0, 1.35);
-            let cadence = 2.85 + speedNorm * 2.95;
+            let cadence = 3.0 + speedNorm * 3.0;
             if (loc.isBackward) cadence *= IK_CONFIG.backwardCadenceMult;
             else if (loc.isCrab) cadence *= IK_CONFIG.crabCadenceMult;
             else if (loc.isCrouching) cadence *= 0.90;
 
-            if (loc.isMoving && st.moveBlend > 0.02) {
-                st.phase += cadence * dt * (0.45 + 0.55 * st.moveBlend);
+            if (loc.isMoving && st.moveBlend > 0.01) {
+                st.phase += cadence * dt * (0.5 + 0.5 * st.moveBlend);
             }
 
             const leftGait = sampleGaitCycle(st.phase);
@@ -486,30 +421,33 @@
                 + idleWave * 0.008;
             const pelvisRoll = -Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
-            // 下半身骨盆與左右腿向前伸展驅動（不改動上身 torsoMesh / headGroup / arms / weapon）
             const strideScale = loc.isBackward
                 ? IK_CONFIG.backwardStrideScale
                 : (loc.isCrouching ? IK_CONFIG.crouchStrideScale : 1.0);
-            const strideAmp = clampNum(0.42 + speedNorm * 0.24, 0.42, IK_CONFIG.thighSwingRange) * strideScale * st.moveBlend;
-            const hipAlpha = expAlpha(16.0, dt);
-            const shinAlpha = expAlpha(11.5, dt);
-            const safeDt = Math.max(0.004, dt);
+            const swingAmp = IK_CONFIG.thighSwingAmpRad * (0.75 + 0.35 * speedNorm) * strideScale * st.moveBlend;
+            const legAlpha = expAlpha(18.0, dt);
 
-            const tSign = IK_CONFIG.thighSign;
-            const kSign = IK_CONFIG.kneeSign;
-
-            // 前伸腿基準：讓腿明顯向前伸出（-Z 方向）
-            const baseHip = tSign * (IK_CONFIG.thighBaseAngle + IK_CONFIG.crouchHipDelta * st.crouchBlend);
-            const baseKnee = kSign * (IK_CONFIG.kneeBaseAngle + IK_CONFIG.crouchKneeDelta * st.crouchBlend);
-            const baseAnkle = IK_CONFIG.ankleBaseAngle + IK_CONFIG.crouchAnkleDelta * st.crouchBlend;
+            // 向前伸出的基礎髖角與膝角（-Z 為前，負 X 為往前抬）
+            const baseHip = IK_CONFIG.thighForwardBaseRad
+                + IK_CONFIG.thighMoveReachRad * st.moveBlend
+                + IK_CONFIG.crouchHipDelta * st.crouchBlend;
+            const baseKnee = IK_CONFIG.kneeBaseRad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
+            const baseAnkle = IK_CONFIG.ankleBaseRad + IK_CONFIG.crouchAnkleDelta * st.crouchBlend;
 
             const applyLeg = (legPivot, gait, sideSign, name) => {
                 if (!legPivot) return;
                 const rig = ensureLegRig(THREE, legPivot, name);
 
-                let hipPitch = baseHip;
-                let kneePitch = baseKnee;
-                let anklePitch = baseAnkle;
+                // forwardFactor >= 0 代表這條腿正在往前伸出（-Z 方向）
+                const forwardFactor = clampNum(
+                    gait.swingArc * 0.75 + gait.heelStrike * 0.55 - gait.toePush * 0.35,
+                    -0.5,
+                    1.2
+                );
+
+                let hipPitch = baseHip - Math.max(0.0, forwardFactor) * swingAmp;
+                let kneePitch = baseKnee - Math.max(0.0, forwardFactor) * IK_CONFIG.kneeExtendReductionRad;
+                let anklePitch = baseAnkle + forwardFactor * 0.08;
                 let rollZ = 0.0;
 
                 if (loc.isCrab && st.crabBlend > 0.05) {
@@ -527,66 +465,31 @@
                             : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     }
 
-                    const crabHipSwing = gait.swingArc * strideAmp * 0.72 + IK_CONFIG.forwardReachBoost * 0.45 * st.crabBlend;
-                    hipPitch = baseHip + tSign * crabHipSwing;
-                    kneePitch = baseKnee + kSign * Math.abs(crabHipSwing) * IK_CONFIG.shinSwingShareOfThigh;
-                    anklePitch = baseAnkle + crabHipSwing * 0.2;
+                    hipPitch = baseHip - (lead * 0.65 + 0.35) * swingAmp * 0.8;
+                    kneePitch = baseKnee - lead * IK_CONFIG.kneeExtendReductionRad * 0.7;
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
-                    const probeLift = gait.isStance ? 0.0 : gait.swingArc * strideAmp * 0.75;
-                    const backHipSwing = probeLift - (gait.isStance ? 0.0 : gait.rearProbe * 0.14 * st.backwardBlend);
-
-                    hipPitch = baseHip + tSign * backHipSwing;
-                    kneePitch = baseKnee + kSign * Math.abs(backHipSwing) * IK_CONFIG.shinSwingShareOfThigh * 0.75;
-                    anklePitch = baseAnkle
-                        + gait.toePush * 0.1 * st.backwardBlend
-                        - gait.rearProbe * 0.06 * st.backwardBlend;
-                } else {
-                    // 向前伸腿波形：swingArc 讓擺動腿向前伸抬，strideWave 讓跨步前後展開
-                    const strideWave = Math.cos(gait.isStance
-                        ? gait.stanceT * Math.PI
-                        : gait.swingT * Math.PI + Math.PI) * strideAmp;
-                    const forwardExtend = (gait.swingArc * 0.34 + IK_CONFIG.forwardReachBoost * (0.4 + 0.6 * gait.heelStrike)) * st.moveBlend;
-
-                    hipPitch = baseHip + tSign * (strideWave + forwardExtend);
-                    kneePitch = baseKnee
-                        + kSign * (Math.abs(strideWave) * IK_CONFIG.shinSwingShareOfThigh
-                            + gait.swingArc * 0.18 * st.moveBlend);
-                    anklePitch = baseAnkle
-                        - strideWave * 0.16
-                        + gait.toePush * 0.10 * st.moveBlend;
+                    const backLift = gait.isStance ? 0.0 : gait.swingArc * swingAmp * 0.65;
+                    hipPitch = baseHip + backLift * 0.6 - gait.rearProbe * 0.1;
+                    kneePitch = baseKnee + gait.rearProbe * 0.12;
                 }
 
-                legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, hipAlpha);
-                legPivot.rotation.z = lerpNum(legPivot.rotation.z, rollZ, hipAlpha);
+                legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, legAlpha);
+                legPivot.rotation.z = lerpNum(legPivot.rotation.z, rollZ, legAlpha);
 
-                let actualHipDelta = 0.0;
                 if (rig.hip) {
-                    const prevHip = rig.hip.rotation.x;
-                    const nextHip = lerpNum(prevHip, hipPitch, hipAlpha);
-                    rig.hip.rotation.x = nextHip;
-                    actualHipDelta = nextHip - prevHip;
+                    rig.hip.rotation.x = lerpNum(rig.hip.rotation.x, hipPitch, legAlpha);
                 }
-
                 if (rig.knee) {
-                    const prevKnee = rig.knee.rotation.x;
-                    const desiredKnee = lerpNum(prevKnee, kneePitch, shinAlpha);
-                    const desiredKneeDelta = desiredKnee - prevKnee;
-
-                    const hipSlopeMag = Math.abs(actualHipDelta) / safeDt;
-                    const maxAllowedKneeDelta = hipSlopeMag * IK_CONFIG.shinSlopeRatioCap * safeDt;
-                    const clampedKneeDelta = clampNum(desiredKneeDelta, -maxAllowedKneeDelta, maxAllowedKneeDelta);
-                    rig.knee.rotation.x = prevKnee + clampedKneeDelta;
+                    rig.knee.rotation.x = lerpNum(rig.knee.rotation.x, kneePitch, legAlpha);
                 }
-
                 if (rig.ankle) {
-                    rig.ankle.rotation.x = lerpNum(rig.ankle.rotation.x, anklePitch, hipAlpha);
+                    rig.ankle.rotation.x = lerpNum(rig.ankle.rotation.x, anklePitch, legAlpha);
                 }
             };
 
             applyLeg(soldier.leftLegPivot, leftGait, -1.0, 'LeftLeg');
             applyLeg(soldier.rightLegPivot, rightGait, 1.0, 'RightLeg');
 
-            // 骨盆只做下半身微幅位移/偏航與滑行傾斜，不改變上半身傾斜與姿態
             if (soldier.bodyPivot) {
                 soldier.bodyPivot.position.x = lerpNum(soldier.bodyPivot.position.x, pelvisSwayX, fastAlpha);
                 soldier.bodyPivot.position.y = lerpNum(
@@ -602,9 +505,8 @@
             }
         }
 
-        // 上半身保持不動 / 不改寫
         _stepUpperBody() {
-            // 依需求：上半身不要動、不改
+            // 依需求：上半身保持不動 / 不改寫
         }
 
         updateSoldier(soldier, deltaTime, ikContext) {
