@@ -148,6 +148,14 @@
             if (entity.position && typeof entity.position.x === 'number' && typeof entity.position.z === 'number') {
                 return entity.position;
             }
+            if (entity.rootGroup && entity.rootGroup.position && typeof entity.rootGroup.position.x === 'number') {
+                entity.position = {
+                    x: entity.rootGroup.position.x,
+                    y: entity.rootGroup.position.y,
+                    z: entity.rootGroup.position.z
+                };
+                return entity.position;
+            }
             if (entity.mesh && entity.mesh.position && typeof entity.mesh.position.x === 'number') {
                 entity.position = entity.mesh.position;
                 return entity.position;
@@ -200,6 +208,9 @@
                 soldier.rootGroup.position.z = nextZ;
                 if (typeof soldier.yaw === 'number') {
                     soldier.rootGroup.rotation.y = soldier.yaw;
+                }
+                if (typeof soldier.rootGroup.updateMatrixWorld === 'function') {
+                    soldier.rootGroup.updateMatrixWorld(true);
                 }
             }
             if (soldier.mesh && soldier.mesh.position) {
@@ -467,10 +478,10 @@
         _resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return;
+            if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return false;
 
             const allSoldiers = meshMgr.getAllSoldiers();
-            if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return;
+            if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return false;
 
             const boxes = this._collectCollisionBoxes(phys);
             const aliveSoldiers = [];
@@ -492,9 +503,11 @@
             const playerRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
             const enemyRadius = Math.max(
                 (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48,
+                (meshMgr.SOLDIER_SPECS && meshMgr.SOLDIER_SPECS.radius) || 0.46,
                 0.50
             );
 
+            let anyEnemyMoved = false;
             let playerMoved = false;
             const prevPX = playerPos ? playerPos.x : 0;
             const prevPZ = playerPos ? playerPos.z : 0;
@@ -520,6 +533,7 @@
                     );
                     if (hitPlayer) {
                         playerMoved = true;
+                        anyEnemyMoved = true;
                     }
                 }
 
@@ -533,7 +547,7 @@
                     const prevBY = typeof posB.y === 'number' ? posB.y : 0;
 
                     if (phys && typeof phys.resolveEntityPairSeparation === 'function') {
-                        phys.resolveEntityPairSeparation(
+                        const separated = phys.resolveEntityPairSeparation(
                             posA,
                             velA,
                             rA,
@@ -542,11 +556,15 @@
                             rB,
                             0.5
                         );
+                        if (separated) {
+                            anyEnemyMoved = true;
+                        }
                     }
 
                     const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.98, boxes);
                     const curBY = typeof posB.y === 'number' ? posB.y : 0;
                     if (obsB || posB.x !== prevBX || posB.z !== prevBZ || curBY !== prevBY) {
+                        anyEnemyMoved = true;
                         this._syncEnemyMeshPosition(sB, posB);
                         this._writeBackEnemyPositionToSources(sB.id, posB);
                     }
@@ -555,6 +573,7 @@
                 const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.98, boxes);
                 const curAY = typeof posA.y === 'number' ? posA.y : 0;
                 if (obsA || posA.x !== prevAX || posA.z !== prevAZ || curAY !== prevAY) {
+                    anyEnemyMoved = true;
                     this._syncEnemyMeshPosition(sA, posA);
                     this._writeBackEnemyPositionToSources(sA.id, posA);
                 }
@@ -573,6 +592,8 @@
                     resolvedView.camera.position.z += dz;
                 }
             }
+
+            return anyEnemyMoved;
         }
 
         _updateEnemyUpperLowerIK(dt, playerCtx) {
@@ -1340,10 +1361,16 @@
             for (let i = 0; i < fireEvents.length; i = i + 1) {
                 this._unsubscribers.push(
                     EventBus.on(fireEvents[i], (payload) => {
-                        const optMod = TacticalWarfare.WeaponOpticsLaser;
-                        if (optMod && typeof optMod._triggerFireRecoilPulse === 'function') {
-                            const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
-                            optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
+                        const enemyId = payload && (payload.enemyId || payload.shooterId || (payload.enemy && payload.enemy.id));
+                        if (enemyId && TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick === 'function') {
+                            TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId);
+                        }
+                        if (!enemyId) {
+                            const optMod = TacticalWarfare.WeaponOpticsLaser;
+                            if (optMod && typeof optMod._triggerFireRecoilPulse === 'function') {
+                                const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
+                                optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
+                            }
                         }
                     })
                 );
@@ -1656,6 +1683,16 @@
 
             if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
                 TacticalWarfare.PlayerMovement.resetToSpawn();
+            }
+
+            if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function' && !TacticalWarfare.EnemySoldierMesh.initialized) {
+                TacticalWarfare.EnemySoldierMesh.init({ scene: resolvedView.scene });
+            }
+
+            if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function') {
+                TacticalWarfare.EnemyUpperLowerIK.init({
+                    soldierManager: TacticalWarfare.EnemySoldierMesh
+                });
             }
 
             if (TacticalWarfare.EnemyTacticalAI && !TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
@@ -2019,7 +2056,10 @@
 
                     this._updateEnemyUpperLowerIK(dt, playerCtx);
 
-                    this._resolveCharacterEntityCollisions(moveRes);
+                    const enemyMovedByCollision = this._resolveCharacterEntityCollisions(moveRes);
+                    if (enemyMovedByCollision) {
+                        this._updateEnemyUpperLowerIK(dt, playerCtx);
+                    }
 
                     if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
                         TacticalWarfare.GameModeManager.update(dt);
