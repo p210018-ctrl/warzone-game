@@ -14,7 +14,8 @@
     // 幾何說明：
     // - 站姿拉高：bodyPivot.position.y 接近自然站立（-0.05），不再坐太低
     // - 上半身再傾斜一點：bodyPivot.rotation.x 約 -10° ~ -14°
-    // - 大腿與小腿前後斜度維持不變，雙腿之間岔開 30°（左 -15°、右 +15°）
+    // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉，非側抬）
+    // - 小腿折角加大（kneeAngle95Rad = -68°）
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -31,8 +32,9 @@
         torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
         torsoForwardLeanMoveRad: -4.0 * DEG2RAD,
 
-        // 雙腿之間岔開 30°（單側 15°）
-        legSpreadHalfAngleRad: 15.0 * DEG2RAD,
+        // 腿部向外扭轉角度（單側 5°，左腿逆時針 +5°、右腿順時針 -5°）
+        legTwistOutRad: 5.0 * DEG2RAD,
+        legSpreadHalfAngleRad: 2.0 * DEG2RAD,
 
         backwardCadenceMult: 1.05,
         backwardStrideScale: 0.75,
@@ -45,13 +47,13 @@
         thighMoveBiasRad: 5.0 * DEG2RAD,
         thighSwingAmpRad: -12.0 * DEG2RAD,
 
-        // 小腿角度（維持原斜度）
-        kneeAngle95Rad: -52.0 * DEG2RAD,
+        // 小腿折角加大（負值越大膝蓋彎折角越大）
+        kneeAngle95Rad: -68.0 * DEG2RAD,
         kneeSwingAddRad: -8.0 * DEG2RAD,
 
         ankleBaseRad: 42.0 * DEG2RAD,
         crouchHipDelta: 8.0 * DEG2RAD,
-        crouchKneeDelta: -5.0 * DEG2RAD,
+        crouchKneeDelta: -6.0 * DEG2RAD,
         crouchAnkleDelta: -3.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
@@ -325,7 +327,6 @@
             const swingAmp = IK_CONFIG.thighSwingAmpRad * (0.75 + 0.35 * speedNorm) * strideScale * st.moveBlend;
             const legAlpha = expAlpha(18.0, dt);
 
-            // 腿部前後斜度維持原設定
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
                 + IK_CONFIG.crouchHipDelta * st.crouchBlend;
@@ -340,7 +341,8 @@
                 let thighRotX = baseThigh - Math.abs(swingSin) * swingAmp * 0.5 - swingSin * swingAmp * 0.5;
                 let shinRotX = baseKnee + Math.max(0.0, -swingSin) * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
 
-                // 雙腿之間岔開 30°（左 -15°、右 +15°），並疊加側向移動擺動
+                // 左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
+                const outwardTwistY = -sideSign * IK_CONFIG.legTwistOutRad;
                 let rollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
 
                 if (loc.isCrab && st.crabBlend > 0.05) {
@@ -366,9 +368,11 @@
 
                 if (seg.thigh) {
                     seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, 0.35, 1.65), legAlpha);
+                    seg.thigh.rotation.y = lerpNum(seg.thigh.rotation.y, outwardTwistY, legAlpha);
                 }
                 if (seg.shin) {
-                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -1.35, -0.35), legAlpha);
+                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -1.55, -0.35), legAlpha);
+                    seg.shin.rotation.y = lerpNum(seg.shin.rotation.y, outwardTwistY * 0.35, legAlpha);
                 }
             };
 
