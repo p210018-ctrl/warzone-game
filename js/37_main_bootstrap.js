@@ -458,7 +458,6 @@
                 adjusted = true;
             }
 
-            // 防止地形高度異常或推擠把敵人 y 拉高飄浮
             const groundMod = TacticalWarfare.MapTerrainGround;
             let gy = 0;
             if (groundMod && typeof groundMod.getHeightAt === 'function') {
