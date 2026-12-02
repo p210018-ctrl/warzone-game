@@ -81,6 +81,36 @@
             this._lastPrimaryAmmo = null;
         }
 
+        _setLobby3dActive(active, syncWeaponId) {
+            const lobby3d = TacticalWarfare.UiLobby3d;
+            if (!lobby3d) return;
+
+            const isActive = Boolean(active);
+            if (typeof lobby3d.setActive === 'function') {
+                lobby3d.setActive(isActive);
+            }
+            if (typeof lobby3d.setVisible === 'function') {
+                lobby3d.setVisible(isActive);
+            }
+            if (lobby3d.rootGroup) {
+                lobby3d.rootGroup.visible = isActive;
+            }
+            if (lobby3d.group) {
+                lobby3d.group.visible = isActive;
+            }
+            if (lobby3d.showcaseGroup) {
+                lobby3d.showcaseGroup.visible = isActive;
+            }
+            if (lobby3d.pedestalGroup) {
+                lobby3d.pedestalGroup.visible = isActive;
+            }
+
+            if (isActive && syncWeaponId && typeof lobby3d.setShowcaseWeapon === 'function') {
+                lobby3d.setShowcaseWeapon(syncWeaponId);
+                this._syncLobbyShowcaseAttachments(true);
+            }
+        }
+
         _isFiringRangeMode() {
             if (!GameState || typeof GameState.get !== 'function') return false;
             const matchFlag = Boolean(GameState.get('match.isFiringRange', false));
@@ -826,10 +856,10 @@
                 }
             }
 
-            if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
+            if (!inCombat && TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
                 TacticalWarfare.UiLobby3d.setShowcaseWeapon(targetId);
+                this._syncLobbyShowcaseAttachments(true);
             }
-            this._syncLobbyShowcaseAttachments(true);
         }
 
         _checkWarzoneQuickSwitchToX16() {
@@ -1171,13 +1201,9 @@
 
             if (!showFpWeapons) {
                 this._setHandsVisible(false);
-                if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setActive === 'function') {
-                    TacticalWarfare.UiLobby3d.setActive(true);
-                    if (typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
-                        TacticalWarfare.UiLobby3d.setShowcaseWeapon(this._activeWeaponId);
-                    }
-                    this._syncLobbyShowcaseAttachments(true);
-                }
+                this._setLobby3dActive(true, this._activeWeaponId);
+            } else {
+                this._setLobby3dActive(false);
             }
 
             if (opts.autoStartLoop !== false) {
@@ -1245,7 +1271,9 @@
             if (Events.GUNSMITH_ATTACHMENT_CHANGE) {
                 this._unsubscribers.push(
                     EventBus.on(Events.GUNSMITH_ATTACHMENT_CHANGE, () => {
-                        this._syncLobbyShowcaseAttachments(true);
+                        if (this._getCurrentPhase() === 'lobby') {
+                            this._syncLobbyShowcaseAttachments(true);
+                        }
                         if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
                             TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
                         }
@@ -1258,7 +1286,9 @@
                     EventBus.on(Events.STATE_CHANGED, (payload) => {
                         if (!payload || typeof payload.path !== 'string') return;
                         if (payload.path.indexOf('gunsmith.') === 0) {
-                            this._syncLobbyShowcaseAttachments(true);
+                            if (this._getCurrentPhase() === 'lobby') {
+                                this._syncLobbyShowcaseAttachments(true);
+                            }
                             if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
                                 TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
                             }
@@ -1268,6 +1298,13 @@
                             }
                         } else if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
                             this._syncMapForCurrentState(true);
+                        } else if (payload.path === 'phase') {
+                            const nextPhase = typeof payload.value === 'string' ? payload.value.toLowerCase() : '';
+                            if (nextPhase === 'combat') {
+                                this._setLobby3dActive(false);
+                            } else if (nextPhase === 'lobby') {
+                                this._setLobby3dActive(true, this._getSelectedWeaponId('M4A1'));
+                            }
                         }
                     })
                 );
@@ -1484,6 +1521,7 @@
 
             this._syncMapForCurrentState(true);
             this._setGamePhase('combat');
+            this._setLobby3dActive(false);
             this.paused = false;
             this._clearGrenades();
 
@@ -1511,9 +1549,6 @@
                 || this._getSelectedWeaponId('M4A1');
             this._applyActiveWeaponVisibility(activeId);
 
-            if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setActive === 'function') {
-                TacticalWarfare.UiLobby3d.setActive(false);
-            }
             if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
                 TacticalWarfare.PlayerMovement.resetToSpawn();
             }
@@ -1608,11 +1643,7 @@
             if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.setVisible === 'function') {
                 TacticalWarfare.UiCombatHud.setVisible(false);
             }
-            if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setActive === 'function') {
-                TacticalWarfare.UiLobby3d.setActive(true);
-                TacticalWarfare.UiLobby3d.setShowcaseWeapon(this._getSelectedWeaponId('M4A1'));
-                this._syncLobbyShowcaseAttachments(true);
-            }
+            this._setLobby3dActive(true, this._getSelectedWeaponId('M4A1'));
         }
 
         startLoop() {
@@ -1669,6 +1700,7 @@
             }
 
             const isLobbyActive = phase === 'lobby' &&
+                !isFiringRange &&
                 TacticalWarfare.UiLobby3d &&
                 typeof TacticalWarfare.UiLobby3d.isActive === 'function' &&
                 TacticalWarfare.UiLobby3d.isActive();
@@ -1685,6 +1717,7 @@
                 this._syncLobbyShowcaseAttachments(false);
                 TacticalWarfare.UiLobby3d.update(dt);
             } else {
+                this._setLobby3dActive(false);
                 this._syncMapForCurrentState(false);
                 const inputCtrl = this._getInputController();
 
