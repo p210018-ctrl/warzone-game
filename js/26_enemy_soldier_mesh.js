@@ -2,7 +2,7 @@
  * ============================================================================
  * 26_enemy_soldier_mesh.js
  * FMA 頭盔全配件（側導軌/電筒/線材/電池包/雙筒夜視儀）、前後相連戰術背心、
- * 一體化戰術腰掛與貼合肩甲重做版
+ * 一體化戰術腰掛與貼合肩甲重做版（骨架與外觀同步層）
  * ============================================================================
  */
 (function (global) {
@@ -113,6 +113,13 @@
             freq *= 2.03;
         }
         return sum / Math.max(1e-5, norm);
+    }
+
+    function trackGeo(geoBucket, geo) {
+        if (geo && Array.isArray(geoBucket)) {
+            geoBucket.push(geo);
+        }
+        return geo;
     }
 
     function buildClothPBRTextures(ThreeMod, texBucket, opts) {
@@ -669,8 +676,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createContouredShoulderPauldronGeo(ThreeMod, geoBucket, sideSign) {
@@ -719,8 +725,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createFmaSideRailGeo(ThreeMod, geoBucket, sideSign) {
@@ -738,8 +743,7 @@
         const curve = new ThreeMod.CatmullRomCurve3(pts);
         const geo = new ThreeMod.TubeGeometry(curve, 16, 0.011, 8, false);
         geo.scale(0.85, 1.25, 1.0);
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createSculptedCombatBootGeo(ThreeMod, geoBucket) {
@@ -832,8 +836,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvArr, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createBootSoleContourGeo(ThreeMod, geoBucket, scaleW, extraThickness) {
@@ -860,8 +863,7 @@
         });
         geo.rotateX(-Math.PI / 2);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createSmoothJointTransitionGeo(ThreeMod, geoBucket, radiusBase, length, seedOffset) {
@@ -911,8 +913,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createWrinkledTorsoGeo(ThreeMod, geoBucket) {
@@ -974,8 +975,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createWrinkledLimbGeo(ThreeMod, geoBucket, length, rStartW, rStartT, rEndW, rEndT, seedOffset) {
@@ -1031,8 +1031,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createCurvedArmorPlateGeo(ThreeMod, geoBucket, width, height, radius, arcAngle, startAngle, foldAmp) {
@@ -1081,8 +1080,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createSculptedPalmGeo(ThreeMod, geoBucket) {
@@ -1133,8 +1131,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createFingerSegmentGeo(ThreeMod, geoBucket, len, rStart, rEnd) {
@@ -1179,8 +1176,7 @@
         geo.setAttribute('uv', new ThreeMod.BufferAttribute(uvs, 2));
         geo.setIndex(indices);
         geo.computeVertexNormals();
-        geoBucket.push(geo);
-        return geo;
+        return trackGeo(geoBucket, geo);
     }
 
     function createEnemyGeometriesBundle(ThreeMod, geoBucket) {
@@ -1215,43 +1211,25 @@
         const bootMidsoleGeo = createBootSoleContourGeo(ThreeMod, geoBucket, 1.0, 0.011);
         const bootOutsoleGeo = createBootSoleContourGeo(ThreeMod, geoBucket, 1.04, 0.010);
         const bootHeelCupGeo = createCurvedArmorPlateGeo(ThreeMod, geoBucket, 0.084, 0.058, 0.054, Math.PI * 0.85, 0, 0.0015);
-        const bootTongueGeo = new ThreeMod.BoxGeometry(0.054, 0.056, 0.014);
-        const bootLaceGeo = new ThreeMod.BoxGeometry(0.048, 0.006, 0.010);
+        const bootTongueGeo = trackGeo(geoBucket, new ThreeMod.BoxGeometry(0.054, 0.056, 0.014));
+        const bootLaceGeo = trackGeo(geoBucket, new ThreeMod.BoxGeometry(0.048, 0.006, 0.010));
 
         const palmGeo = createSculptedPalmGeo(ThreeMod, geoBucket);
         const fingerSegGeo = createFingerSegmentGeo(ThreeMod, geoBucket, 0.021, 0.0084, 0.0070);
         const thumbSegGeo = createFingerSegmentGeo(ThreeMod, geoBucket, 0.019, 0.0098, 0.0082);
 
-        geoBucket.push(
-            torsoGeo,
-            wrapVestGeo,
-            lShoulderPauldronGeo,
-            rShoulderPauldronGeo,
-            lFmaRailGeo,
-            rFmaRailGeo,
-            lUpperArmGeo,
-            rUpperArmGeo,
-            lForearmGeo,
-            rForearmGeo,
-            lThighGeo,
-            rThighGeo,
-            lShinGeo,
-            rShinGeo,
-            elbowTransitionGeo,
-            kneeTransitionGeo,
-            elbowCapGeo,
-            kneeCapGeo,
-            groinApronGeo,
-            bootBodyGeo,
-            bootMidsoleGeo,
-            bootOutsoleGeo,
-            bootHeelCupGeo,
-            bootTongueGeo,
-            bootLaceGeo,
-            palmGeo,
-            fingerSegGeo,
-            thumbSegGeo
-        );
+        const hgGeo = trackGeo(geoBucket, new ThreeMod.CylinderGeometry(0.03, 0.03, 0.34, 6));
+        hgGeo.rotateX(Math.PI / 2);
+        hgGeo.rotateZ(Math.PI / 6);
+
+        const barrelGeo = trackGeo(geoBucket, new ThreeMod.CylinderGeometry(0.01, 0.012, 0.14, 14));
+        barrelGeo.rotateX(Math.PI / 2);
+
+        const flashHiderGeo = trackGeo(geoBucket, new ThreeMod.CylinderGeometry(0.014, 0.014, 0.038, 12));
+        flashHiderGeo.rotateX(Math.PI / 2);
+
+        const bufferTubeGeo = trackGeo(geoBucket, new ThreeMod.CylinderGeometry(0.014, 0.014, 0.18, 12));
+        bufferTubeGeo.rotateX(Math.PI / 2);
 
         return {
             torsoGeo: torsoGeo,
@@ -1281,7 +1259,11 @@
             bootLaceGeo: bootLaceGeo,
             palmGeo: palmGeo,
             fingerSegGeo: fingerSegGeo,
-            thumbSegGeo: thumbSegGeo
+            thumbSegGeo: thumbSegGeo,
+            hgGeo: hgGeo,
+            barrelGeo: barrelGeo,
+            flashHiderGeo: flashHiderGeo,
+            bufferTubeGeo: bufferTubeGeo
         };
     }
 
@@ -1411,7 +1393,7 @@
         return handGroup;
     }
 
-    function buildEnemyM4UrgiRifle(THREE, m) {
+    function buildEnemyM4UrgiRifle(THREE, m, g) {
         const rifleGroup = new THREE.Group();
         rifleGroup.name = 'EnemyM4UrgiRifle';
 
@@ -1439,10 +1421,7 @@
         grip.rotation.x = 0.24;
         rifleGroup.add(grip);
 
-        const hgGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.34, 6);
-        hgGeo.rotateX(Math.PI / 2);
-        hgGeo.rotateZ(Math.PI / 6);
-        const handguard = new THREE.Mesh(hgGeo, m.m4SandRail);
+        const handguard = new THREE.Mesh(g.hgGeo, m.m4SandRail);
         handguard.scale.set(1.06, 0.96, 1.0);
         handguard.position.set(0, 0.01, -0.315);
         handguard.castShadow = true;
@@ -1469,17 +1448,11 @@
         sideRailL.position.set(-0.031, 0.012, -0.32);
         rifleGroup.add(sideRailL);
 
-        const barrel = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.01, 0.012, 0.14, 14).rotateX(Math.PI / 2),
-            m.m4Barrel
-        );
+        const barrel = new THREE.Mesh(g.barrelGeo, m.m4Barrel);
         barrel.position.set(0, 0.012, -0.52);
         rifleGroup.add(barrel);
 
-        const flashHider = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.014, 0.014, 0.038, 12).rotateX(Math.PI / 2),
-            m.m4Receiver
-        );
+        const flashHider = new THREE.Mesh(g.flashHiderGeo, m.m4Receiver);
         flashHider.position.set(0, 0.012, -0.60);
         rifleGroup.add(flashHider);
 
@@ -1497,10 +1470,7 @@
         frontSight.position.set(0, 0.048, -0.46);
         rifleGroup.add(frontSight);
 
-        const bufferTube = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.014, 0.014, 0.18, 12).rotateX(Math.PI / 2),
-            m.m4Receiver
-        );
+        const bufferTube = new THREE.Mesh(g.bufferTubeGeo, m.m4Receiver);
         bufferTube.position.set(0, 0.004, 0.15);
         rifleGroup.add(bufferTube);
 
@@ -1530,6 +1500,11 @@
         return rifleGroup;
     }
 
+    function rUpperLocalScale(targetLen, baseLen) {
+        if (!baseLen || baseLen <= 1e-5) return 1;
+        return clampNum(targetLen / baseLen, 0.65, 1.45);
+    }
+
     class SoldierRigEntity {
         constructor(id, scene, materials, geometries, spawnPos) {
             const THREE = global.THREE;
@@ -1543,16 +1518,18 @@
                 y: spawnPos && typeof spawnPos.y === 'number' ? spawnPos.y : 0,
                 z: spawnPos && typeof spawnPos.z === 'number' ? spawnPos.z : -18
             };
+            this.velocity = { x: 0, y: 0, z: 0 };
+            this.moveSpeed = 0;
             this.yaw = spawnPos && typeof spawnPos.yaw === 'number' ? spawnPos.yaw : 0;
 
             this.alive = true;
             this.isCrouching = false;
+            this.isSliding = false;
             this.isPeeking = false;
             this.peekSide = 1;
             this.nvgDeployed = false;
             this._peekBlend = 0;
             this._nvgBlend = 0;
-            this._walkPhase = Math.random() * Math.PI * 2;
             this._hitFlashTimer = 0;
             this._deathTimer = 0;
             this._flashTargets = [];
@@ -1969,19 +1946,17 @@
             const lUpperLen = 0.25;
             const lForeLen = 0.23;
 
-            // 槍托尾底（局部 z = +0.26）抵在右肩口外側（x = 0.225, y = 1.345, z = 0.035），槍身向外微偏並向前指向 -Z
             this.weaponHoldGroup = new THREE.Group();
             this.weaponHoldGroup.position.set(0.225, 1.345, -0.225);
             this.weaponHoldGroup.rotation.set(0.01, -0.05, 0.02);
             this.bodyPivot.add(this.weaponHoldGroup);
 
-            const m4Rifle = buildEnemyM4UrgiRifle(THREE, m);
+            const m4Rifle = buildEnemyM4UrgiRifle(THREE, m, g);
             m4Rifle.position.set(0, 0, 0);
             this.weaponHoldGroup.add(m4Rifle);
 
             this.weaponHoldGroup.updateMatrixWorld(true);
 
-            // 右手握持握把（局部 x: 0, y: -0.072, z: -0.006），左手托護木下方（局部 x: 0, y: -0.018, z: -0.335）
             const rGripTarget = new THREE.Vector3(0.0, -0.072, -0.006);
             this.weaponHoldGroup.localToWorld(rGripTarget);
             this.bodyPivot.worldToLocal(rGripTarget);
@@ -1990,12 +1965,11 @@
             this.weaponHoldGroup.localToWorld(lHandguardTarget);
             this.bodyPivot.worldToLocal(lHandguardTarget);
 
-            // 雙肘關節：右肘向外下折自然貼近側身，左肘向前下折撐起護木，皆遠離胸甲避免穿模
             const rElbowPos = new THREE.Vector3(0.268, 1.155, -0.105);
             const lElbowPos = new THREE.Vector3(-0.145, 1.150, -0.205);
 
-            // 右臂階層：rightArmPivot -> rUpperJoint -> [上臂網格] -> rElbowJoint -> [肘部過渡與護肘] -> rForearmJoint -> [前臂網格] -> rHandJoint -> [右手]
             this.rightArmPivot = new THREE.Group();
+            this.rightArmPivot.name = 'RightArmPivot';
             this.rightArmPivot.position.copy(rShoulderPos);
             this.bodyPivot.add(this.rightArmPivot);
 
@@ -2012,6 +1986,7 @@
             );
 
             const rUpperJoint = new THREE.Group();
+            rUpperJoint.name = 'RightUpperJoint';
             rUpperJoint.quaternion.copy(rUpperQuat);
             this.rightArmPivot.add(rUpperJoint);
 
@@ -2021,6 +1996,7 @@
             rUpperJoint.add(rUpperMesh);
 
             const rElbowJoint = new THREE.Group();
+            rElbowJoint.name = 'RightElbowJoint';
             rElbowJoint.position.copy(rElbowLocal);
             this.rightArmPivot.add(rElbowJoint);
 
@@ -2040,6 +2016,7 @@
             );
 
             const rForearmJoint = new THREE.Group();
+            rForearmJoint.name = 'RightForearmJoint';
             rForearmJoint.quaternion.copy(rForeQuat);
             rElbowJoint.add(rForearmJoint);
 
@@ -2049,14 +2026,16 @@
             rForearmJoint.add(rForearmMesh);
 
             const rHandJoint = new THREE.Group();
+            rHandJoint.name = 'RightHandJoint';
             rHandJoint.position.copy(rHandLocal);
             rElbowJoint.add(rHandJoint);
 
             const rHand = buildSculptedHand(THREE, rHandJoint, 1, g, m, 0.96);
+            rHand.name = 'RightHandMesh';
             rHand.rotation.set(1.22, -0.08, -0.10);
 
-            // 左臂階層：leftArmPivot -> lUpperJoint -> [上臂網格] -> lElbowJoint -> [肘部過渡與護肘] -> lForearmJoint -> [前臂網格] -> lHandJoint -> [左手]
             this.leftArmPivot = new THREE.Group();
+            this.leftArmPivot.name = 'LeftArmPivot';
             this.leftArmPivot.position.copy(lShoulderPos);
             this.bodyPivot.add(this.leftArmPivot);
 
@@ -2080,6 +2059,7 @@
             );
 
             const lUpperJoint = new THREE.Group();
+            lUpperJoint.name = 'LeftUpperJoint';
             lUpperJoint.quaternion.copy(lUpperQuat);
             this.leftArmPivot.add(lUpperJoint);
 
@@ -2089,6 +2069,7 @@
             lUpperJoint.add(lUpperMesh);
 
             const lElbowJoint = new THREE.Group();
+            lElbowJoint.name = 'LeftElbowJoint';
             lElbowJoint.position.copy(lElbowLocal);
             this.leftArmPivot.add(lElbowJoint);
 
@@ -2108,6 +2089,7 @@
             );
 
             const lForearmJoint = new THREE.Group();
+            lForearmJoint.name = 'LeftForearmJoint';
             lForearmJoint.quaternion.copy(lForeQuat);
             lElbowJoint.add(lForearmJoint);
 
@@ -2117,17 +2099,21 @@
             lForearmJoint.add(lForearmMesh);
 
             const lHandJoint = new THREE.Group();
+            lHandJoint.name = 'LeftHandJoint';
             lHandJoint.position.copy(lHandLocal);
             lElbowJoint.add(lHandJoint);
 
             const lHand = buildSculptedHand(THREE, lHandJoint, -1, g, m, 0.92);
+            lHand.name = 'LeftHandMesh';
             lHand.rotation.set(1.36, 0.16, 0.12);
 
             // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
             this.leftLegPivot = new THREE.Group();
+            this.leftLegPivot.name = 'LeftLegPivot';
             this.leftLegPivot.position.set(-0.116, 0.81, 0);
 
             const lThighMesh = new THREE.Mesh(g.lThighGeo, m.uniform);
+            lThighMesh.name = 'LeftThighMesh';
             lThighMesh.castShadow = true;
             this.leftLegPivot.add(lThighMesh);
 
@@ -2147,6 +2133,7 @@
             this.leftLegPivot.add(lKneeStrap);
 
             const lShinMesh = new THREE.Mesh(g.lShinGeo, m.uniform);
+            lShinMesh.name = 'LeftShinMesh';
             lShinMesh.position.set(0, -0.37, 0);
             lShinMesh.castShadow = true;
             this.leftLegPivot.add(lShinMesh);
@@ -2155,9 +2142,11 @@
             this.bodyPivot.add(this.leftLegPivot);
 
             this.rightLegPivot = new THREE.Group();
+            this.rightLegPivot.name = 'RightLegPivot';
             this.rightLegPivot.position.set(0.116, 0.81, 0);
 
             const rThighMesh = new THREE.Mesh(g.rThighGeo, m.uniform);
+            rThighMesh.name = 'RightThighMesh';
             rThighMesh.castShadow = true;
             this.rightLegPivot.add(rThighMesh);
 
@@ -2222,6 +2211,7 @@
             this.rightLegPivot.add(rKneeStrap);
 
             const rShinMesh = new THREE.Mesh(g.rShinGeo, m.uniform);
+            rShinMesh.name = 'RightShinMesh';
             rShinMesh.position.set(0, -0.37, 0);
             rShinMesh.castShadow = true;
             this.rightLegPivot.add(rShinMesh);
@@ -2285,8 +2275,13 @@
             }
         }
 
+        /**
+         * 同步根節點位置/朝向、受擊閃爍、死亡倒地與夜視儀展開；
+         * 全身步態、骨盆、上下半身與四肢關節由 27_enemy_upper_lower_ik.js 統一驅動。
+         */
         update(deltaTime, moveSpeed) {
             const dt = clampNum(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
+            this.moveSpeed = typeof moveSpeed === 'number' && !Number.isNaN(moveSpeed) ? moveSpeed : 0;
 
             if (this._hitFlashTimer > 0) {
                 this._hitFlashTimer = Math.max(0, this._hitFlashTimer - dt);
@@ -2298,29 +2293,25 @@
             if (!this.alive) {
                 this._deathTimer += dt;
                 const fallAngle = Math.min(Math.PI * 0.5, this._deathTimer * 6.5);
-                this.bodyPivot.rotation.x = -fallAngle;
-                if (this._deathTimer > 1.4) {
+                if (this.bodyPivot) {
+                    this.bodyPivot.rotation.x = -fallAngle;
+                }
+                if (this._deathTimer > 1.4 && this.rootGroup) {
                     this.rootGroup.visible = false;
                 }
                 return;
             }
 
+            if (!this.rootGroup) return;
             this.rootGroup.visible = true;
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
 
-            const targetBodyY = this.isCrouching ? -0.28 : 0;
-            this.bodyPivot.position.y = lerpNum(this.bodyPivot.position.y, targetBodyY, 1 - Math.exp(-12 * dt));
-            this.bodyPivot.rotation.x = 0;
-
             const peekTarget = this.isPeeking ? 1.0 : 0.0;
             this._peekBlend = lerpNum(this._peekBlend, peekTarget, 1 - Math.exp(-14 * dt));
             const pDir = this.peekSide >= 0 ? 1 : -1;
-            this.bodyPivot.position.x = pDir * 0.12 * this._peekBlend;
-            this.bodyPivot.rotation.z = -pDir * 0.18 * this._peekBlend;
             if (this.headGroup) {
                 this.headGroup.position.x = pDir * 0.04 * this._peekBlend;
-                this.headGroup.rotation.z = -pDir * 0.12 * this._peekBlend;
             }
 
             const nvgTarget = this.nvgDeployed ? 1.0 : 0.0;
@@ -2328,28 +2319,10 @@
             if (this.nvgPivot) {
                 this.nvgPivot.rotation.x = lerpNum(-0.78, 0.06, this._nvgBlend);
             }
-
-            const spd = typeof moveSpeed === 'number' ? moveSpeed : 0;
-            if (spd > 0.25) {
-                this._walkPhase += (5.2 + spd * 1.2) * dt;
-                const swing = Math.sin(this._walkPhase) * clampNum(spd * 0.08, 0.05, 0.28);
-                this.leftLegPivot.rotation.x = swing;
-                this.rightLegPivot.rotation.x = -swing;
-                if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = 1.345 + Math.abs(Math.sin(this._walkPhase)) * 0.01;
-                }
-            } else {
-                const rest = Math.exp(-10 * dt);
-                this.leftLegPivot.rotation.x *= rest;
-                this.rightLegPivot.rotation.x *= rest;
-                if (this.weaponHoldGroup) {
-                    this.weaponHoldGroup.position.y = lerpNum(this.weaponHoldGroup.position.y, 1.345, 1 - rest);
-                }
-            }
         }
 
         getHitVolumes() {
-            const crouchOffset = this.isCrouching ? -0.28 : 0;
+            const crouchOffset = this.isCrouching ? -0.32 : 0;
             const peekX = this.position.x + (this.peekSide >= 0 ? 1 : -1) * 0.12 * this._peekBlend;
             return {
                 id: this.id,
@@ -2376,11 +2349,6 @@
             }
             this.rootGroup = null;
         }
-    }
-
-    function rUpperLocalScale(targetLen, baseLen) {
-        if (!baseLen || baseLen <= 1e-5) return 1;
-        return clampNum(targetLen / baseLen, 0.65, 1.45);
     }
 
     class EnemySoldierMesh {
@@ -2458,7 +2426,7 @@
             }
         }
 
-        _syncEntityFromExternalSources(ent) {
+        _syncEntityFromExternalSources(ent, dt) {
             const loco = TacticalWarfare.EnemyWarzoneLocomotion;
             const ai = TacticalWarfare.EnemyTacticalAI;
             const sources = [loco, ai];
@@ -2479,6 +2447,9 @@
                 }
 
                 if (rec) {
+                    const prevX = ent.position.x;
+                    const prevZ = ent.position.z;
+
                     const pos = rec.position || rec.pos || rec;
                     if (pos && typeof pos.x === 'number' && typeof pos.z === 'number') {
                         ent.position.x = pos.x;
@@ -2490,6 +2461,9 @@
                     }
                     if (typeof rec.isCrouching === 'boolean') {
                         ent.isCrouching = rec.isCrouching;
+                    }
+                    if (typeof rec.isSliding === 'boolean') {
+                        ent.isSliding = rec.isSliding;
                     }
                     if (typeof rec.isPeeking === 'boolean') {
                         ent.isPeeking = rec.isPeeking;
@@ -2505,7 +2479,21 @@
                     if (typeof rec.alive === 'boolean' && !rec.alive && ent.alive) {
                         ent.markDead();
                     }
-                    return typeof rec.speed === 'number' ? rec.speed : null;
+
+                    const vel = rec.velocity || rec.vel || null;
+                    if (vel && typeof vel.x === 'number' && typeof vel.z === 'number') {
+                        ent.velocity.x = vel.x;
+                        ent.velocity.y = typeof vel.y === 'number' ? vel.y : 0;
+                        ent.velocity.z = vel.z;
+                        return typeof rec.speed === 'number' ? rec.speed : Math.hypot(vel.x, vel.z);
+                    }
+
+                    const vx = (ent.position.x - prevX) / dt;
+                    const vz = (ent.position.z - prevZ) / dt;
+                    ent.velocity.x = vx;
+                    ent.velocity.y = 0;
+                    ent.velocity.z = vz;
+                    return typeof rec.speed === 'number' ? rec.speed : Math.hypot(vx, vz);
                 }
             }
 
@@ -2514,11 +2502,17 @@
                 if (Array.isArray(list)) {
                     const item = list.find((e) => e && e.id === ent.id);
                     if (item && item.position) {
+                        const prevX = ent.position.x;
+                        const prevZ = ent.position.z;
                         ent.position.x = typeof item.position.x === 'number' ? item.position.x : ent.position.x;
                         ent.position.y = typeof item.position.y === 'number' ? item.position.y : ent.position.y;
                         ent.position.z = typeof item.position.z === 'number' ? item.position.z : ent.position.z;
                         if (typeof item.yaw === 'number') ent.yaw = item.yaw;
-                        return typeof item.speed === 'number' ? item.speed : null;
+                        const vx = (ent.position.x - prevX) / dt;
+                        const vz = (ent.position.z - prevZ) / dt;
+                        ent.velocity.x = vx;
+                        ent.velocity.z = vz;
+                        return typeof item.speed === 'number' ? item.speed : Math.hypot(vx, vz);
                     }
                 }
             }
@@ -2533,12 +2527,17 @@
                 const prevX = ent.position.x;
                 const prevZ = ent.position.z;
 
-                const reportedSpeed = this._syncEntityFromExternalSources(ent);
+                const reportedSpeed = this._syncEntityFromExternalSources(ent, dt);
                 const dx = ent.position.x - prevX;
                 const dz = ent.position.z - prevZ;
                 const derivedSpeed = Math.hypot(dx, dz) / dt;
-                const moveSpeed = typeof reportedSpeed === 'number' ? reportedSpeed : derivedSpeed;
 
+                if (typeof reportedSpeed !== 'number') {
+                    ent.velocity.x = dx / dt;
+                    ent.velocity.z = dz / dt;
+                }
+
+                const moveSpeed = typeof reportedSpeed === 'number' ? reportedSpeed : derivedSpeed;
                 ent.update(dt, moveSpeed);
             });
         }
