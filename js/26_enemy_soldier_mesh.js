@@ -2030,9 +2030,10 @@
             rHandJoint.position.copy(rHandLocal);
             rElbowJoint.add(rHandJoint);
 
+            // 修正右手掌角度，避免向上翻飛
             const rHand = buildSculptedHand(THREE, rHandJoint, 1, g, m, 0.96);
             rHand.name = 'RightHandMesh';
-            rHand.rotation.set(1.22, -0.08, -0.10);
+            rHand.rotation.set(0.18, -0.06, -0.08);
 
             this.leftArmPivot = new THREE.Group();
             this.leftArmPivot.name = 'LeftArmPivot';
@@ -2103,9 +2104,10 @@
             lHandJoint.position.copy(lHandLocal);
             lElbowJoint.add(lHandJoint);
 
+            // 修正左手掌角度，避免向上翻飛
             const lHand = buildSculptedHand(THREE, lHandJoint, -1, g, m, 0.92);
             lHand.name = 'LeftHandMesh';
-            lHand.rotation.set(1.36, 0.16, 0.12);
+            lHand.rotation.set(0.22, 0.10, 0.08);
 
             // --- 4. 寫實膝部過渡、分體式護膝、腰腿連接快拔槍套與立體分件作戰靴 ---
             this.leftLegPivot = new THREE.Group();
@@ -2294,7 +2296,7 @@
                 this._deathTimer += dt;
                 const fallAngle = Math.min(Math.PI * 0.5, this._deathTimer * 6.5);
                 if (this.bodyPivot) {
-                    this.bodyPivot.rotation.x = -fallAngle;
+                    this.bodyPivot.rotation.x = fallAngle;
                 }
                 if (this._deathTimer > 1.4 && this.rootGroup) {
                     this.rootGroup.visible = false;
