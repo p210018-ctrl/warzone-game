@@ -349,12 +349,13 @@
                 const stanceDrive = gait.isStance ? (gait.toePush * 0.78 + gait.footRoll * 0.22) : 0.0;
                 const swingLift = !gait.isStance ? gait.swingArc : 0.0;
 
+                // 正負數已調換回正確方向
                 let thighRotX = baseThigh
-                    + stanceDrive * IK_CONFIG.thighPushBackRad * st.moveBlend
-                    - swingLift * IK_CONFIG.thighSwingAmpRad * st.moveBlend;
+                    - stanceDrive * IK_CONFIG.thighPushBackRad * st.moveBlend
+                    + swingLift * IK_CONFIG.thighSwingAmpRad * st.moveBlend;
 
                 let shinRotX = baseKnee
-                    - stanceDrive * IK_CONFIG.kneePushExtendRad * 0.55 * st.moveBlend
+                    + stanceDrive * IK_CONFIG.kneePushExtendRad * 0.55 * st.moveBlend
                     + swingLift * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
 
                 // 左腿（sideSign = -1）側張 -15°；右腿（sideSign = +1）側張 +15°
@@ -378,8 +379,8 @@
                     }
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
                     thighRotX = baseThigh
-                        - swingLift * IK_CONFIG.thighSwingAmpRad * 0.65 * st.moveBlend
-                        + gait.rearProbe * IK_CONFIG.thighPushBackRad * 0.55 * st.moveBlend;
+                        + swingLift * IK_CONFIG.thighSwingAmpRad * 0.65 * st.moveBlend
+                        - gait.rearProbe * IK_CONFIG.thighPushBackRad * 0.55 * st.moveBlend;
                     shinRotX = baseKnee - swingLift * IK_CONFIG.kneeSwingAddRad * 0.75 * st.moveBlend;
                 }
 
