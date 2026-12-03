@@ -36,9 +36,9 @@
         legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 動作間隔中度減慢（步頻與推進速率調降，避免高頻抽搐感）
-        cadenceBase: 1.95,
-        cadenceSpeedGain: 1.65,
+        // 大幅減慢腿部擺動步頻，貼近正常跑步節奏
+        cadenceBase: 0.55,
+        cadenceSpeedGain: 0.45,
         crouchCadenceMult: 0.85,
         backwardCadenceMult: 0.88,
         backwardStrideScale: 0.75,
