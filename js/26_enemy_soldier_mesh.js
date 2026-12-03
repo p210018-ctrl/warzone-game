@@ -18,8 +18,8 @@
     const GameState = TacticalWarfare.GameState;
 
     const DEG2RAD = Math.PI / 180.0;
-    const LEFT_LEG_YAW_RAD = 5.0 * DEG2RAD;   // 左腳逆時針轉 5°
-    const RIGHT_LEG_YAW_RAD = -5.0 * DEG2RAD; // 右腳順時針轉 5°
+    const LEFT_LEG_YAW_RAD = 10.0 * DEG2RAD;   // 左腳逆時針轉 5°
+    const RIGHT_LEG_YAW_RAD = -10.0 * DEG2RAD; // 右腳順時針轉 5°
 
     const SOLDIER_SPECS = Object.freeze({
         radius: 0.46,
