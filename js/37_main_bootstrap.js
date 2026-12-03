@@ -37,7 +37,7 @@
     function spearCycleWave(phase) {
         const s = Math.sin(phase);
         const sign = s >= 0 ? 1 : -1;
-        return sign * Math.pow(Math.abs(s), 0.72) * 0.5 + 0.5;
+        return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
     function resolveNamespaceModule(keys) {
@@ -731,7 +731,7 @@
                     (aiState && (aiState.isMoving || aiState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = isCrouching ? 2.1 : 3.1;
+                    moveSpeed = isCrouching ? 1.8 : 2.6;
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
@@ -768,7 +768,7 @@
                     id: s.id,
                     yaw: yaw,
                     moveSpeed: moveSpeed,
-                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.4),
+                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.25),
                     moveVelocity: rawVel,
                     forwardSpeed: forwardSpeed,
                     rightSpeed: rightSpeed,
@@ -967,27 +967,27 @@
 
             let rawSpeed = 0;
             if (moveRes && typeof moveRes.speedRatio === 'number' && !Number.isNaN(moveRes.speedRatio)) {
-                rawSpeed = clamp(moveRes.speedRatio, 0, 1.5);
+                rawSpeed = clamp(moveRes.speedRatio, 0, 1.35);
             } else if (moveRes && moveRes.velocity && typeof moveRes.velocity.x === 'number' && typeof moveRes.velocity.z === 'number') {
                 const horizSpeed = Math.hypot(moveRes.velocity.x, moveRes.velocity.z);
-                rawSpeed = clamp(horizSpeed / (isSprinting ? 9.6 : 6.2), 0, 1.5);
+                rawSpeed = clamp(horizSpeed / (isSprinting ? 9.6 : 6.2), 0, 1.35);
             } else if (bobArg) {
                 const bobMag = Math.hypot(bobArg.x || 0, bobArg.y || 0);
                 if (bobMag > 0.00015) {
-                    rawSpeed = clamp(bobMag * 30.0, 0.18, isSprinting ? 1.2 : 0.88);
+                    rawSpeed = clamp(bobMag * 28.0, 0.18, isSprinting ? 1.1 : 0.82);
                 }
             }
 
             if (rawSpeed <= 0.02 && ((moveRes && moveRes.isMoving) || isSprinting || isDiving)) {
-                rawSpeed = isDiving ? 1.25 : (isSprinting ? 1.15 : 0.72);
+                rawSpeed = isDiving ? 1.15 : (isSprinting ? 1.05 : 0.68);
             }
 
-            this._smoothSpeedRatio = lerp(this._smoothSpeedRatio, rawSpeed, clamp(1 - Math.exp(-6.5 * stepDt), 0, 1));
+            this._smoothSpeedRatio = lerp(this._smoothSpeedRatio, rawSpeed, clamp(1 - Math.exp(-5.5 * stepDt), 0, 1));
             const speedRatio = this._smoothSpeedRatio > 0.01 ? this._smoothSpeedRatio : 0;
             const isMoving = Boolean((moveRes && moveRes.isMoving) || speedRatio > 0.05 || isDiving);
             const sprintActive = Boolean(isSprinting && isMoving && !isProne && !isDiving);
 
-            const freqHz = sprintActive ? 1.15 : (isProne ? 0.65 : 0.95);
+            const freqHz = sprintActive ? 0.95 : (isProne ? 0.55 : 0.78);
             this._spearPhase += stepDt * freqHz * Math.PI * 2.0;
             const spearThrust = isMoving ? spearCycleWave(this._spearPhase) : 0;
 
