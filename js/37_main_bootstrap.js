@@ -23,8 +23,8 @@
         { id: 'X16', keys: ['WeaponPistolX16', 'WeaponX16', 'X16'] }
     ]);
 
-    const STRIDE_TIME_SCALE = 0.65;
-    const THIGH_PUSH_BOOST = 1.85;
+    const STRIDE_TIME_SCALE = 0.48;
+    const THIGH_PUSH_BOOST = 1.18;
 
     function clamp(val, minVal, maxVal) {
         if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
@@ -630,10 +630,10 @@
                 let rec = this._legBaselineBySoldier.get(s.id);
                 if (!rec) {
                     rec = {
-                        lThighBase: lThigh && lThigh.rotation ? lThigh.rotation.x : 1.08,
-                        rThighBase: rThigh && rThigh.rotation ? rThigh.rotation.x : 1.08,
-                        lShinBase: lShin && lShin.rotation ? lShin.rotation.x : -0.84,
-                        rShinBase: rShin && rShin.rotation ? rShin.rotation.x : -0.84
+                        lThighBase: lThigh && lThigh.rotation ? lThigh.rotation.x : -1.01,
+                        rThighBase: rThigh && rThigh.rotation ? rThigh.rotation.x : -1.01,
+                        lShinBase: lShin && lShin.rotation ? lShin.rotation.x : 0.73,
+                        rShinBase: rShin && rShin.rotation ? rShin.rotation.x : 0.73
                     };
                     this._legBaselineBySoldier.set(s.id, rec);
                 }
@@ -641,22 +641,22 @@
                 if (lThigh && lThigh.rotation) {
                     const deltaL = lThigh.rotation.x - rec.lThighBase;
                     rec.lThighBase = lerp(rec.lThighBase, lThigh.rotation.x, 0.08);
-                    const boostedL = deltaL > 0 ? deltaL * THIGH_PUSH_BOOST : deltaL * 1.25;
-                    lThigh.rotation.x = clamp(rec.lThighBase + boostedL, 0.20, 2.15);
+                    const boostedL = deltaL < 0 ? deltaL * THIGH_PUSH_BOOST : deltaL * 1.05;
+                    lThigh.rotation.x = clamp(rec.lThighBase + boostedL, -1.95, -0.15);
 
-                    if (lShin && lShin.rotation && boostedL > 0.01) {
-                        lShin.rotation.x = clamp(lShin.rotation.x + boostedL * 0.25, -2.15, -0.08);
+                    if (lShin && lShin.rotation && Math.abs(boostedL) > 0.01) {
+                        lShin.rotation.x = clamp(lShin.rotation.x - boostedL * 0.14, 0.10, 1.95);
                     }
                 }
 
                 if (rThigh && rThigh.rotation) {
                     const deltaR = rThigh.rotation.x - rec.rThighBase;
                     rec.rThighBase = lerp(rec.rThighBase, rThigh.rotation.x, 0.08);
-                    const boostedR = deltaR > 0 ? deltaR * THIGH_PUSH_BOOST : deltaR * 1.25;
-                    rThigh.rotation.x = clamp(rec.rThighBase + boostedR, 0.20, 2.15);
+                    const boostedR = deltaR < 0 ? deltaR * THIGH_PUSH_BOOST : deltaR * 1.05;
+                    rThigh.rotation.x = clamp(rec.rThighBase + boostedR, -1.95, -0.15);
 
-                    if (rShin && rShin.rotation && boostedR > 0.01) {
-                        rShin.rotation.x = clamp(rShin.rotation.x + boostedR * 0.25, -2.15, -0.08);
+                    if (rShin && rShin.rotation && Math.abs(boostedR) > 0.01) {
+                        rShin.rotation.x = clamp(rShin.rotation.x - boostedR * 0.14, 0.10, 1.95);
                     }
                 }
             }
