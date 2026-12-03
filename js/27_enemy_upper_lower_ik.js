@@ -12,7 +12,7 @@
     const DEG2RAD = Math.PI / 180.0;
 
     // 幾何說明：
-    // - 雙腿相隔 30° 基礎（左腿側張 +15°、右腿側張 -15°，繞 Z 軸張開）
+    // - 雙腿相隔 30° 基礎（已反轉正負號：左腿側張 -15°、右腿側張 +15°，繞 Z 軸向外張開）
     // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉）
     // - 小腿折角加大（kneeAngle95Rad = -95°，膝蓋彎折更明顯）
     const IK_CONFIG = Object.freeze({
@@ -340,10 +340,10 @@
                 let thighRotX = baseThigh - Math.abs(swingSin) * swingAmp * 0.5 - swingSin * swingAmp * 0.5;
                 let shinRotX = baseKnee + Math.max(0.0, -swingSin) * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
 
-                // 雙腿相隔 30° 基礎（左腿 sideSign=-1 往外張 +15°；右腿 sideSign=+1 往外張 -15°）
-                let spreadRollZ = -sideSign * IK_CONFIG.legSpreadHalfAngleRad;
+                // 已反轉正負號：左腿（sideSign = -1）側張 -15°；右腿（sideSign = +1）側張 +15°
+                let spreadRollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
 
-                // 在 30° 張開基礎上：左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
+                // 在張開基礎上：左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
                 const outwardTwistY = -sideSign * IK_CONFIG.legTwistOutRad;
 
                 if (loc.isCrab && st.crabBlend > 0.05) {
@@ -352,12 +352,12 @@
                     const follow = gait.footRoll + gait.toePush * 0.5;
                     if (rightDir > 0.0) {
                         spreadRollZ += sideSign > 0.0
-                            ? -IK_CONFIG.crabSideSwing * lead * st.crabBlend
-                            : -IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
-                    } else {
-                        spreadRollZ += sideSign < 0.0
                             ? IK_CONFIG.crabSideSwing * lead * st.crabBlend
                             : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
+                    } else {
+                        spreadRollZ += sideSign < 0.0
+                            ? -IK_CONFIG.crabSideSwing * lead * st.crabBlend
+                            : -IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
                     }
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
                     thighRotX = baseThigh - Math.abs(swingSin) * swingAmp * 0.35 - gait.rearProbe * 0.04;
