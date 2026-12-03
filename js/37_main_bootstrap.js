@@ -621,12 +621,20 @@
 
                 const lThigh = s.leftThighGroup || s.leftLegPivot || null;
                 const rThigh = s.rightThighGroup || s.rightLegPivot || null;
+                const lShin = s.leftShinGroup || s.leftKneePivot || null;
+                const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
                 if (lThigh && lThigh.rotation) {
                     lThigh.rotation.x = clamp(lThigh.rotation.x, 0.15, 2.15);
                 }
                 if (rThigh && rThigh.rotation) {
                     rThigh.rotation.x = clamp(rThigh.rotation.x, 0.15, 2.15);
+                }
+                if (lShin && lShin.rotation) {
+                    lShin.rotation.x = clamp(lShin.rotation.x, -2.20, -0.10);
+                }
+                if (rShin && rShin.rotation) {
+                    rShin.rotation.x = clamp(rShin.rotation.x, -2.20, -0.10);
                 }
             }
 
@@ -712,7 +720,7 @@
                     (aiState && (aiState.isMoving || aiState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = isCrouching ? 1.85 : 2.6;
+                    moveSpeed = isCrouching ? 2.1 : 3.1;
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
@@ -749,7 +757,7 @@
                     id: s.id,
                     yaw: yaw,
                     moveSpeed: moveSpeed,
-                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.35),
+                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.4),
                     moveVelocity: rawVel,
                     forwardSpeed: forwardSpeed,
                     rightSpeed: rightSpeed,
