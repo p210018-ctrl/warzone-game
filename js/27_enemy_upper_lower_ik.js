@@ -11,56 +11,52 @@
 
     const DEG2RAD = Math.PI / 180.0;
 
-    // 幾何說明：
-    // - 保留原本關節與側張/外扭基準，步態改為平穩均速的「差不多一樣慢」交替擺動
-    // - 雙腿相隔 30° 基礎（左腿側張 -15°、右腿側張 +15°，繞 Z 軸向外張開）
-    // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉）
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
 
-        baseLowPelvisY: -0.05,
-        crouchPelvisY: -0.22,
+        baseLowPelvisY: -0.03,
+        crouchPelvisY: -0.20,
         slidePelvisY: -0.25,
-        pelvisBobAmp: 0.024,
-        pelvisSwayXAmp: 0.016,
-        pelvisPushZAmp: 0.022,
-        pelvisYawAmp: 0.075,
-        pelvisRollAmp: 0.034,
+        pelvisBobAmp: 0.022,
+        pelvisSwayXAmp: 0.015,
+        pelvisPushZAmp: 0.018,
+        pelvisYawAmp: 0.085,
+        pelvisRollAmp: 0.032,
 
-        // 上半身傾斜角度（rad）
-        torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
-        torsoForwardLeanMoveRad: -11.5 * DEG2RAD,
+        // 上半身微前傾（rad）
+        torsoForwardLeanBaseRad: -8.0 * DEG2RAD,
+        torsoForwardLeanMoveRad: -10.0 * DEG2RAD,
 
-        // 雙腿相隔 30° 基礎（單側 15°）＋ 各自向外扭轉 5°（左腿逆時針 +5°、右腿順時針 -5°）
-        legSpreadHalfAngleRad: 15.0 * DEG2RAD,
+        // 雙腿基礎側張與外扭（rad）
+        legSpreadHalfAngleRad: 10.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 擺動速度維持慢速平穩，但縮短左右腳交替的間隔空檔
-        cadenceBase: 0.85,
-        cadenceSpeedGain: 0.42,
-        crouchCadenceMult: 0.88,
-        backwardCadenceMult: 0.90,
-        backwardStrideScale: 0.80,
+        // 步頻與跨步幅度（自然交替、不拖泥帶水）
+        cadenceBase: 1.35,
+        cadenceSpeedGain: 0.65,
+        crouchCadenceMult: 0.90,
+        backwardCadenceMult: 0.92,
+        backwardStrideScale: 0.85,
         crouchStrideScale: 0.88,
-        crabCadenceMult: 0.92,
-        crabSideSwing: 0.15,
+        crabCadenceMult: 0.95,
+        crabSideSwing: 0.14,
 
-        // 低姿態大腿角度與均勻抬/蹬幅度
-        thighBaseRad: 64.0 * DEG2RAD,
+        // 大腿基準與前後擺幅：向前抬腿減小 X（往 -Z 前擺），向後蹬腿增加 X（往 +Z 後蹬）
+        thighBaseRad: 22.0 * DEG2RAD,
         thighMoveBiasRad: 4.0 * DEG2RAD,
-        thighPushBackRad: 42.0 * DEG2RAD,
-        thighSwingAmpRad: 42.0 * DEG2RAD,
+        thighPushBackRad: 34.0 * DEG2RAD,
+        thighSwingAmpRad: 38.0 * DEG2RAD,
 
-        // 小腿角度與均勻收折節奏
-        kneeAngleRad: -50.0 * DEG2RAD,
-        kneePushExtendRad: 20.0 * DEG2RAD,
-        kneeSwingAddRad: -34.0 * DEG2RAD,
+        // 小腿屈膝（負 X 向後收小腿）：擺動期收腿、蹬伸期順勢伸展
+        kneeAngleRad: -28.0 * DEG2RAD,
+        kneePushExtendRad: 18.0 * DEG2RAD,
+        kneeSwingAddRad: -36.0 * DEG2RAD,
 
-        ankleBaseRad: 42.0 * DEG2RAD,
-        crouchHipDelta: 8.0 * DEG2RAD,
-        crouchKneeDelta: -4.0 * DEG2RAD,
-        crouchAnkleDelta: -3.0 * DEG2RAD,
+        ankleBaseRad: 35.0 * DEG2RAD,
+        crouchHipDelta: 12.0 * DEG2RAD,
+        crouchKneeDelta: -14.0 * DEG2RAD,
+        crouchAnkleDelta: -4.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
         fireKickDecay: 20.0,
@@ -114,19 +110,18 @@
         const twoPi = Math.PI * 2.0;
         const u = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
 
-        // 縮短左右腳交替間隔：提前進入蹬推與擺動銜接，減少兩腳切換間的停頓空檔
+        // 前半週期為支撐/後蹬（stance），後半週期為抬腿前擺（swing）
         const isStance = u < 0.5;
         const stanceT = isStance ? u * 2.0 : 1.0;
         const swingT = !isStance ? (u - 0.5) * 2.0 : 0.0;
 
-        const heelStrike = 1.0 - smoothstep01(0.0, 0.16, stanceT);
-        const footRoll = smoothstep01(0.04, 0.42, stanceT) * (1.0 - smoothstep01(0.55, 0.85, stanceT));
-        const toePush = smoothstep01(0.02, 0.82, stanceT);
+        const heelStrike = 1.0 - smoothstep01(0.0, 0.18, stanceT);
+        const footRoll = smoothstep01(0.05, 0.45, stanceT) * (1.0 - smoothstep01(0.55, 0.88, stanceT));
+        const toePush = smoothstep01(0.05, 0.90, stanceT);
 
-        // 縮短擺動起止間隔，讓左右腳交替更緊湊，同時擺動弧線保持平緩
-        const tightenedSwing = smoothstep01(0.0, 0.90, swingT);
-        const swingArc = Math.pow(Math.sin(tightenedSwing * Math.PI), 0.9);
-        const rearProbe = smoothstep01(0.04, 0.88, swingT);
+        const tightenedSwing = smoothstep01(0.0, 0.92, swingT);
+        const swingArc = Math.pow(Math.sin(tightenedSwing * Math.PI), 0.85);
+        const rearProbe = smoothstep01(0.05, 0.90, swingT);
 
         return {
             isStance: isStance,
@@ -295,8 +290,8 @@
         }
 
         _stepPelvisAndLegs(THREE, soldier, st, dt, loc) {
-            const blendAlpha = expAlpha(10.0, dt);
-            const fastAlpha = expAlpha(12.0, dt);
+            const blendAlpha = expAlpha(12.0, dt);
+            const fastAlpha = expAlpha(14.0, dt);
 
             st.moveBlend = lerpNum(st.moveBlend, loc.isMoving ? 1.0 : 0.0, blendAlpha);
             st.crouchBlend = lerpNum(st.crouchBlend, loc.isCrouching ? 1.0 : 0.0, blendAlpha);
@@ -308,7 +303,7 @@
             st.idleBreathPhase += dt * 1.4;
             const idleWave = Math.sin(st.idleBreathPhase) * (1.0 - 0.7 * st.moveBlend);
 
-            const speedNorm = clampNum(loc.speed / 3.8, 0.35, 1.15);
+            const speedNorm = clampNum(loc.speed / 3.8, 0.4, 1.25);
             let cadence = IK_CONFIG.cadenceBase + speedNorm * IK_CONFIG.cadenceSpeedGain;
             if (loc.isBackward) cadence *= IK_CONFIG.backwardCadenceMult;
             else if (loc.isCrab) cadence *= IK_CONFIG.crabCadenceMult;
@@ -333,8 +328,7 @@
             const pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend;
             const pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
-            // 擺動速度保持平緩（8.5），讓單腳移動不急促，但左右腳切換間隔已縮短
-            const legAlpha = expAlpha(8.5, dt);
+            const legAlpha = expAlpha(12.0, dt);
 
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
@@ -346,19 +340,20 @@
                 if (!legPivot) return;
                 const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
-                const stanceDrive = gait.isStance ? (gait.toePush * 0.78 + gait.footRoll * 0.22) : 0.0;
+                const stanceDrive = gait.isStance ? (gait.toePush * 0.8 + gait.footRoll * 0.2) : 0.0;
                 const swingLift = !gait.isStance ? gait.swingArc : 0.0;
 
-                // 正負數已調換回正確方向
+                // 前擺時減小 thighRotX（向前抬起），後蹬時增加 thighRotX（向後蹬伸）
                 let thighRotX = baseThigh
-                    - stanceDrive * IK_CONFIG.thighPushBackRad * st.moveBlend
-                    + swingLift * IK_CONFIG.thighSwingAmpRad * st.moveBlend;
+                    - swingLift * IK_CONFIG.thighSwingAmpRad * st.moveBlend
+                    + stanceDrive * IK_CONFIG.thighPushBackRad * st.moveBlend;
 
+                // 小腿：擺動期向後收折（減小 shinRotX），蹬伸期伸展（增加 shinRotX）
                 let shinRotX = baseKnee
-                    + stanceDrive * IK_CONFIG.kneePushExtendRad * 0.55 * st.moveBlend
-                    + swingLift * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
+                    - swingLift * IK_CONFIG.kneeSwingAddRad * st.moveBlend
+                    + stanceDrive * IK_CONFIG.kneePushExtendRad * 0.5 * st.moveBlend;
 
-                // 左腿（sideSign = -1）側張 -15°；右腿（sideSign = +1）側張 +15°
+                // 左腿（sideSign = -1）側張 -10°；右腿（sideSign = +1）側張 +10°
                 let spreadRollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
 
                 // 左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
@@ -388,11 +383,11 @@
                 legPivot.rotation.z = lerpNum(legPivot.rotation.z, spreadRollZ, legAlpha);
 
                 if (seg.thigh) {
-                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, 0.15, 2.15), legAlpha);
+                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, -0.45, 1.45), legAlpha);
                     seg.thigh.rotation.y = lerpNum(seg.thigh.rotation.y, outwardTwistY, legAlpha);
                 }
                 if (seg.shin) {
-                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -2.20, -0.10), legAlpha);
+                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -1.85, 0.15), legAlpha);
                     seg.shin.rotation.y = lerpNum(seg.shin.rotation.y, outwardTwistY * 0.35, legAlpha);
                 }
             };
