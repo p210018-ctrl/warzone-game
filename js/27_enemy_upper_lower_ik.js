@@ -14,7 +14,7 @@
     // 幾何說明：
     // - 雙腿相隔 30° 基礎（已反轉正負號：左腿側張 -15°、右腿側張 +15°，繞 Z 軸向外張開）
     // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉）
-    // - 小腿折角加大（kneeAngle95Rad = -95°，膝蓋彎折更明顯）
+    // - 小腿與大腿內角增大、外角折角減少（kneeAngleRad = -75°，往伸展方向展開）
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -46,13 +46,13 @@
         thighMoveBiasRad: 5.0 * DEG2RAD,
         thighSwingAmpRad: -12.0 * DEG2RAD,
 
-        // 小腿折角加大（負值越大膝蓋彎折角越大）
-        kneeAngle95Rad: -95.0 * DEG2RAD,
-        kneeSwingAddRad: -10.0 * DEG2RAD,
+        // 小腿角度（負值向後折疊；向 0° 靠近代表內角增大、外角折角減少）
+        kneeAngleRad: -75.0 * DEG2RAD,
+        kneeSwingAddRad: -8.0 * DEG2RAD,
 
         ankleBaseRad: 42.0 * DEG2RAD,
         crouchHipDelta: 8.0 * DEG2RAD,
-        crouchKneeDelta: -8.0 * DEG2RAD,
+        crouchKneeDelta: -6.0 * DEG2RAD,
         crouchAnkleDelta: -3.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
@@ -330,7 +330,7 @@
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
                 + IK_CONFIG.crouchHipDelta * st.crouchBlend;
 
-            const baseKnee = IK_CONFIG.kneeAngle95Rad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
+            const baseKnee = IK_CONFIG.kneeAngleRad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
 
             const applySegmentedLeg = (legPivot, sidePrefix, gait, phaseOffset, sideSign) => {
                 if (!legPivot) return;
@@ -372,7 +372,7 @@
                     seg.thigh.rotation.y = lerpNum(seg.thigh.rotation.y, outwardTwistY, legAlpha);
                 }
                 if (seg.shin) {
-                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -2.15, -0.35), legAlpha);
+                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -2.05, -0.25), legAlpha);
                     seg.shin.rotation.y = lerpNum(seg.shin.rotation.y, outwardTwistY * 0.35, legAlpha);
                 }
             };
