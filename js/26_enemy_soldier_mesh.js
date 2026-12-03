@@ -17,6 +17,10 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
+    const DEG2RAD = Math.PI / 180.0;
+    const LEFT_LEG_YAW_RAD = 5.0 * DEG2RAD;   // 左腳逆時針轉 5°
+    const RIGHT_LEG_YAW_RAD = -5.0 * DEG2RAD; // 右腳順時針轉 5°
+
     const SOLDIER_SPECS = Object.freeze({
         radius: 0.46,
         totalHeight: 1.92,
@@ -2107,14 +2111,17 @@
             lHand.name = 'LeftHandMesh';
             lHand.rotation.set(0.22, 0.10, 0.08);
 
-            // --- 4. 腿分兩部分：大腿段（thighGroup）＋ 小腿段（shinGroup 接於膝蓋處，呈現 95° 折角） ---
+            // --- 4. 腿分兩部分：大腿段（thighGroup）＋ 小腿段（shinGroup 接於膝蓋處） ---
+            // 預設腿部與膝蓋朝向斜外：左腳逆時針 +5°、右腳順時針 -5°
             // 左腿：髖關節 -> 大腿段 -> 膝關節 -> 小腿段 + 作戰靴
             this.leftLegPivot = new THREE.Group();
             this.leftLegPivot.name = 'LeftLegPivot';
             this.leftLegPivot.position.set(-0.116, 0.81, 0);
+            this.leftLegPivot.rotation.y = LEFT_LEG_YAW_RAD;
 
             this.leftThighGroup = new THREE.Group();
             this.leftThighGroup.name = 'LeftThighGroup';
+            this.leftThighGroup.rotation.y = LEFT_LEG_YAW_RAD;
             this.leftLegPivot.add(this.leftThighGroup);
 
             const lThighMesh = new THREE.Mesh(g.lThighGeo, m.uniform);
@@ -2158,9 +2165,11 @@
             this.rightLegPivot = new THREE.Group();
             this.rightLegPivot.name = 'RightLegPivot';
             this.rightLegPivot.position.set(0.116, 0.81, 0);
+            this.rightLegPivot.rotation.y = RIGHT_LEG_YAW_RAD;
 
             this.rightThighGroup = new THREE.Group();
             this.rightThighGroup.name = 'RightThighGroup';
+            this.rightThighGroup.rotation.y = RIGHT_LEG_YAW_RAD;
             this.rightLegPivot.add(this.rightThighGroup);
 
             const rThighMesh = new THREE.Mesh(g.rThighGeo, m.uniform);
@@ -2330,6 +2339,19 @@
             this.rootGroup.visible = true;
             this.rootGroup.position.set(this.position.x, this.position.y, this.position.z);
             this.rootGroup.rotation.y = this.yaw;
+
+            if (this.leftLegPivot) {
+                this.leftLegPivot.rotation.y = LEFT_LEG_YAW_RAD;
+            }
+            if (this.leftThighGroup) {
+                this.leftThighGroup.rotation.y = LEFT_LEG_YAW_RAD;
+            }
+            if (this.rightLegPivot) {
+                this.rightLegPivot.rotation.y = RIGHT_LEG_YAW_RAD;
+            }
+            if (this.rightThighGroup) {
+                this.rightThighGroup.rotation.y = RIGHT_LEG_YAW_RAD;
+            }
 
             const peekTarget = this.isPeeking ? 1.0 : 0.0;
             this._peekBlend = lerpNum(this._peekBlend, peekTarget, 1 - Math.exp(-14 * dt));
