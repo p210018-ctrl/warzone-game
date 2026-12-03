@@ -12,7 +12,7 @@
     const DEG2RAD = Math.PI / 180.0;
 
     // 幾何說明：
-    // - 保留原本關節與側張/外扭基準，強化跑步交替抬腿與蹬地節奏，避免滑雪感
+    // - 保留原本關節與側張/外扭基準，加快跑步交替抬腿與蹬地節奏，減少滑冰感
     // - 雙腿相隔 30° 基礎（左腿側張 -15°、右腿側張 +15°，繞 Z 軸向外張開）
     // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉）
     const IK_CONFIG = Object.freeze({
@@ -22,40 +22,40 @@
         baseLowPelvisY: -0.05,
         crouchPelvisY: -0.22,
         slidePelvisY: -0.25,
-        pelvisBobAmp: 0.022,
-        pelvisSwayXAmp: 0.015,
-        pelvisPushZAmp: 0.028,
-        pelvisYawAmp: 0.075,
-        pelvisRollAmp: 0.032,
+        pelvisBobAmp: 0.032,
+        pelvisSwayXAmp: 0.020,
+        pelvisPushZAmp: 0.034,
+        pelvisYawAmp: 0.095,
+        pelvisRollAmp: 0.042,
 
         // 上半身傾斜角度（rad）
         torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
-        torsoForwardLeanMoveRad: -8.5 * DEG2RAD,
+        torsoForwardLeanMoveRad: -11.5 * DEG2RAD,
 
         // 雙腿相隔 30° 基礎（單側 15°）＋ 各自向外扭轉 5°（左腿逆時針 +5°、右腿順時針 -5°）
         legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 再慢一點點，並搭配更清晰的跑步交替節奏
-        cadenceBase: 0.42,
-        cadenceSpeedGain: 0.34,
-        crouchCadenceMult: 0.85,
-        backwardCadenceMult: 0.88,
-        backwardStrideScale: 0.75,
-        crouchStrideScale: 0.85,
-        crabCadenceMult: 0.88,
-        crabSideSwing: 0.14,
+        // 加快跑步步頻與交替節奏，減少滑步感
+        cadenceBase: 1.15,
+        cadenceSpeedGain: 0.95,
+        crouchCadenceMult: 0.88,
+        backwardCadenceMult: 0.90,
+        backwardStrideScale: 0.78,
+        crouchStrideScale: 0.86,
+        crabCadenceMult: 0.92,
+        crabSideSwing: 0.16,
 
         // 低姿態大腿角度與跑步抬/蹬幅度
         thighBaseRad: 64.0 * DEG2RAD,
-        thighMoveBiasRad: 0.0 * DEG2RAD,
-        thighPushBackRad: 42.0 * DEG2RAD,
-        thighSwingAmpRad: 36.0 * DEG2RAD,
+        thighMoveBiasRad: 4.0 * DEG2RAD,
+        thighPushBackRad: 46.0 * DEG2RAD,
+        thighSwingAmpRad: 44.0 * DEG2RAD,
 
         // 小腿角度與跑步收折節奏
-        kneeAngleRad: -48.0 * DEG2RAD,
-        kneePushExtendRad: 22.0 * DEG2RAD,
-        kneeSwingAddRad: -28.0 * DEG2RAD,
+        kneeAngleRad: -50.0 * DEG2RAD,
+        kneePushExtendRad: 24.0 * DEG2RAD,
+        kneeSwingAddRad: -36.0 * DEG2RAD,
 
         ankleBaseRad: 42.0 * DEG2RAD,
         crouchHipDelta: 8.0 * DEG2RAD,
@@ -118,14 +118,14 @@
         const stanceT = isStance ? u * 2.0 : 1.0;
         const swingT = !isStance ? (u - 0.5) * 2.0 : 0.0;
 
-        const heelStrike = 1.0 - smoothstep01(0.0, 0.25, stanceT);
-        const footRoll = smoothstep01(0.15, 0.48, stanceT) * (1.0 - smoothstep01(0.62, 0.90, stanceT));
-        const toePush = smoothstep01(0.42, 1.0, stanceT);
+        const heelStrike = 1.0 - smoothstep01(0.0, 0.22, stanceT);
+        const footRoll = smoothstep01(0.12, 0.45, stanceT) * (1.0 - smoothstep01(0.60, 0.88, stanceT));
+        const toePush = smoothstep01(0.38, 1.0, stanceT);
 
-        // 跑步擺動期：前段收腿抬膝較快、後段準備著地較俐落，避免平緩滑動
-        const liftCurve = Math.pow(Math.sin(swingT * Math.PI), 0.78);
+        // 跑步擺動期：前段收腿抬膝快、後段下放著地乾脆，減少飄浮滑動感
+        const liftCurve = Math.pow(Math.sin(swingT * Math.PI), 0.65);
         const swingArc = liftCurve;
-        const rearProbe = smoothstep01(0.45, 0.95, swingT);
+        const rearProbe = smoothstep01(0.42, 0.92, swingT);
 
         return {
             isStance: isStance,
@@ -294,8 +294,8 @@
         }
 
         _stepPelvisAndLegs(THREE, soldier, st, dt, loc) {
-            const blendAlpha = expAlpha(8.5, dt);
-            const fastAlpha = expAlpha(10.0, dt);
+            const blendAlpha = expAlpha(11.0, dt);
+            const fastAlpha = expAlpha(14.0, dt);
 
             st.moveBlend = lerpNum(st.moveBlend, loc.isMoving ? 1.0 : 0.0, blendAlpha);
             st.crouchBlend = lerpNum(st.crouchBlend, loc.isCrouching ? 1.0 : 0.0, blendAlpha);
@@ -307,14 +307,14 @@
             st.idleBreathPhase += dt * 1.4;
             const idleWave = Math.sin(st.idleBreathPhase) * (1.0 - 0.7 * st.moveBlend);
 
-            const speedNorm = clampNum(loc.speed / 3.8, 0.0, 1.35);
+            const speedNorm = clampNum(loc.speed / 3.8, 0.25, 1.4);
             let cadence = IK_CONFIG.cadenceBase + speedNorm * IK_CONFIG.cadenceSpeedGain;
             if (loc.isBackward) cadence *= IK_CONFIG.backwardCadenceMult;
             else if (loc.isCrab) cadence *= IK_CONFIG.crabCadenceMult;
             else if (loc.isCrouching) cadence *= IK_CONFIG.crouchCadenceMult;
 
             if (loc.isMoving && st.moveBlend > 0.01) {
-                st.phase += cadence * dt * (0.45 + 0.55 * st.moveBlend);
+                st.phase += cadence * dt * (0.7 + 0.3 * st.moveBlend);
             }
 
             const leftGait = sampleGaitCycle(st.phase);
@@ -325,7 +325,6 @@
             const slideDrop = IK_CONFIG.slidePelvisY * st.slideBlend;
 
             const bobScale = (1.0 - 0.45 * st.crouchBlend) * (0.25 + 0.75 * st.moveBlend);
-            // 每步兩次垂直起伏（cos 雙頻感），貼近跑步每跨出一步重心微起落的節奏
             const runBounce = Math.abs(Math.sin(st.phase));
             const pelvisBobY = runBounce * IK_CONFIG.pelvisBobAmp * bobScale;
             const pelvisSwayX = -Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend;
@@ -336,8 +335,8 @@
             const strideScale = loc.isBackward
                 ? IK_CONFIG.backwardStrideScale
                 : (loc.isCrouching ? IK_CONFIG.crouchStrideScale : 1.0);
-            const pushScale = (0.85 + 0.35 * speedNorm) * strideScale * st.moveBlend;
-            const legAlpha = expAlpha(13.5, dt);
+            const pushScale = (0.9 + 0.35 * speedNorm) * strideScale * st.moveBlend;
+            const legAlpha = expAlpha(18.0, dt);
 
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
@@ -349,7 +348,6 @@
                 if (!legPivot) return;
                 const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
-                // 跑步時支撐腿往後蹬伸、擺動腿向前收起抬高，形成明顯交替節奏
                 const stanceDrive = gait.isStance ? (gait.toePush * 1.15 + gait.footRoll * 0.35) : 0.0;
                 const swingLift = !gait.isStance ? gait.swingArc : 0.0;
                 const altWave = Math.sin(st.phase + phaseOffset);
@@ -357,9 +355,8 @@
                 let thighRotX = baseThigh
                     + stanceDrive * IK_CONFIG.thighPushBackRad
                     - swingLift * IK_CONFIG.thighSwingAmpRad
-                    + altWave * IK_CONFIG.thighSwingAmpRad * 0.25 * pushScale;
+                    + altWave * IK_CONFIG.thighSwingAmpRad * 0.28 * pushScale;
 
-                // 擺動腿膝蓋明顯彎曲收起，支撐尾端蹬直
                 let shinRotX = baseKnee
                     - stanceDrive * IK_CONFIG.kneePushExtendRad * 0.65
                     + swingLift * IK_CONFIG.kneeSwingAddRad;
