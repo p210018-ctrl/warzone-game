@@ -1055,10 +1055,19 @@
             }
         }
 
+        _clearEventSubscriptions() {
+            for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
+                if (typeof this._unsubscribers[i] === 'function') {
+                    this._unsubscribers[i]();
+                }
+            }
+            this._unsubscribers = [];
+        }
+
         init(options) {
             const opts = options || {};
 
-            if (TacticalWarfare.RendererCore && typeof TacticalWarfare.RendererCore.init === 'function') {
+            if (TacticalWarfare.RendererCore && typeof TacticalWarfare.RendererCore.init === 'function' && !TacticalWarfare.RendererCore.initialized) {
                 TacticalWarfare.RendererCore.init(opts.renderer || opts);
             }
 
@@ -1081,23 +1090,23 @@
                 scene.add(this._grenadeGroup);
             }
 
-            if (TacticalWarfare.PbrMaterials && typeof TacticalWarfare.PbrMaterials.init === 'function') {
+            if (TacticalWarfare.PbrMaterials && typeof TacticalWarfare.PbrMaterials.init === 'function' && !TacticalWarfare.PbrMaterials.initialized) {
                 TacticalWarfare.PbrMaterials.init({ scene: scene });
             }
 
-            if (TacticalWarfare.AtmosphereLighting && typeof TacticalWarfare.AtmosphereLighting.init === 'function') {
+            if (TacticalWarfare.AtmosphereLighting && typeof TacticalWarfare.AtmosphereLighting.init === 'function' && !TacticalWarfare.AtmosphereLighting.initialized) {
                 TacticalWarfare.AtmosphereLighting.init({ scene: scene });
             }
 
-            if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function') {
+            if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function' && !TacticalWarfare.PhysicsCollision.initialized) {
                 TacticalWarfare.PhysicsCollision.init({ scene: scene });
             }
 
-            if (TacticalWarfare.MapTerrainGround && typeof TacticalWarfare.MapTerrainGround.init === 'function') {
+            if (TacticalWarfare.MapTerrainGround && typeof TacticalWarfare.MapTerrainGround.init === 'function' && !TacticalWarfare.MapTerrainGround.initialized) {
                 TacticalWarfare.MapTerrainGround.init({ scene: scene });
             }
 
-            if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function') {
+            if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
                 TacticalWarfare.MapBuildings.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
@@ -1105,7 +1114,7 @@
                 });
             }
 
-            if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function') {
+            if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function' && !TacticalWarfare.MapPropsCovers.initialized) {
                 TacticalWarfare.MapPropsCovers.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
@@ -1113,7 +1122,7 @@
                 });
             }
 
-            if (TacticalWarfare.MapExplosivesPickups && typeof TacticalWarfare.MapExplosivesPickups.init === 'function') {
+            if (TacticalWarfare.MapExplosivesPickups && typeof TacticalWarfare.MapExplosivesPickups.init === 'function' && !TacticalWarfare.MapExplosivesPickups.initialized) {
                 TacticalWarfare.MapExplosivesPickups.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
@@ -1122,7 +1131,7 @@
             }
 
             const inputCtrl = this._getInputController();
-            if (inputCtrl && typeof inputCtrl.init === 'function') {
+            if (inputCtrl && typeof inputCtrl.init === 'function' && !inputCtrl.initialized) {
                 inputCtrl.init(opts.input || {
                     pointerLockElement: TacticalWarfare.RendererCore && TacticalWarfare.RendererCore.getDomElement
                         ? TacticalWarfare.RendererCore.getDomElement()
@@ -1130,7 +1139,7 @@
                 });
             }
 
-            if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.init === 'function') {
+            if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.init === 'function' && !TacticalWarfare.PlayerMovement.initialized) {
                 TacticalWarfare.PlayerMovement.init({
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: TacticalWarfare.MapTerrainGround,
@@ -1141,7 +1150,7 @@
 
             this._ensureHandsController(scene, camera, weaponCamera);
 
-            if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.init === 'function') {
+            if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.init === 'function' && !TacticalWarfare.BallisticsRecoil.initialized) {
                 TacticalWarfare.BallisticsRecoil.init({
                     scene: scene,
                     camera: camera,
@@ -1151,7 +1160,7 @@
                 });
             }
 
-            if (TacticalWarfare.WeaponController && typeof TacticalWarfare.WeaponController.init === 'function') {
+            if (TacticalWarfare.WeaponController && typeof TacticalWarfare.WeaponController.init === 'function' && !TacticalWarfare.WeaponController.initialized) {
                 TacticalWarfare.WeaponController.init({
                     camera: weaponCamera || camera,
                     ballistics: TacticalWarfare.BallisticsRecoil,
@@ -1167,24 +1176,28 @@
             const weaponEntries = this._getWeaponEntries();
             for (let i = 0; i < weaponEntries.length; i = i + 1) {
                 const entry = weaponEntries[i];
-                if (typeof entry.mod.init === 'function') {
+                if (typeof entry.mod.init === 'function' && !entry.mod.initialized) {
                     entry.mod.init({
                         parentGroup: weaponCamera || camera,
                         scene: scene,
                         visible: showFpWeapons && entry.id === this._activeWeaponId
                     });
+                } else if (typeof entry.mod.setVisible === 'function') {
+                    entry.mod.setVisible(showFpWeapons && entry.id === this._activeWeaponId);
                 }
             }
 
             if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.init === 'function') {
-                TacticalWarfare.WeaponOpticsLaser.init({
-                    rendererCore: rendererCore,
-                    renderer: renderer,
-                    worldScene: scene,
-                    weaponParent: weaponCamera || camera,
-                    camera: camera,
-                    physics: TacticalWarfare.PhysicsCollision
-                });
+                if (!TacticalWarfare.WeaponOpticsLaser.initialized) {
+                    TacticalWarfare.WeaponOpticsLaser.init({
+                        rendererCore: rendererCore,
+                        renderer: renderer,
+                        worldScene: scene,
+                        weaponParent: weaponCamera || camera,
+                        camera: camera,
+                        physics: TacticalWarfare.PhysicsCollision
+                    });
+                }
                 TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
             }
 
@@ -1193,7 +1206,7 @@
             const wAx50 = (resolveNamespaceModule(['WeaponSniperAx50', 'WeaponAx50', 'AX50']) || {}).mod || null;
             const wX16 = (resolveNamespaceModule(['WeaponPistolX16', 'WeaponX16', 'X16']) || {}).mod || null;
 
-            if (TacticalWarfare.FpReloadInspect && typeof TacticalWarfare.FpReloadInspect.init === 'function') {
+            if (TacticalWarfare.FpReloadInspect && typeof TacticalWarfare.FpReloadInspect.init === 'function' && !TacticalWarfare.FpReloadInspect.initialized) {
                 TacticalWarfare.FpReloadInspect.init({
                     weaponM4: wM4,
                     weaponMp5: wMp5,
@@ -1202,32 +1215,32 @@
                 });
             }
 
-            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.init === 'function') {
+            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.init === 'function' && !TacticalWarfare.VfxParticleEngine.initialized) {
                 TacticalWarfare.VfxParticleEngine.init({ scene: scene });
             }
 
-            if (TacticalWarfare.AudioProcedural && typeof TacticalWarfare.AudioProcedural.init === 'function') {
+            if (TacticalWarfare.AudioProcedural && typeof TacticalWarfare.AudioProcedural.init === 'function' && !TacticalWarfare.AudioProcedural.initialized) {
                 TacticalWarfare.AudioProcedural.init(opts.audio || {});
             }
 
-            if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.init === 'function') {
+            if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.init === 'function' && !TacticalWarfare.AudioFoleyEnv.initialized) {
                 TacticalWarfare.AudioFoleyEnv.init({
                     audioCore: TacticalWarfare.AudioProcedural,
                     terrain: TacticalWarfare.MapTerrainGround
                 });
             }
 
-            if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function') {
+            if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function' && !TacticalWarfare.EnemySoldierMesh.initialized) {
                 TacticalWarfare.EnemySoldierMesh.init({ scene: scene });
             }
 
-            if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function') {
+            if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function' && !TacticalWarfare.EnemyUpperLowerIK.initialized) {
                 TacticalWarfare.EnemyUpperLowerIK.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh
                 });
             }
 
-            if (TacticalWarfare.EnemyWarzoneLocomotion && typeof TacticalWarfare.EnemyWarzoneLocomotion.init === 'function') {
+            if (TacticalWarfare.EnemyWarzoneLocomotion && typeof TacticalWarfare.EnemyWarzoneLocomotion.init === 'function' && !TacticalWarfare.EnemyWarzoneLocomotion.initialized) {
                 TacticalWarfare.EnemyWarzoneLocomotion.init({
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: TacticalWarfare.MapTerrainGround,
@@ -1235,7 +1248,7 @@
                 });
             }
 
-            if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.init === 'function') {
+            if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.init === 'function' && !TacticalWarfare.EnemyTacticalAI.initialized) {
                 TacticalWarfare.EnemyTacticalAI.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     locomotion: TacticalWarfare.EnemyWarzoneLocomotion,
@@ -1322,7 +1335,7 @@
                 });
             }
 
-            if (TacticalWarfare.RagdollPhysics && typeof TacticalWarfare.RagdollPhysics.init === 'function') {
+            if (TacticalWarfare.RagdollPhysics && typeof TacticalWarfare.RagdollPhysics.init === 'function' && !TacticalWarfare.RagdollPhysics.initialized) {
                 TacticalWarfare.RagdollPhysics.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     terrain: TacticalWarfare.MapTerrainGround,
@@ -1330,30 +1343,30 @@
                 });
             }
 
-            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.init === 'function') {
+            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.init === 'function' && !TacticalWarfare.UiHudCustomizer.initialized) {
                 TacticalWarfare.UiHudCustomizer.init(opts.hudCustom || {});
             }
 
-            if (TacticalWarfare.UiSettingsModal && typeof TacticalWarfare.UiSettingsModal.init === 'function') {
+            if (TacticalWarfare.UiSettingsModal && typeof TacticalWarfare.UiSettingsModal.init === 'function' && !TacticalWarfare.UiSettingsModal.initialized) {
                 TacticalWarfare.UiSettingsModal.init(opts.settingsModal || {});
             }
 
-            if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.init === 'function') {
+            if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.init === 'function' && !TacticalWarfare.UiCombatHud.initialized) {
                 TacticalWarfare.UiCombatHud.init(opts.combatHud || {});
             }
 
-            if (TacticalWarfare.UiKillfeedScore && typeof TacticalWarfare.UiKillfeedScore.init === 'function') {
+            if (TacticalWarfare.UiKillfeedScore && typeof TacticalWarfare.UiKillfeedScore.init === 'function' && !TacticalWarfare.UiKillfeedScore.initialized) {
                 TacticalWarfare.UiKillfeedScore.init(opts.killfeed || {});
             }
 
-            if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.init === 'function') {
+            if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.init === 'function' && !TacticalWarfare.UiLobby3d.initialized) {
                 TacticalWarfare.UiLobby3d.init({
                     scene: scene,
                     camera: camera
                 });
             }
 
-            if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.init === 'function') {
+            if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.init === 'function' && !TacticalWarfare.GameModeManager.initialized) {
                 TacticalWarfare.GameModeManager.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     enemyAI: TacticalWarfare.EnemyTacticalAI,
@@ -1387,6 +1400,7 @@
 
         _bindEvents() {
             if (!EventBus || !Events) return;
+            this._clearEventSubscriptions();
 
             const fireEvents = [
                 Events.WEAPON_FIRE,
@@ -2170,12 +2184,7 @@
             if (typeof TacticalWarfare.disposeTacticalHandsController === 'function') {
                 TacticalWarfare.disposeTacticalHandsController();
             }
-            for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
-                if (typeof this._unsubscribers[i] === 'function') {
-                    this._unsubscribers[i]();
-                }
-            }
-            this._unsubscribers = [];
+            this._clearEventSubscriptions();
             this.initialized = false;
         }
     }
