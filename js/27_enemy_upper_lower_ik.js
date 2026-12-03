@@ -36,9 +36,9 @@
         legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 間隔比前版稍微快一點點，同時雙腿抬放與後推速度保持均勻一致（差不多一樣慢）
-        cadenceBase: 1.26,
-        cadenceSpeedGain: 0.98,
+        // 雙腳交替間隔更緊湊、流暢，但整體步頻維持適中不快
+        cadenceBase: 1.22,
+        cadenceSpeedGain: 0.78,
         crouchCadenceMult: 0.90,
         backwardCadenceMult: 0.92,
         backwardStrideScale: 0.80,
@@ -114,18 +114,19 @@
         const twoPi = Math.PI * 2.0;
         const u = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
 
+        // 雙腳交替間隔縮短：前後半週期平滑銜接，避免蹬後出現明顯滑行停頓
         const isStance = u < 0.5;
         const stanceT = isStance ? u * 2.0 : 1.0;
         const swingT = !isStance ? (u - 0.5) * 2.0 : 0.0;
 
-        const heelStrike = 1.0 - smoothstep01(0.0, 0.25, stanceT);
-        const footRoll = smoothstep01(0.15, 0.50, stanceT) * (1.0 - smoothstep01(0.65, 0.92, stanceT));
-        const toePush = smoothstep01(0.20, 0.95, stanceT);
+        const heelStrike = 1.0 - smoothstep01(0.0, 0.22, stanceT);
+        const footRoll = smoothstep01(0.08, 0.52, stanceT) * (1.0 - smoothstep01(0.68, 0.96, stanceT));
+        const toePush = smoothstep01(0.06, 0.98, stanceT);
 
-        // 平緩對稱的擺動曲線，避免某一階段突然加速抽動
-        const liftCurve = Math.pow(Math.sin(swingT * Math.PI), 0.92);
+        // 連續平滑的擺動弧線，讓左右腳交替蹬推時無停頓、無滑行感
+        const liftCurve = Math.pow(Math.sin(swingT * Math.PI), 0.85);
         const swingArc = liftCurve;
-        const rearProbe = smoothstep01(0.25, 0.95, swingT);
+        const rearProbe = smoothstep01(0.10, 0.98, swingT);
 
         return {
             isStance: isStance,
@@ -314,7 +315,7 @@
             else if (loc.isCrouching) cadence *= IK_CONFIG.crouchCadenceMult;
 
             if (loc.isMoving && st.moveBlend > 0.01) {
-                st.phase += cadence * dt * (0.82 + 0.18 * st.moveBlend);
+                st.phase += cadence * dt * (0.86 + 0.14 * st.moveBlend);
             }
 
             const leftGait = sampleGaitCycle(st.phase);
@@ -332,8 +333,8 @@
             const pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend;
             const pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
-            // 使用均勻的關節插值速率，讓雙腿收放速度一致且不突兀
-            const legAlpha = expAlpha(12.0, dt);
+            // 雙腳交替間隔縮短，跟隨速度保持平順不突兀
+            const legAlpha = expAlpha(14.5, dt);
 
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
@@ -345,7 +346,7 @@
                 if (!legPivot) return;
                 const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
-                const stanceDrive = gait.isStance ? (gait.toePush * 0.65 + gait.footRoll * 0.35) : 0.0;
+                const stanceDrive = gait.isStance ? (gait.toePush * 0.72 + gait.footRoll * 0.28) : 0.0;
                 const swingLift = !gait.isStance ? gait.swingArc : 0.0;
 
                 let thighRotX = baseThigh
