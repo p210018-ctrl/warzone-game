@@ -22,11 +22,11 @@
         baseLowPelvisY: -0.05,
         crouchPelvisY: -0.22,
         slidePelvisY: -0.25,
-        pelvisBobAmp: 0.026,
-        pelvisSwayXAmp: 0.018,
-        pelvisPushZAmp: 0.024,
-        pelvisYawAmp: 0.080,
-        pelvisRollAmp: 0.036,
+        pelvisBobAmp: 0.024,
+        pelvisSwayXAmp: 0.016,
+        pelvisPushZAmp: 0.022,
+        pelvisYawAmp: 0.075,
+        pelvisRollAmp: 0.034,
 
         // 上半身傾斜角度（rad）
         torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
@@ -36,14 +36,14 @@
         legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 雙腳交替間隔更緊湊、流暢，但整體步頻維持適中不快
-        cadenceBase: 1.22,
-        cadenceSpeedGain: 0.78,
-        crouchCadenceMult: 0.90,
-        backwardCadenceMult: 0.92,
+        // 擺動速度維持慢速平穩，但縮短左右腳交替的間隔空檔
+        cadenceBase: 0.85,
+        cadenceSpeedGain: 0.42,
+        crouchCadenceMult: 0.88,
+        backwardCadenceMult: 0.90,
         backwardStrideScale: 0.80,
         crouchStrideScale: 0.88,
-        crabCadenceMult: 0.94,
+        crabCadenceMult: 0.92,
         crabSideSwing: 0.15,
 
         // 低姿態大腿角度與均勻抬/蹬幅度
@@ -114,19 +114,19 @@
         const twoPi = Math.PI * 2.0;
         const u = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
 
-        // 雙腳交替間隔縮短：前後半週期平滑銜接，避免蹬後出現明顯滑行停頓
+        // 縮短左右腳交替間隔：提前進入蹬推與擺動銜接，減少兩腳切換間的停頓空檔
         const isStance = u < 0.5;
         const stanceT = isStance ? u * 2.0 : 1.0;
         const swingT = !isStance ? (u - 0.5) * 2.0 : 0.0;
 
-        const heelStrike = 1.0 - smoothstep01(0.0, 0.22, stanceT);
-        const footRoll = smoothstep01(0.08, 0.52, stanceT) * (1.0 - smoothstep01(0.68, 0.96, stanceT));
-        const toePush = smoothstep01(0.06, 0.98, stanceT);
+        const heelStrike = 1.0 - smoothstep01(0.0, 0.16, stanceT);
+        const footRoll = smoothstep01(0.04, 0.42, stanceT) * (1.0 - smoothstep01(0.55, 0.85, stanceT));
+        const toePush = smoothstep01(0.02, 0.82, stanceT);
 
-        // 連續平滑的擺動弧線，讓左右腳交替蹬推時無停頓、無滑行感
-        const liftCurve = Math.pow(Math.sin(swingT * Math.PI), 0.85);
-        const swingArc = liftCurve;
-        const rearProbe = smoothstep01(0.10, 0.98, swingT);
+        // 縮短擺動起止間隔，讓左右腳交替更緊湊，同時擺動弧線保持平緩
+        const tightenedSwing = smoothstep01(0.0, 0.90, swingT);
+        const swingArc = Math.pow(Math.sin(tightenedSwing * Math.PI), 0.9);
+        const rearProbe = smoothstep01(0.04, 0.88, swingT);
 
         return {
             isStance: isStance,
@@ -308,14 +308,14 @@
             st.idleBreathPhase += dt * 1.4;
             const idleWave = Math.sin(st.idleBreathPhase) * (1.0 - 0.7 * st.moveBlend);
 
-            const speedNorm = clampNum(loc.speed / 3.8, 0.35, 1.25);
+            const speedNorm = clampNum(loc.speed / 3.8, 0.35, 1.15);
             let cadence = IK_CONFIG.cadenceBase + speedNorm * IK_CONFIG.cadenceSpeedGain;
             if (loc.isBackward) cadence *= IK_CONFIG.backwardCadenceMult;
             else if (loc.isCrab) cadence *= IK_CONFIG.crabCadenceMult;
             else if (loc.isCrouching) cadence *= IK_CONFIG.crouchCadenceMult;
 
             if (loc.isMoving && st.moveBlend > 0.01) {
-                st.phase += cadence * dt * (0.86 + 0.14 * st.moveBlend);
+                st.phase += cadence * dt * (0.85 + 0.15 * st.moveBlend);
             }
 
             const leftGait = sampleGaitCycle(st.phase);
@@ -333,8 +333,8 @@
             const pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend;
             const pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
-            // 雙腳交替間隔縮短，跟隨速度保持平順不突兀
-            const legAlpha = expAlpha(14.5, dt);
+            // 擺動速度保持平緩（8.5），讓單腳移動不急促，但左右腳切換間隔已縮短
+            const legAlpha = expAlpha(8.5, dt);
 
             const baseThigh = IK_CONFIG.thighBaseRad
                 + IK_CONFIG.thighMoveBiasRad * st.moveBlend
@@ -346,7 +346,7 @@
                 if (!legPivot) return;
                 const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
-                const stanceDrive = gait.isStance ? (gait.toePush * 0.72 + gait.footRoll * 0.28) : 0.0;
+                const stanceDrive = gait.isStance ? (gait.toePush * 0.78 + gait.footRoll * 0.22) : 0.0;
                 const swingLift = !gait.isStance ? gait.swingArc : 0.0;
 
                 let thighRotX = baseThigh
