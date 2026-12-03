@@ -14,7 +14,7 @@
     // 幾何說明：
     // - 雙腿相隔 30° 基礎（已反轉正負號：左腿側張 -15°、右腿側張 +15°，繞 Z 軸向外張開）
     // - 雙腿向外「扭」5°（左腿逆時針 +5°、右腿順時針 -5°，繞 Y 軸扭轉）
-    // - 小腿與大腿內角增大、外角折角減少（kneeAngleRad = -75°，往伸展方向展開）
+    // - 小腿角度增大（往 0° 伸展方向展開），大腿與小腿內角進一步增加、外角折角進一步減少
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -46,13 +46,13 @@
         thighMoveBiasRad: 5.0 * DEG2RAD,
         thighSwingAmpRad: -12.0 * DEG2RAD,
 
-        // 小腿角度（負值向後折疊；向 0° 靠近代表內角增大、外角折角減少）
-        kneeAngleRad: -75.0 * DEG2RAD,
-        kneeSwingAddRad: -8.0 * DEG2RAD,
+        // 【調整處】小腿角度（負值向後折疊；向 0° 靠近代表內角增大、外角折角減少）
+        kneeAngleRad: -48.0 * DEG2RAD,
+        kneeSwingAddRad: -6.0 * DEG2RAD,
 
         ankleBaseRad: 42.0 * DEG2RAD,
         crouchHipDelta: 8.0 * DEG2RAD,
-        crouchKneeDelta: -6.0 * DEG2RAD,
+        crouchKneeDelta: -4.0 * DEG2RAD,
         crouchAnkleDelta: -3.0 * DEG2RAD,
 
         fireKickImpulse: 0.12,
