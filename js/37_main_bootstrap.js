@@ -645,6 +645,17 @@
             });
         }
 
+        _syncEnemyMatricesAfterIk(soldiers) {
+            if (!Array.isArray(soldiers)) return;
+            this._amplifyThighPushBack(soldiers);
+            for (let i = 0; i < soldiers.length; i = i + 1) {
+                const s = soldiers[i];
+                if (s && s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
+                    s.rootGroup.updateMatrixWorld(true);
+                }
+            }
+        }
+
         _updateEnemyUpperLowerIK(dt, playerCtx) {
             const ikMod = TacticalWarfare.EnemyUpperLowerIK;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
@@ -787,14 +798,7 @@
             }
 
             ikMod.updateBatch(dt, contextsById);
-            this._amplifyThighPushBack(soldiers);
-
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
-                if (s && s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
-                    s.rootGroup.updateMatrixWorld(true);
-                }
-            }
+            this._syncEnemyMatricesAfterIk(soldiers);
         }
 
         _syncMapForCurrentState(force) {
@@ -2185,8 +2189,8 @@
                     this._updateEnemyUpperLowerIK(dt, playerCtx);
 
                     const enemyMovedByCollision = this._resolveCharacterEntityCollisions(moveRes);
-                    if (enemyMovedByCollision) {
-                        this._updateEnemyUpperLowerIK(dt, playerCtx);
+                    if (enemyMovedByCollision && TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.getAllSoldiers === 'function') {
+                        this._syncEnemyMatricesAfterIk(TacticalWarfare.EnemySoldierMesh.getAllSoldiers());
                     }
 
                     if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
