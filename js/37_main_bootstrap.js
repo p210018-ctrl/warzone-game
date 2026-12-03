@@ -1,3 +1,9 @@
+/**
+ * ============================================================================
+ * 37_main_bootstrap.js
+ * 主啟動與全域遊戲迴圈協調層（初始化、狀態機、武器/大廳/靶場/IK/碰撞/渲染）
+ * ============================================================================
+ */
 (function (global) {
     'use strict';
 
@@ -579,14 +585,22 @@
             }
 
             if (playerMoved && playerPos) {
+                const dx = playerPos.x - prevPX;
+                const dz = playerPos.z - prevPZ;
                 if (playerMod && playerMod.position && playerMod.position !== playerPos) {
                     playerMod.position.x = playerPos.x;
                     playerMod.position.z = playerPos.z;
                 }
+                if (playerMod && playerMod.eyePosition && typeof playerMod.eyePosition.x === 'number' && typeof playerMod.eyePosition.z === 'number') {
+                    playerMod.eyePosition.x += dx;
+                    playerMod.eyePosition.z += dz;
+                }
+                if (moveRes && moveRes.eyePosition && typeof moveRes.eyePosition.x === 'number' && typeof moveRes.eyePosition.z === 'number') {
+                    moveRes.eyePosition.x += dx;
+                    moveRes.eyePosition.z += dz;
+                }
                 const resolvedView = this._resolveSceneAndCamera();
                 if (resolvedView.camera && resolvedView.camera.position) {
-                    const dx = playerPos.x - prevPX;
-                    const dz = playerPos.z - prevPZ;
                     resolvedView.camera.position.x += dx;
                     resolvedView.camera.position.z += dz;
                 }
@@ -1458,6 +1472,9 @@
                             }
                         } else if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
                             this._syncMapForCurrentState(true);
+                            if (this._isFiringRangeMode()) {
+                                this._keepRangePlayerSafe();
+                            }
                         } else if (payload.path === 'phase') {
                             const nextPhase = typeof payload.value === 'string' ? payload.value.toLowerCase() : '';
                             if (nextPhase === 'combat') {
@@ -1758,6 +1775,7 @@
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('match', { isFiringRange: false }, true);
                 GameState.patch('weapons', { isAiming: false, isReloading: false, reloadProgress: 0 }, true);
+                GameState.patch('weapon', { isReloading: false, reloadProgress: 0 }, true);
             }
             this._isAiming = false;
             this._setGamePhase('lobby');
@@ -1848,7 +1866,10 @@
                     if (!this.paused) {
                         this.step(dt);
                     }
-                } catch (_err) {
+                } catch (err) {
+                    if (global.console && typeof global.console.error === 'function') {
+                        global.console.error('[MainBootstrap] loop error:', err);
+                    }
                 }
             };
 
