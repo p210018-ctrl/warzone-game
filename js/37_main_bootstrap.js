@@ -667,13 +667,24 @@
                     if (horiz > moveSpeed) moveSpeed = horiz;
                 }
 
+                const isCrouching = Boolean(
+                    s.isCrouching ||
+                    (aiState && aiState.isCrouching) ||
+                    (locoState && locoState.isCrouching)
+                );
+                const isSliding = Boolean(
+                    s.isSliding ||
+                    (aiState && aiState.isSliding) ||
+                    (locoState && locoState.isSliding)
+                );
+
                 const movingFlag = Boolean(
                     s.isMoving ||
                     (locoState && (locoState.isMoving || locoState.moving)) ||
                     (aiState && (aiState.isMoving || aiState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = 2.6;
+                    moveSpeed = isCrouching ? 1.85 : 2.6;
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
@@ -687,6 +698,20 @@
                     };
                 }
 
+                const vx = rawVel && typeof rawVel.x === 'number' ? rawVel.x : 0;
+                const vz = rawVel && typeof rawVel.z === 'number' ? rawVel.z : 0;
+                const fwdX = -Math.sin(yaw);
+                const fwdZ = -Math.cos(yaw);
+                const rightX = Math.cos(yaw);
+                const rightZ = -Math.sin(yaw);
+                const forwardSpeed = vx * fwdX + vz * fwdZ;
+                const rightSpeed = vx * rightX + vz * rightZ;
+
+                const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
+                const isCrab = isMoving && Math.abs(rightSpeed) > Math.max(0.16, Math.abs(forwardSpeed) * 0.62);
+                const isBackward = isMoving && !isCrab && forwardSpeed < -0.12;
+                const isForward = isMoving && !isCrab && !isBackward;
+
                 const hasTarget = Boolean(
                     aimTarget &&
                     (aiState ? (aiState.hasTarget !== false && aiState.alerted !== false) : true)
@@ -696,18 +721,16 @@
                     id: s.id,
                     yaw: yaw,
                     moveSpeed: moveSpeed,
+                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.35),
                     moveVelocity: rawVel,
-                    isMoving: movingFlag || moveSpeed > 0.08,
-                    isCrouching: Boolean(
-                        s.isCrouching ||
-                        (aiState && aiState.isCrouching) ||
-                        (locoState && locoState.isCrouching)
-                    ),
-                    isSliding: Boolean(
-                        s.isSliding ||
-                        (aiState && aiState.isSliding) ||
-                        (locoState && locoState.isSliding)
-                    ),
+                    forwardSpeed: forwardSpeed,
+                    rightSpeed: rightSpeed,
+                    isMoving: isMoving,
+                    isForward: isForward,
+                    isBackward: isBackward,
+                    isCrab: isCrab,
+                    isCrouching: isCrouching,
+                    isSliding: isSliding,
                     isPeeking: Boolean(
                         s.isPeeking ||
                         (aiState && (aiState.isPeeking || aiState.peek)) ||
@@ -722,7 +745,8 @@
                         (locoState && locoState.nvgDeployed)
                     ),
                     hasTarget: hasTarget,
-                    aimTarget: hasTarget ? aimTarget : null
+                    aimTarget: hasTarget ? aimTarget : null,
+                    playerCtx: playerCtx || null
                 });
             }
 
