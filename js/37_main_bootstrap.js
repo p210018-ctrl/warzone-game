@@ -58,16 +58,16 @@
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
             if (lThigh && lThigh.rotation) {
-                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 2.25);
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 2.35);
             }
             if (rThigh && rThigh.rotation) {
-                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 2.25);
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 2.35);
             }
             if (lShin && lShin.rotation) {
-                lShin.rotation.x = clamp(lShin.rotation.x, -2.30, 0.20);
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.40, 0.25);
             }
             if (rShin && rShin.rotation) {
-                rShin.rotation.x = clamp(rShin.rotation.x, -2.30, 0.20);
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.40, 0.25);
             }
 
             if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
@@ -772,7 +772,7 @@
                 const rightSpeed = vx * rightX + vz * rightZ;
 
                 const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
-                const isCrab = isMoving && Math.abs(rightSpeed) > Math.max(0.16, Math.abs(forwardSpeed) * 0.62);
+                const isCrab = isMoving && Math.abs(rightSpeed) > Math.max(0.14, Math.abs(forwardSpeed) * 0.58);
                 const isBackward = isMoving && !isCrab && forwardSpeed < -0.12;
                 const isForward = isMoving && !isCrab && !isBackward;
 
