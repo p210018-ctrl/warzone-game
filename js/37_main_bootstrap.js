@@ -282,13 +282,15 @@
 
         _writeBackEnemyPositionToSources(soldierId, pos) {
             if (!soldierId || !pos) return;
-            const sources = [TacticalWarfare.EnemyWarzoneLocomotion, TacticalWarfare.EnemyTacticalAI];
+            const sources = [TacticalWarfare.EnemyTacticalAI, TacticalWarfare.EnemyWarzoneLocomotion];
             for (let i = 0; i < sources.length; i = i + 1) {
                 const src = sources[i];
                 if (!src) continue;
                 let rec = null;
                 if (typeof src.getEnemyState === 'function') {
                     rec = src.getEnemyState(soldierId);
+                } else if (typeof src.getAgent === 'function') {
+                    rec = src.getAgent(soldierId);
                 } else if (src.states && typeof src.states.get === 'function') {
                     rec = src.states.get(soldierId);
                 } else if (src.enemies && typeof src.enemies.get === 'function') {
@@ -666,6 +668,36 @@
             syncCompactEnemyGaitAfterStep(soldiers, this._legBaselineBySoldier);
         }
 
+        _updateEnemySimulation(dt, playerCtx, moveRes) {
+            const aiMod = TacticalWarfare.EnemyTacticalAI;
+            const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
+            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+
+            // 1. 先讓戰術 AI 更新決策、狀態與目標
+            if (aiMod && typeof aiMod.update === 'function') {
+                aiMod.update(dt, playerCtx);
+            }
+
+            // 2. 再讓移動系統依最新 AI 狀態更新位移與朝向
+            if (locoMod && typeof locoMod.update === 'function') {
+                locoMod.update(dt, playerCtx);
+            }
+
+            // 3. 同步士兵實體外觀與狀態
+            if (meshMgr && typeof meshMgr.update === 'function') {
+                meshMgr.update(dt);
+            }
+
+            // 4. 更新上下半身 IK 瞄準與步態
+            this._updateEnemyUpperLowerIK(dt, playerCtx);
+
+            // 5. 解析角色與環境/彼此碰撞並回寫矩陣
+            const enemyMovedByCollision = this._resolveCharacterEntityCollisions(moveRes);
+            if (enemyMovedByCollision && meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
+                this._syncEnemyMatricesAfterIk(meshMgr.getAllSoldiers());
+            }
+        }
+
         _updateEnemyUpperLowerIK(dt, playerCtx) {
             const ikMod = TacticalWarfare.EnemyUpperLowerIK;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
@@ -689,6 +721,8 @@
                 if (aiMod) {
                     if (typeof aiMod.getEnemyState === 'function') {
                         aiState = aiMod.getEnemyState(s.id);
+                    } else if (typeof aiMod.getAgent === 'function') {
+                        aiState = aiMod.getAgent(s.id);
                     } else if (aiMod.states && typeof aiMod.states.get === 'function') {
                         aiState = aiMod.states.get(s.id);
                     } else if (aiMod.enemies && typeof aiMod.enemies.get === 'function') {
@@ -1452,10 +1486,8 @@
                 });
             }
 
-            if (!this.initialized) {
-                this._bindEvents();
-                this.initialized = true;
-            }
+            this._bindEvents();
+            this.initialized = true;
 
             if (!showFpWeapons) {
                 this._setHandsVisible(false);
@@ -1476,8 +1508,8 @@
         }
 
         _bindEvents() {
-            if (!EventBus || !Events) return;
             this._clearEventSubscriptions();
+            if (!EventBus || !Events) return;
 
             const fireEvents = [
                 Events.WEAPON_FIRE,
@@ -1485,9 +1517,11 @@
                 Events.FIRE_WEAPON,
                 Events.BALLISTICS_FIRE,
                 Events.SHOT_FIRED,
+                Events.ENEMY_FIRE,
                 'weapon:fire',
                 'weapon:shoot',
-                'fire:weapon'
+                'fire:weapon',
+                'enemy:fire'
             ].filter(Boolean);
 
             for (let i = 0; i < fireEvents.length; i = i + 1) {
@@ -1837,6 +1871,9 @@
             if (isFiringRange) {
                 this._keepRangePlayerSafe();
                 clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
+                if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
+                    TacticalWarfare.EnemyTacticalAI.clearAgents();
+                }
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 TacticalWarfare.GameModeManager.startMatch(waveNumber || 1);
             }
@@ -1868,6 +1905,9 @@
             this._setHandsVisible(false);
 
             clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
+            if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
+                TacticalWarfare.EnemyTacticalAI.clearAgents();
+            }
 
             const entries = this._getWeaponEntries();
             for (let i = 0; i < entries.length; i = i + 1) {
@@ -2167,6 +2207,10 @@
 
                 this._updateGrenades(dt);
 
+                const playerAlive = GameState && typeof GameState.get === 'function'
+                    ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
+                    : true;
+
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
@@ -2174,28 +2218,11 @@
                     isProne: syncedMove.isProne,
                     isSliding: syncedMove.isSliding,
                     isDiving: syncedMove.isDiving,
-                    alive: true
+                    alive: playerAlive
                 };
 
                 if (!isFiringRange) {
-                    if (TacticalWarfare.EnemyWarzoneLocomotion && typeof TacticalWarfare.EnemyWarzoneLocomotion.update === 'function') {
-                        TacticalWarfare.EnemyWarzoneLocomotion.update(dt, playerCtx);
-                    }
-
-                    if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.update === 'function') {
-                        TacticalWarfare.EnemyTacticalAI.update(dt, playerCtx);
-                    }
-
-                    if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.update === 'function') {
-                        TacticalWarfare.EnemySoldierMesh.update(dt);
-                    }
-
-                    this._updateEnemyUpperLowerIK(dt, playerCtx);
-
-                    const enemyMovedByCollision = this._resolveCharacterEntityCollisions(moveRes);
-                    if (enemyMovedByCollision && TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.getAllSoldiers === 'function') {
-                        this._syncEnemyMatricesAfterIk(TacticalWarfare.EnemySoldierMesh.getAllSoldiers());
-                    }
+                    this._updateEnemySimulation(dt, playerCtx, moveRes);
 
                     if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
                         TacticalWarfare.GameModeManager.update(dt);
