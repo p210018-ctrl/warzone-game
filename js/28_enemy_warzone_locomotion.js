@@ -224,7 +224,7 @@
                     const toTargetZ = dz / dist;
                     const perpX = -toTargetZ * st.flankSign;
                     const perpZ = toTargetX * st.flankSign;
-                    const advanceWeight = dist > 12 ? 0.55 : 0.25;
+                    const advanceWeight = dist > 14 ? 0.32 : 0.12;
                     let fx = perpX + toTargetX * advanceWeight;
                     let fz = perpZ + toTargetZ * advanceWeight;
                     const fLen = Math.sqrt(fx * fx + fz * fz) || 1;
