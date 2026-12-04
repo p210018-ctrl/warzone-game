@@ -15,6 +15,7 @@
     // - 降低大腿擺動上抬幅度，避免高抬腿感
     // - 加大往後蹬的推進幅度，讓蹬後動作更明顯、自然
     // - 透過專用函式縮小步伐交替間隔，讓左右腳節奏更緊湊
+    // - 新增橫向拼步（螃蟹步）動作函式：前導腳先穩住、後隨腳拍步靠攏，站穩後前導腳再向外跨出
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -43,8 +44,17 @@
         backwardCadenceMult: 0.96,
         backwardStrideScale: 0.85,
         crouchStrideScale: 0.88,
-        crabCadenceMult: 0.98,
+        crabCadenceMult: 1.05,
         crabSideSwing: 0.24,
+
+        // 螃蟹步（拼步）專用參數
+        crabLeadStepOutRollRad: 0.24,
+        crabTrailCloseRollRad: 0.26,
+        crabStepLiftThighRad: 0.22,
+        crabStepLiftKneeRad: -0.24,
+        crabStepPitchBiasRad: 0.14,
+        crabPelvisSwayAmp: 0.042,
+        crabPelvisBobAmp: 0.024,
 
         // 降低大腿抬起幅度，加大往後蹬幅度
         thighBaseRad: 48.0 * DEG2RAD,
@@ -115,6 +125,69 @@
 
         const briskEntryFactor = 0.96 + 0.04 * st.moveBlend;
         return cadence * dt * briskEntryFactor;
+    }
+
+    /**
+     * 專用函式：橫向移動「拼步 / 螃蟹步」
+     * - 往右移動（rightDir > 0）：右腳先穩住，左腳拍向右腳；站穩後右腳再往右跨出。
+     * - 往左移動（rightDir < 0）：左腳先穩住，右腳拍向左腳；站穩後左腳再往左跨出。
+     */
+    function computeCrabShuffleMotion(phase, rightSpeed, baseThigh, baseKnee, sideSign) {
+        const twoPi = Math.PI * 2.0;
+        const cycleU = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
+        const rightDir = rightSpeed >= 0.0 ? 1.0 : -1.0;
+
+        // cycleU [0.0 ~ 0.5]：後隨腳（trailing leg）收攏並「拍」向另一腳，前導腳（leading leg）穩住不動
+        // cycleU [0.5 ~ 1.0]：後隨腳站穩後，前導腳向外跨出橫移
+        const trailCloseArc = cycleU < 0.5
+            ? Math.sin(smoothstep01(0.0, 0.5, cycleU) * Math.PI)
+            : 0.0;
+        const leadStepArc = cycleU >= 0.5
+            ? Math.sin(smoothstep01(0.5, 1.0, cycleU) * Math.PI)
+            : 0.0;
+
+        const isRightLeg = sideSign > 0.0;
+        const isLeadingLeg = (rightDir > 0.0 && isRightLeg) || (rightDir < 0.0 && !isRightLeg);
+
+        let spreadDeltaRollZ = 0.0;
+        let stepLift = 0.0;
+
+        if (isLeadingLeg) {
+            // 前導腳：前半拍保持站穩不動（微收避免打架），後半拍站穩後向外跨出
+            const settledHold = cycleU < 0.5 ? 0.15 * smoothstep01(0.0, 0.5, cycleU) : 0.0;
+            spreadDeltaRollZ = -rightDir * IK_CONFIG.crabLeadStepOutRollRad * leadStepArc
+                + rightDir * IK_CONFIG.crabTrailCloseRollRad * 0.25 * settledHold;
+            stepLift = leadStepArc;
+        } else {
+            // 後隨腳：前半拍向內拍步靠攏，後半拍站穩支撐
+            spreadDeltaRollZ = rightDir * IK_CONFIG.crabTrailCloseRollRad * trailCloseArc;
+            stepLift = trailCloseArc;
+        }
+
+        const thighRotX = baseThigh
+            + IK_CONFIG.crabStepPitchBiasRad
+            + IK_CONFIG.crabStepLiftThighRad * stepLift;
+
+        const shinRotX = baseKnee
+            + IK_CONFIG.crabStepLiftKneeRad * stepLift;
+
+        const pelvisSwayX = rightDir * (
+            -0.018
+            + 0.024 * trailCloseArc
+            + IK_CONFIG.crabPelvisSwayAmp * leadStepArc
+        );
+
+        const pelvisBobY = IK_CONFIG.crabPelvisBobAmp * Math.max(trailCloseArc, leadStepArc);
+        const pelvisRollZ = -rightDir * 0.045 * (leadStepArc - trailCloseArc * 0.65);
+
+        return {
+            spreadDeltaRollZ: spreadDeltaRollZ,
+            thighRotX: thighRotX,
+            shinRotX: shinRotX,
+            pelvisSwayX: pelvisSwayX,
+            pelvisBobY: pelvisBobY,
+            pelvisRollZ: pelvisRollZ
+        };
     }
 
     function ensureSegmentedLegRig(soldier, sidePrefix) {
@@ -340,11 +413,11 @@
 
             const bobScale = (1.0 - 0.45 * st.crouchBlend) * (0.25 + 0.75 * st.moveBlend);
             const runBounce = Math.abs(Math.sin(st.phase));
-            const pelvisBobY = runBounce * IK_CONFIG.pelvisBobAmp * bobScale;
-            const pelvisSwayX = -Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend;
+            let pelvisBobY = runBounce * IK_CONFIG.pelvisBobAmp * bobScale;
+            let pelvisSwayX = -Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend;
             const pelvisPushZ = -runBounce * IK_CONFIG.pelvisPushZAmp * st.moveBlend;
             const pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend;
-            const pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
+            let pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
             const legAlpha = expAlpha(26.0, dt);
 
@@ -354,7 +427,19 @@
 
             const baseKnee = IK_CONFIG.kneeAngleRad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
 
-            const applySegmentedLeg = (legPivot, sidePrefix, gait, _phaseOffset, sideSign) => {
+            const crabLeft = computeCrabShuffleMotion(st.phase, loc.rightSpeed, baseThigh, baseKnee, -1.0);
+            const crabRight = computeCrabShuffleMotion(st.phase, loc.rightSpeed, baseThigh, baseKnee, 1.0);
+
+            if (st.crabBlend > 0.01) {
+                const crabSway = (crabLeft.pelvisSwayX + crabRight.pelvisSwayX) * 0.5;
+                const crabBob = (crabLeft.pelvisBobY + crabRight.pelvisBobY) * 0.5;
+                const crabRoll = (crabLeft.pelvisRollZ + crabRight.pelvisRollZ) * 0.5;
+                pelvisSwayX = lerpNum(pelvisSwayX, crabSway, st.crabBlend);
+                pelvisBobY = lerpNum(pelvisBobY, pelvisBobY * 0.35 + crabBob, st.crabBlend);
+                pelvisRoll = lerpNum(pelvisRoll, crabRoll, st.crabBlend);
+            }
+
+            const applySegmentedLeg = (legPivot, sidePrefix, gait, _phaseOffset, sideSign, crabMotion) => {
                 if (!legPivot) return;
                 const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
@@ -375,19 +460,10 @@
                 // 左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
                 const outwardTwistY = -sideSign * IK_CONFIG.legTwistOutRad;
 
-                if (loc.isCrab && st.crabBlend > 0.05) {
-                    const rightDir = loc.rightSpeed >= 0.0 ? 1.0 : -1.0;
-                    const lead = gait.swingArc;
-                    const follow = gait.footRoll + gait.toePush * 0.5;
-                    if (rightDir > 0.0) {
-                        spreadRollZ -= sideSign > 0.0
-                            ? IK_CONFIG.crabSideSwing * lead * st.crabBlend
-                            : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
-                    } else {
-                        spreadRollZ += sideSign < 0.0
-                            ? IK_CONFIG.crabSideSwing * lead * st.crabBlend
-                            : IK_CONFIG.crabSideSwing * 0.55 * follow * st.crabBlend;
-                    }
+                if (st.crabBlend > 0.01 && crabMotion) {
+                    spreadRollZ = lerpNum(spreadRollZ, spreadRollZ + crabMotion.spreadDeltaRollZ, st.crabBlend);
+                    thighRotX = lerpNum(thighRotX, crabMotion.thighRotX, st.crabBlend);
+                    shinRotX = lerpNum(shinRotX, crabMotion.shinRotX, st.crabBlend);
                 } else if (loc.isBackward && st.backwardBlend > 0.05) {
                     thighRotX = baseThigh
                         + swingLift * IK_CONFIG.thighSwingAmpRad * 0.45 * st.moveBlend
@@ -408,8 +484,8 @@
                 }
             };
 
-            applySegmentedLeg(soldier.leftLegPivot, 'Left', leftGait, 0.0, -1.0);
-            applySegmentedLeg(soldier.rightLegPivot, 'Right', rightGait, Math.PI, 1.0);
+            applySegmentedLeg(soldier.leftLegPivot, 'Left', leftGait, 0.0, -1.0, crabLeft);
+            applySegmentedLeg(soldier.rightLegPivot, 'Right', rightGait, Math.PI, 1.0, crabRight);
 
             if (soldier.bodyPivot) {
                 const targetBodyY = clampNum(lowStanceDrop + crouchDrop + slideDrop + pelvisBobY, -0.32, 0.05);
