@@ -9,8 +9,9 @@
     const Events = TacticalWarfare.Events || {};
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
-    const DEG2RAD = Math.PI / 180.0;
-    const FRONT_HALF_CONE_RAD = 45.0 * DEG2RAD;
+
+    const CRAB_MIN_LATERAL_SPEED = 0.22;
+    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.50;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -34,6 +35,17 @@
         const s = Math.sin(phase);
         const sign = s >= 0 ? 1 : -1;
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
+    }
+
+    function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed) {
+        if (!isMoving) return false;
+        const absRight = Math.abs(rightSpeed);
+        const absForward = Math.abs(forwardSpeed);
+        const hasEnoughLateral = absRight >= CRAB_MIN_LATERAL_SPEED;
+        const lateralRatioOk = absForward < 1e-4
+            ? hasEnoughLateral
+            : absRight >= absForward * CRAB_LATERAL_TO_FORWARD_RATIO;
+        return hasEnoughLateral && lateralRatioOk;
     }
 
     function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
@@ -673,12 +685,12 @@
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
 
-            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與螃蟹步朝向
+            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與螃蟹拼步朝向
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 再讓移動系統依最新 AI 狀態輔助走位，並保留 AI 算出的螃蟹步速度與朝向
+            // 2. 再讓移動系統依最新 AI 狀態輔助走位，並保留 AI 算出的螃蟹拼步速度與朝向
             if (locoMod && typeof locoMod.update === 'function') {
                 const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
                     ? meshMgr.getAllSoldiers().map((s) => ({
@@ -822,10 +834,8 @@
                 const rightSpeed = vx * rightX + vz * rightZ;
 
                 const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
-                const angleFromForward = Math.atan2(Math.abs(rightSpeed), forwardSpeed);
-                const isInFront90 = isMoving && forwardSpeed > 1e-4 && angleFromForward <= FRONT_HALF_CONE_RAD;
-                const isCrab = isMoving && !isInFront90;
-                const isForward = isMoving && isInFront90;
+                const isCrab = classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed);
+                const isForward = isMoving && !isCrab;
                 const isBackward = false;
 
                 const hasTarget = Boolean(
