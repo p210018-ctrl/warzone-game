@@ -30,28 +30,28 @@
         legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        cadenceBase: 3.10,
-        cadenceSpeedGain: 1.85,
-        crouchCadenceMult: 0.94,
+        cadenceBase: 3.40,
+        cadenceSpeedGain: 1.95,
+        crouchCadenceMult: 0.96,
         backwardCadenceMult: 0.96,
         backwardStrideScale: 0.85,
         crouchStrideScale: 0.88,
-        crabCadenceMult: 1.18,
-        crabSideSwing: 0.24,
+        crabCadenceMult: 1.35,
+        crabSideSwing: 0.28,
 
-        // 橫向螃蟹拼步判定門檻（避免斜向側移時斷斷續續）
-        crabMinLateralSpeed: 0.20,
-        crabLateralToForwardRatio: 0.48,
-        crabForwardSwingScale: 0.22,
+        // 橫向螃蟹拼步判定門檻
+        crabMinLateralSpeed: 0.08,
+        crabLateralToForwardRatio: 0.35,
+        crabForwardSwingScale: 0.20,
 
         // 前導腳側跨 / 後隨腳拼步收攏參數
-        crabLeadStepOutRollRad: 0.38,
-        crabTrailCloseRollRad: 0.36,
-        crabStepLiftThighRad: 0.26,
-        crabStepLiftKneeRad: -0.34,
-        crabStepPitchBiasRad: 0.07,
-        crabPelvisSwayAmp: 0.042,
-        crabPelvisBobAmp: 0.022,
+        crabLeadStepOutRollRad: 0.46,
+        crabTrailCloseRollRad: 0.44,
+        crabStepLiftThighRad: 0.32,
+        crabStepLiftKneeRad: -0.42,
+        crabStepPitchBiasRad: 0.08,
+        crabPelvisSwayAmp: 0.055,
+        crabPelvisBobAmp: 0.028,
 
         thighBaseRad: 48.0 * DEG2RAD,
         thighMoveBiasRad: 4.0 * DEG2RAD,
@@ -104,7 +104,7 @@
             return 0.0;
         }
 
-        const speedNorm = clampNum(loc.speed / 3.4, 0.65, 1.45);
+        const speedNorm = clampNum(loc.speed / 3.2, 0.70, 1.50);
         let cadence = IK_CONFIG.cadenceBase + speedNorm * IK_CONFIG.cadenceSpeedGain;
 
         if (loc.isBackward) {
@@ -155,16 +155,14 @@
         let stepDirSign = 1.0;
 
         if (isLeadingLeg) {
-            // 前導腳跨出張開，並在後隨腳拼攏時收回
             const outAmount = clampNum(leadHoldFactor - trailCloseFactor * 0.95, 0.0, 1.0);
             spreadDeltaRollZ = -rightDir * IK_CONFIG.crabLeadStepOutRollRad * outAmount;
             stepLift = leadStepArc;
             stepDirSign = 1.0;
         } else {
-            // 後隨腳在後半週期向側邊拼攏靠攏
             const closeAmount = clampNum(trailCloseFactor, 0.0, 1.0);
             spreadDeltaRollZ = rightDir * IK_CONFIG.crabTrailCloseRollRad * closeAmount;
-            stepLift = trailCloseArc * 0.92;
+            stepLift = trailCloseArc * 0.95;
             stepDirSign = -1.0;
         }
 
@@ -178,13 +176,12 @@
         const shinRotX = baseKnee
             + IK_CONFIG.crabStepLiftKneeRad * stepLift;
 
-        // 跨步時重心往側向送出，拼攏時重心收正
         const pelvisSwayX = rightDir * IK_CONFIG.crabPelvisSwayAmp * (
-            leadStepArc * 0.75 + leadHoldFactor * 0.35 - trailCloseFactor * 0.35
+            leadStepArc * 0.8 + leadHoldFactor * 0.35 - trailCloseFactor * 0.35
         );
 
         const pelvisBobY = IK_CONFIG.crabPelvisBobAmp * Math.max(leadStepArc, trailCloseArc);
-        const pelvisRollZ = -rightDir * 0.05 * (leadStepArc - trailCloseArc * 0.75);
+        const pelvisRollZ = -rightDir * 0.06 * (leadStepArc - trailCloseArc * 0.75);
 
         return {
             spreadDeltaRollZ: spreadDeltaRollZ,
@@ -340,7 +337,7 @@
 
             const explicitSpeed = typeof ctx.moveSpeed === 'number' && !Number.isNaN(ctx.moveSpeed)
                 ? Math.max(0.0, ctx.moveSpeed)
-                : 0.0;
+                : (typeof soldier.moveSpeed === 'number' && !Number.isNaN(soldier.moveSpeed) ? Math.max(0.0, soldier.moveSpeed) : 0.0);
             const speed = horizSpeed > 0.05 ? horizSpeed : explicitSpeed;
 
             const isCrouching = Boolean(ctx.isCrouching || soldier.isCrouching);
@@ -355,22 +352,24 @@
             let forwardSpeed = 0.0;
             let rightSpeed = 0.0;
 
-            if (horizSpeed > 0.08) {
+            if (horizSpeed > 0.05) {
                 const fwdX = -Math.sin(rootYaw);
                 const fwdZ = -Math.cos(rootYaw);
                 const rightX = Math.cos(rootYaw);
                 const rightZ = -Math.sin(rootYaw);
                 forwardSpeed = vx * fwdX + vz * fwdZ;
                 rightSpeed = vx * rightX + vz * rightZ;
+            } else if (typeof soldier.rightSpeed === 'number' && Math.abs(soldier.rightSpeed) > 0.05) {
+                rightSpeed = soldier.rightSpeed;
             } else if (speed > 0.08) {
                 forwardSpeed = speed;
             }
 
-            const isMoving = speed > 0.1 || isSliding;
+            const isMoving = speed > 0.08 || isSliding || Boolean(soldier.isStrafing);
             const absRight = Math.abs(rightSpeed);
             const absForward = Math.abs(forwardSpeed);
 
-            const hasEnoughLateral = absRight >= IK_CONFIG.crabMinLateralSpeed;
+            const hasEnoughLateral = absRight >= IK_CONFIG.crabMinLateralSpeed || Boolean(soldier.isStrafing);
             const lateralRatioOk = absForward < 1e-4
                 ? hasEnoughLateral
                 : absRight >= absForward * IK_CONFIG.crabLateralToForwardRatio;
