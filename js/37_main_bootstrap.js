@@ -625,16 +625,16 @@
                 const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
                 if (lThigh && lThigh.rotation) {
-                    lThigh.rotation.x = clamp(lThigh.rotation.x, 0.15, 2.15);
+                    lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 1.50);
                 }
                 if (rThigh && rThigh.rotation) {
-                    rThigh.rotation.x = clamp(rThigh.rotation.x, 0.15, 2.15);
+                    rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 1.50);
                 }
                 if (lShin && lShin.rotation) {
-                    lShin.rotation.x = clamp(lShin.rotation.x, -2.20, -0.10);
+                    lShin.rotation.x = clamp(lShin.rotation.x, -1.90, 0.20);
                 }
                 if (rShin && rShin.rotation) {
-                    rShin.rotation.x = clamp(rShin.rotation.x, -2.20, -0.10);
+                    rShin.rotation.x = clamp(rShin.rotation.x, -1.90, 0.20);
                 }
             }
 
