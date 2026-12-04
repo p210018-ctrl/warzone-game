@@ -40,6 +40,50 @@
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
+    /**
+     * 專用函式：在 IK 更新與碰撞推擠後，同步敵人關節角度範圍與世界矩陣
+     */
+    function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
+        if (!Array.isArray(soldiers)) return;
+        const activeIds = new Set();
+
+        for (let i = 0; i < soldiers.length; i = i + 1) {
+            const s = soldiers[i];
+            if (!s || s.alive === false) continue;
+            if (s.id) activeIds.add(s.id);
+
+            const lThigh = s.leftThighGroup || s.leftLegPivot || null;
+            const rThigh = s.rightThighGroup || s.rightLegPivot || null;
+            const lShin = s.leftShinGroup || s.leftKneePivot || null;
+            const rShin = s.rightShinGroup || s.rightKneePivot || null;
+
+            if (lThigh && lThigh.rotation) {
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 2.25);
+            }
+            if (rThigh && rThigh.rotation) {
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 2.25);
+            }
+            if (lShin && lShin.rotation) {
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.30, 0.20);
+            }
+            if (rShin && rShin.rotation) {
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.30, 0.20);
+            }
+
+            if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
+                s.rootGroup.updateMatrixWorld(true);
+            }
+        }
+
+        if (baselineMap && typeof baselineMap.forEach === 'function') {
+            baselineMap.forEach((_, key) => {
+                if (!activeIds.has(key)) {
+                    baselineMap.delete(key);
+                }
+            });
+        }
+    }
+
     function resolveNamespaceModule(keys) {
         if (!TacticalWarfare || !Array.isArray(keys)) return null;
         for (let i = 0; i < keys.length; i = i + 1) {
@@ -622,49 +666,11 @@
         }
 
         _amplifyThighPushBack(soldiers) {
-            if (!Array.isArray(soldiers)) return;
-            const activeIds = new Set();
-
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
-                if (!s || s.alive === false || !s.id) continue;
-                activeIds.add(s.id);
-
-                const lThigh = s.leftThighGroup || s.leftLegPivot || null;
-                const rThigh = s.rightThighGroup || s.rightLegPivot || null;
-                const lShin = s.leftShinGroup || s.leftKneePivot || null;
-                const rShin = s.rightShinGroup || s.rightKneePivot || null;
-
-                if (lThigh && lThigh.rotation) {
-                    lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 2.25);
-                }
-                if (rThigh && rThigh.rotation) {
-                    rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 2.25);
-                }
-                if (lShin && lShin.rotation) {
-                    lShin.rotation.x = clamp(lShin.rotation.x, -2.30, 0.20);
-                }
-                if (rShin && rShin.rotation) {
-                    rShin.rotation.x = clamp(rShin.rotation.x, -2.30, 0.20);
-                }
-            }
-
-            this._legBaselineBySoldier.forEach((_, key) => {
-                if (!activeIds.has(key)) {
-                    this._legBaselineBySoldier.delete(key);
-                }
-            });
+            syncCompactEnemyGaitAfterStep(soldiers, this._legBaselineBySoldier);
         }
 
         _syncEnemyMatricesAfterIk(soldiers) {
-            if (!Array.isArray(soldiers)) return;
-            this._amplifyThighPushBack(soldiers);
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
-                if (s && s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
-                    s.rootGroup.updateMatrixWorld(true);
-                }
-            }
+            syncCompactEnemyGaitAfterStep(soldiers, this._legBaselineBySoldier);
         }
 
         _updateEnemyUpperLowerIK(dt, playerCtx) {
