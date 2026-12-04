@@ -64,6 +64,17 @@
             || opticId.indexOf('5-25') !== -1;
     }
 
+    function clearSoldierManager(meshMgr) {
+        if (!meshMgr) return;
+        if (typeof meshMgr.clearAll === 'function') {
+            meshMgr.clearAll();
+        } else if (typeof meshMgr.clearAllSoldiers === 'function') {
+            meshMgr.clearAllSoldiers();
+        } else if (typeof meshMgr.clear === 'function') {
+            meshMgr.clear();
+        }
+    }
+
     class MainBootstrap {
         constructor() {
             this.initialized = false;
@@ -625,16 +636,16 @@
                 const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
                 if (lThigh && lThigh.rotation) {
-                    lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 1.50);
+                    lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 2.25);
                 }
                 if (rThigh && rThigh.rotation) {
-                    rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 1.50);
+                    rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 2.25);
                 }
                 if (lShin && lShin.rotation) {
-                    lShin.rotation.x = clamp(lShin.rotation.x, -1.90, 0.20);
+                    lShin.rotation.x = clamp(lShin.rotation.x, -2.30, 0.20);
                 }
                 if (rShin && rShin.rotation) {
-                    rShin.rotation.x = clamp(rShin.rotation.x, -1.90, 0.20);
+                    rShin.rotation.x = clamp(rShin.rotation.x, -2.30, 0.20);
                 }
             }
 
@@ -1824,13 +1835,7 @@
 
             if (isFiringRange) {
                 this._keepRangePlayerSafe();
-                if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAllSoldiers === 'function') {
-                    TacticalWarfare.EnemySoldierMesh.clearAllSoldiers();
-                } else if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clear === 'function') {
-                    TacticalWarfare.EnemySoldierMesh.clear();
-                } else if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAll === 'function') {
-                    TacticalWarfare.EnemySoldierMesh.clearAll();
-                }
+                clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 TacticalWarfare.GameModeManager.startMatch(waveNumber || 1);
             }
@@ -1861,9 +1866,7 @@
             this._clearGrenades();
             this._setHandsVisible(false);
 
-            if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.clearAll === 'function') {
-                TacticalWarfare.EnemySoldierMesh.clearAll();
-            }
+            clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
 
             const entries = this._getWeaponEntries();
             for (let i = 0; i < entries.length; i = i + 1) {
