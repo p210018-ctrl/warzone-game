@@ -10,8 +10,8 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    const CRAB_MIN_LATERAL_SPEED = 0.22;
-    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.50;
+    const CRAB_MIN_LATERAL_SPEED = 0.20;
+    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.48;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -723,7 +723,7 @@
                 meshMgr.update(dt);
             }
 
-            // 4. 更新上下半身 IK 瞄準與步態
+            // 4. 更新上下半身 IK 瞄準與拼步步態
             this._updateEnemyUpperLowerIK(dt, playerCtx);
 
             // 5. 解析角色與環境/彼此碰撞並回寫矩陣
