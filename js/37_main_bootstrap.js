@@ -483,7 +483,7 @@
         }
 
         _resolveObstacleCollisionForPos(phys, pos, vel, radius, height, boxes) {
-            if (!phys && !boxes) return false;
+            if (!pos) return false;
             let adjusted = false;
             const charHeight = height || 1.72;
 
@@ -516,7 +516,7 @@
                 }
             }
 
-            if (this._pushCircleOutOfAabb(pos, vel, radius, charHeight, boxes)) {
+            if (Array.isArray(boxes) && boxes.length > 0 && this._pushCircleOutOfAabb(pos, vel, radius, charHeight, boxes)) {
                 adjusted = true;
             }
 
