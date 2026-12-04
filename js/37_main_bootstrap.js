@@ -1,9 +1,3 @@
-/**
- * ============================================================================
- * 37_main_bootstrap.js
- * 主啟動與全域遊戲迴圈協調層（初始化、狀態機、武器/大廳/靶場/IK/碰撞/渲染）
- * ============================================================================
- */
 (function (global) {
     'use strict';
 
@@ -15,6 +9,8 @@
     const Events = TacticalWarfare.Events || {};
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
+    const DEG2RAD = Math.PI / 180.0;
+    const FRONT_HALF_CONE_RAD = 45.0 * DEG2RAD;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -40,9 +36,6 @@
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
-    /**
-     * 專用函式：在 IK 更新與碰撞推擠後，同步敵人關節角度範圍與世界矩陣
-     */
     function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
         if (!Array.isArray(soldiers)) return;
         const activeIds = new Set();
@@ -772,9 +765,11 @@
                 const rightSpeed = vx * rightX + vz * rightZ;
 
                 const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
-                const isCrab = isMoving && Math.abs(rightSpeed) > Math.max(0.14, Math.abs(forwardSpeed) * 0.58);
-                const isBackward = isMoving && !isCrab && forwardSpeed < -0.12;
-                const isForward = isMoving && !isCrab && !isBackward;
+                const angleFromForward = Math.atan2(Math.abs(rightSpeed), forwardSpeed);
+                const isInFront90 = isMoving && forwardSpeed > 1e-4 && angleFromForward <= FRONT_HALF_CONE_RAD;
+                const isCrab = isMoving && !isInFront90;
+                const isForward = isMoving && isInFront90;
+                const isBackward = false;
 
                 const hasTarget = Boolean(
                     aimTarget &&
