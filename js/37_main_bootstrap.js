@@ -10,8 +10,8 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    const CRAB_MIN_LATERAL_SPEED = 0.20;
-    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.48;
+    const CRAB_MIN_LATERAL_SPEED = 0.08;
+    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -37,11 +37,11 @@
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
-    function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed) {
-        if (!isMoving) return false;
+    function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing) {
+        if (!isMoving && !forcedStrafing) return false;
         const absRight = Math.abs(rightSpeed);
         const absForward = Math.abs(forwardSpeed);
-        const hasEnoughLateral = absRight >= CRAB_MIN_LATERAL_SPEED;
+        const hasEnoughLateral = absRight >= CRAB_MIN_LATERAL_SPEED || Boolean(forcedStrafing);
         const lateralRatioOk = absForward < 1e-4
             ? hasEnoughLateral
             : absRight >= absForward * CRAB_LATERAL_TO_FORWARD_RATIO;
@@ -690,15 +690,27 @@
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 再讓移動系統依最新 AI 狀態輔助走位，並保留 AI 算出的螃蟹拼步速度與朝向
+            // 2. 若敵軍正在執行戰術螃蟹拼步，保留 AI 的速度、橫向分量與朝向；否則讓 Locomotion 輔助更新
             if (locoMod && typeof locoMod.update === 'function') {
                 const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
-                    ? meshMgr.getAllSoldiers().map((s) => ({
-                        soldier: s,
-                        vx: s && s.velocity && typeof s.velocity.x === 'number' ? s.velocity.x : 0,
-                        vz: s && s.velocity && typeof s.velocity.z === 'number' ? s.velocity.z : 0,
-                        yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
-                    }))
+                    ? meshMgr.getAllSoldiers().map((s) => {
+                        const ag = aiMod && typeof aiMod.getAgent === 'function' ? aiMod.getAgent(s.id) : null;
+                        const aiSt = aiMod && typeof aiMod.getEnemyState === 'function' ? aiMod.getEnemyState(s.id) : null;
+                        const keepAiStrafe = Boolean(
+                            (ag && (ag.isStrafing || ag.hasLineOfSight || (ag.lastKnownPlayerPos && ag.memoryTimer > 0))) ||
+                            (aiSt && (aiSt.isStrafing || aiSt.hasLineOfSight || aiSt.hasTarget))
+                        );
+                        return {
+                            soldier: s,
+                            keepAiStrafe: keepAiStrafe,
+                            pos: s && s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
+                            vel: s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
+                            speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
+                            rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
+                            isStrafing: Boolean(s.isStrafing),
+                            yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
+                        };
+                    })
                     : [];
 
                 locoMod.update(dt, playerCtx);
@@ -707,13 +719,29 @@
                     const item = snapList[i];
                     const s = item.soldier;
                     if (!s || s.alive === false) continue;
-                    const curVx = s.velocity && typeof s.velocity.x === 'number' ? s.velocity.x : 0;
-                    const curVz = s.velocity && typeof s.velocity.z === 'number' ? s.velocity.z : 0;
-                    if (Math.hypot(curVx, curVz) < 0.05 && Math.hypot(item.vx, item.vz) >= 0.05) {
-                        s.velocity = { x: item.vx, y: 0, z: item.vz };
-                    }
-                    if (typeof s.yaw !== 'number' || Number.isNaN(s.yaw)) {
+
+                    if (item.keepAiStrafe && item.pos) {
+                        s.position.x = item.pos.x;
+                        s.position.y = item.pos.y;
+                        s.position.z = item.pos.z;
+                        s.velocity = item.vel;
+                        s.moveSpeed = item.speed;
+                        s.rightSpeed = item.rightSpeed;
+                        s.isStrafing = item.isStrafing;
                         s.yaw = item.yaw;
+                        if (s.rootGroup && s.rootGroup.position) {
+                            s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
+                            s.rootGroup.rotation.y = s.yaw;
+                        }
+                    } else {
+                        const curVx = s.velocity && typeof s.velocity.x === 'number' ? s.velocity.x : 0;
+                        const curVz = s.velocity && typeof s.velocity.z === 'number' ? s.velocity.z : 0;
+                        if (Math.hypot(curVx, curVz) < 0.05 && Math.hypot(item.vel.x, item.vel.z) >= 0.05) {
+                            s.velocity = item.vel;
+                        }
+                        if (typeof s.yaw !== 'number' || Number.isNaN(s.yaw)) {
+                            s.yaw = item.yaw;
+                        }
                     }
                 }
             }
@@ -777,16 +805,16 @@
                 }
 
                 let rawVel = this._resolveEntityVel(s)
-                    || (locoState && (locoState.velocity || locoState.vel))
                     || (aiState && (aiState.velocity || aiState.vel))
+                    || (locoState && (locoState.velocity || locoState.vel))
                     || null;
 
                 let moveSpeed = typeof s.moveSpeed === 'number' && !Number.isNaN(s.moveSpeed) ? s.moveSpeed : 0;
-                if (locoState && typeof locoState.speed === 'number' && !Number.isNaN(locoState.speed) && locoState.speed > moveSpeed) {
-                    moveSpeed = locoState.speed;
-                }
                 if (aiState && typeof aiState.speed === 'number' && !Number.isNaN(aiState.speed) && aiState.speed > moveSpeed) {
                     moveSpeed = aiState.speed;
+                }
+                if (locoState && typeof locoState.speed === 'number' && !Number.isNaN(locoState.speed) && locoState.speed > moveSpeed) {
+                    moveSpeed = locoState.speed;
                 }
                 if (rawVel && typeof rawVel.x === 'number' && typeof rawVel.z === 'number') {
                     const horiz = Math.hypot(rawVel.x, rawVel.z);
@@ -806,11 +834,12 @@
 
                 const movingFlag = Boolean(
                     s.isMoving ||
-                    (locoState && (locoState.isMoving || locoState.moving)) ||
-                    (aiState && (aiState.isMoving || aiState.moving))
+                    s.isStrafing ||
+                    (aiState && (aiState.isMoving || aiState.moving || aiState.isStrafing)) ||
+                    (locoState && (locoState.isMoving || locoState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = isCrouching ? 1.8 : 2.6;
+                    moveSpeed = isCrouching ? 1.95 : 2.85;
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
@@ -831,10 +860,24 @@
                 const rightX = Math.cos(yaw);
                 const rightZ = -Math.sin(yaw);
                 const forwardSpeed = vx * fwdX + vz * fwdZ;
-                const rightSpeed = vx * rightX + vz * rightZ;
+                let rightSpeed = vx * rightX + vz * rightZ;
+
+                if (Math.abs(rightSpeed) <= 0.05) {
+                    if (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05) {
+                        rightSpeed = s.rightSpeed;
+                    } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
+                        rightSpeed = aiState.rightSpeed;
+                    } else if (s.isStrafing || (aiState && aiState.isStrafing)) {
+                        const dirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
+                            ? (aiState.strafeDir >= 0 ? 1 : -1)
+                            : 1;
+                        rightSpeed = dirSign * Math.max(moveSpeed, 2.0);
+                    }
+                }
 
                 const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
-                const isCrab = classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed);
+                const forcedStrafing = Boolean(s.isStrafing || (aiState && aiState.isStrafing));
+                const isCrab = classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing);
                 const isForward = isMoving && !isCrab;
                 const isBackward = false;
 
