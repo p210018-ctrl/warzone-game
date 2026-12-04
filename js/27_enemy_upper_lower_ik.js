@@ -10,12 +10,8 @@
     const EventBus = TacticalWarfare.EventBus;
 
     const DEG2RAD = Math.PI / 180.0;
+    const FRONT_HALF_CONE_RAD = 45.0 * DEG2RAD;
 
-    // 幾何說明：
-    // - 降低大腿擺動上抬幅度，避免高抬腿感
-    // - 加大往後蹬的推進幅度，讓蹬後動作更明顯、自然
-    // - 透過專用函式縮小步伐交替間隔，讓左右腳節奏更緊湊
-    // - 新增橫向拼步（螃蟹步）動作函式：前導腳先穩住、後隨腳拍步靠攏，站穩後前導腳再向外跨出
     const IK_CONFIG = Object.freeze({
         standingShoulderY: 1.24,
         crouchShoulderY: 1.02,
@@ -29,15 +25,12 @@
         pelvisYawAmp: 0.115,
         pelvisRollAmp: 0.055,
 
-        // 上半身傾斜角度（rad）
         torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
         torsoForwardLeanMoveRad: -12.0 * DEG2RAD,
 
-        // 雙腿相隔 30° 基礎（單側 15°）＋ 各自向外扭轉 5°（左腿逆時針 +5°、右腿順時針 -5°）
         legSpreadHalfAngleRad: 15.0 * DEG2RAD,
         legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 縮小步伐間隔的步頻設定
         cadenceBase: 3.10,
         cadenceSpeedGain: 1.85,
         crouchCadenceMult: 0.94,
@@ -47,7 +40,6 @@
         crabCadenceMult: 1.05,
         crabSideSwing: 0.24,
 
-        // 螃蟹步（拼步）專用參數
         crabLeadStepOutRollRad: 0.24,
         crabTrailCloseRollRad: 0.26,
         crabStepLiftThighRad: 0.22,
@@ -56,13 +48,11 @@
         crabPelvisSwayAmp: 0.042,
         crabPelvisBobAmp: 0.024,
 
-        // 降低大腿抬起幅度，加大往後蹬幅度
         thighBaseRad: 48.0 * DEG2RAD,
         thighMoveBiasRad: 4.0 * DEG2RAD,
         thighPushBackRad: 86.0 * DEG2RAD,
         thighSwingAmpRad: 36.0 * DEG2RAD,
 
-        // 小腿收折與後蹬伸展幅度
         kneeAngleRad: -44.0 * DEG2RAD,
         kneePushExtendRad: 42.0 * DEG2RAD,
         kneeSwingAddRad: -38.0 * DEG2RAD,
@@ -104,9 +94,6 @@
         return n * n * (3.0 - 2.0 * n);
     }
 
-    /**
-     * 專用函式：縮短步伐交替間隔（提高步頻與起步銜接效率）
-     */
     function computeCompactStepDelta(st, dt, loc) {
         if (!st || !loc || !loc.isMoving || st.moveBlend <= 0.01) {
             return 0.0;
@@ -127,18 +114,12 @@
         return cadence * dt * briskEntryFactor;
     }
 
-    /**
-     * 專用函式：橫向移動「拼步 / 螃蟹步」
-     * - 往右移動（rightDir > 0）：右腳先穩住，左腳拍向右腳；站穩後右腳再往右跨出。
-     * - 往左移動（rightDir < 0）：左腳先穩住，右腳拍向左腳；站穩後左腳再往左跨出。
-     */
     function computeCrabShuffleMotion(phase, rightSpeed, baseThigh, baseKnee, sideSign) {
         const twoPi = Math.PI * 2.0;
         const cycleU = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
-        const rightDir = rightSpeed >= 0.0 ? 1.0 : -1.0;
+        const effectiveRightSpeed = Math.abs(rightSpeed) > 1e-4 ? rightSpeed : 1.0;
+        const rightDir = effectiveRightSpeed >= 0.0 ? 1.0 : -1.0;
 
-        // cycleU [0.0 ~ 0.5]：後隨腳（trailing leg）收攏並「拍」向另一腳，前導腳（leading leg）穩住不動
-        // cycleU [0.5 ~ 1.0]：後隨腳站穩後，前導腳向外跨出橫移
         const trailCloseArc = cycleU < 0.5
             ? Math.sin(smoothstep01(0.0, 0.5, cycleU) * Math.PI)
             : 0.0;
@@ -153,13 +134,11 @@
         let stepLift = 0.0;
 
         if (isLeadingLeg) {
-            // 前導腳：前半拍保持站穩不動（微收避免打架），後半拍站穩後向外跨出
             const settledHold = cycleU < 0.5 ? 0.15 * smoothstep01(0.0, 0.5, cycleU) : 0.0;
             spreadDeltaRollZ = -rightDir * IK_CONFIG.crabLeadStepOutRollRad * leadStepArc
                 + rightDir * IK_CONFIG.crabTrailCloseRollRad * 0.25 * settledHold;
             stepLift = leadStepArc;
         } else {
-            // 後隨腳：前半拍向內拍步靠攏，後半拍站穩支撐
             spreadDeltaRollZ = rightDir * IK_CONFIG.crabTrailCloseRollRad * trailCloseArc;
             stepLift = trailCloseArc;
         }
@@ -361,9 +340,11 @@
             }
 
             const isMoving = speed > 0.1 || isSliding;
-            const isCrab = isMoving && Math.abs(rightSpeed) > Math.max(0.16, Math.abs(forwardSpeed) * 0.62);
-            const isBackward = isMoving && !isCrab && forwardSpeed < -0.12;
-            const isForward = isMoving && !isCrab && !isBackward;
+            const angleFromForward = Math.atan2(Math.abs(rightSpeed), forwardSpeed);
+            const isInFront90 = isMoving && forwardSpeed > 1e-4 && angleFromForward <= FRONT_HALF_CONE_RAD;
+            const isCrab = isMoving && !isInFront90;
+            const isForward = isMoving && isInFront90;
+            const isBackward = false;
 
             return {
                 vx: vx,
@@ -454,21 +435,13 @@
                     + stanceDrive * IK_CONFIG.kneePushExtendRad * 0.85 * st.moveBlend
                     + swingLift * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
 
-                // 左腿（sideSign = -1）側張 -15°；右腿（sideSign = +1）側張 +15°
                 let spreadRollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
-
-                // 左腿（sideSign = -1）逆時針外扭 +5°；右腿（sideSign = +1）順時針外扭 -5°
                 const outwardTwistY = -sideSign * IK_CONFIG.legTwistOutRad;
 
                 if (st.crabBlend > 0.01 && crabMotion) {
                     spreadRollZ = lerpNum(spreadRollZ, spreadRollZ + crabMotion.spreadDeltaRollZ, st.crabBlend);
                     thighRotX = lerpNum(thighRotX, crabMotion.thighRotX, st.crabBlend);
                     shinRotX = lerpNum(shinRotX, crabMotion.shinRotX, st.crabBlend);
-                } else if (loc.isBackward && st.backwardBlend > 0.05) {
-                    thighRotX = baseThigh
-                        + swingLift * IK_CONFIG.thighSwingAmpRad * 0.45 * st.moveBlend
-                        - gait.rearProbe * IK_CONFIG.thighPushBackRad * 0.85 * st.moveBlend;
-                    shinRotX = baseKnee - swingLift * IK_CONFIG.kneeSwingAddRad * 0.65 * st.moveBlend;
                 }
 
                 legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, legAlpha);
@@ -542,7 +515,7 @@
         }
 
         dispose() {
-            for (let i = 0; i < this._unsubs.length; i = i + 1) {
+            for (let i = 0; i < this._unsubs.length; i++) {
                 if (typeof this._unsubs[i] === 'function') this._unsubs[i]();
             }
             this._unsubs = [];
