@@ -673,14 +673,37 @@
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
 
-            // 1. 先讓戰術 AI 更新決策、狀態與目標
+            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與螃蟹步朝向
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 再讓移動系統依最新 AI 狀態更新位移與朝向
+            // 2. 再讓移動系統依最新 AI 狀態輔助走位，並保留 AI 算出的螃蟹步速度與朝向
             if (locoMod && typeof locoMod.update === 'function') {
+                const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
+                    ? meshMgr.getAllSoldiers().map((s) => ({
+                        soldier: s,
+                        vx: s && s.velocity && typeof s.velocity.x === 'number' ? s.velocity.x : 0,
+                        vz: s && s.velocity && typeof s.velocity.z === 'number' ? s.velocity.z : 0,
+                        yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
+                    }))
+                    : [];
+
                 locoMod.update(dt, playerCtx);
+
+                for (let i = 0; i < snapList.length; i = i + 1) {
+                    const item = snapList[i];
+                    const s = item.soldier;
+                    if (!s || s.alive === false) continue;
+                    const curVx = s.velocity && typeof s.velocity.x === 'number' ? s.velocity.x : 0;
+                    const curVz = s.velocity && typeof s.velocity.z === 'number' ? s.velocity.z : 0;
+                    if (Math.hypot(curVx, curVz) < 0.05 && Math.hypot(item.vx, item.vz) >= 0.05) {
+                        s.velocity = { x: item.vx, y: 0, z: item.vz };
+                    }
+                    if (typeof s.yaw !== 'number' || Number.isNaN(s.yaw)) {
+                        s.yaw = item.yaw;
+                    }
+                }
             }
 
             // 3. 同步士兵實體外觀與狀態
