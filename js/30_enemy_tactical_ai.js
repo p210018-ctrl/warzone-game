@@ -12,30 +12,30 @@
 
     const TACTICAL_AI_CONFIG = Object.freeze({
         defaultHp: 100,
-        detectionRange: 48.0,
-        firingRange: 36.0,
-        closeCombatDist: 10.5,
+        detectionRange: 46.0,
+        firingRange: 34.0,
+        closeCombatDist: 10.0,
         mediumCombatDist: 22.0,
-        fovHalfAngleRad: (78 * Math.PI) / 180,
-        alertedFovHalfAngleRad: (135 * Math.PI) / 180,
-        memoryDuration: 6.5,
-        acquisitionDelayMin: 0.22,
-        acquisitionDelayMax: 0.48,
+        fovHalfAngleRad: (72 * Math.PI) / 180,
+        alertedFovHalfAngleRad: (125 * Math.PI) / 180,
+        memoryDuration: 7.5,
+        acquisitionDelayMin: 0.25,
+        acquisitionDelayMax: 0.52,
         burstShotsMin: 2,
         burstShotsMax: 4,
         shotIntervalBase: 0.16,
         shotIntervalJitter: 0.08,
-        burstCooldownBase: 0.95,
+        burstCooldownBase: 0.90,
         burstCooldownJitter: 0.45,
         baseDamageClose: 15,
         baseDamageMid: 10,
         baseDamageFar: 6,
-        hitChanceBase: 0.44,
-        hitChanceCloseBonus: 0.16,
+        hitChanceBase: 0.42,
+        hitChanceCloseBonus: 0.15,
         hitChanceFarPenalty: 0.20,
         hitChanceAdsPenalty: 0.14,
         hitChanceSlidePenalty: 0.20,
-        hitChanceMovePenalty: 0.08,
+        hitChanceMovePenalty: 0.09,
         hitChanceCoverPenalty: 0.12
     });
 
@@ -75,6 +75,8 @@
             this._agents = new Map();
             this._unsubscribers = [];
             this._flankToggle = 1;
+            this._squadLastKnownPos = null;
+            this._squadMemoryTimer = 0;
         }
 
         init(options) {
@@ -138,7 +140,7 @@
                         if (isEnemyShot) return;
                         const origin = payload && (payload.origin || payload.position);
                         if (origin) {
-                            this._alertNearbyAgents(origin, 42.0);
+                            this._alertNearbyAgents(origin, 44.0);
                         }
                     })
                 );
@@ -155,20 +157,39 @@
 
         _alertNearbyAgents(soundPos, radius) {
             const rSq = radius * radius;
+            let heardAny = false;
             this._agents.forEach((ag) => {
                 if (!ag || ag.hp <= 0 || !ag.soldier || !ag.soldier.alive || !ag.soldier.position) return;
                 if (horizontalDistSq(ag.soldier.position, soundPos) <= rSq) {
-                    ag.alertLevel = clamp(ag.alertLevel + 0.45, 0, 1);
-                    if (!ag.hasLineOfSight && !ag.lastKnownPlayerPos) {
+                    heardAny = true;
+                    ag.alertLevel = clamp(ag.alertLevel + 0.5, 0, 1);
+                    if (!ag.hasLineOfSight) {
                         ag.lastKnownPlayerPos = { x: soundPos.x, y: soundPos.y || 0, z: soundPos.z };
-                        ag.memoryTimer = TACTICAL_AI_CONFIG.memoryDuration;
+                        ag.memoryTimer = Math.max(ag.memoryTimer, TACTICAL_AI_CONFIG.memoryDuration * 0.75);
+                        ag.tacticalMovePos = null;
                         if (ag.state === 'patrol') {
                             ag.state = 'investigate';
-                            ag.stateTimer = 2.4;
+                            ag.stateTimer = 2.6;
                         }
                     }
                 }
             });
+            if (heardAny) {
+                this._squadLastKnownPos = { x: soundPos.x, y: soundPos.y || 0, z: soundPos.z };
+                this._squadMemoryTimer = Math.max(this._squadMemoryTimer, TACTICAL_AI_CONFIG.memoryDuration * 0.75);
+            }
+        }
+
+        _buildPatrolWaypoints(spawnPos, index) {
+            const baseX = spawnPos.x;
+            const baseZ = spawnPos.z;
+            const dir = index % 2 === 0 ? 1 : -1;
+            return [
+                { x: baseX + dir * 4.5, y: spawnPos.y || 0, z: baseZ + 2.5 },
+                { x: baseX + dir * 7.0, y: spawnPos.y || 0, z: baseZ - 3.5 },
+                { x: baseX - dir * 3.5, y: spawnPos.y || 0, z: baseZ - 2.5 },
+                { x: baseX, y: spawnPos.y || 0, z: baseZ + 4.0 }
+            ];
         }
 
         registerAgent(soldier, customHp) {
@@ -178,17 +199,20 @@
                 ? { x: soldier.position.x, y: soldier.position.y || 0, z: soldier.position.z }
                 : { x: 0, y: 0, z: -18 };
 
-            const flankDir = this._flankToggle;
-            this._flankToggle *= -1;
+            const index = this._agents.size;
+            const flankDir = index % 2 === 0 ? 1 : -1;
+            const waypoints = this._buildPatrolWaypoints(spawnPos, index);
 
             const agent = {
                 id: soldier.id,
                 soldier: soldier,
                 hp: hp,
                 maxHp: hp,
+                role: 'point',
                 state: 'patrol',
-                stateTimer: 1.2 + Math.random() * 1.8,
-                fireTimer: 0.5 + Math.random() * 0.7,
+                stateTimer: 1.5 + Math.random() * 1.5,
+                strafeFlipTimer: 1.1 + Math.random() * 1.1,
+                fireTimer: 0.45 + Math.random() * 0.65,
                 burstRemaining: 0,
                 acquireTimer: 0,
                 hasAcquiredTarget: false,
@@ -200,6 +224,8 @@
                 velocity: { x: 0, y: 0, z: 0 },
                 hasLineOfSight: false,
                 flankDir: flankDir,
+                waypoints: waypoints,
+                waypointIdx: 0,
                 anchorPos: spawnPos,
                 lastKnownPlayerPos: null,
                 tacticalMovePos: null
@@ -220,6 +246,7 @@
                 id: ag.id,
                 hp: ag.hp,
                 maxHp: ag.maxHp,
+                role: ag.role,
                 state: ag.state,
                 isCrouching: ag.isCrouching,
                 isMoving: ag.isMoving,
@@ -268,18 +295,29 @@
                 return true;
             }
 
-            if (hitPoint && typeof hitPoint.x === 'number' && typeof hitPoint.z === 'number') {
-                ag.lastKnownPlayerPos = {
-                    x: hitPoint.x,
-                    y: typeof hitPoint.y === 'number' ? hitPoint.y : 0,
-                    z: hitPoint.z
-                };
+            // 受到攻擊時，從受擊方向反推可能的威脅方向，但不直接獲得上帝視角精準座標
+            if (ag.soldier && ag.soldier.position) {
+                const sPos = ag.soldier.position;
+                const yaw = typeof ag.soldier.yaw === 'number' ? ag.soldier.yaw : 0;
+                const backX = Math.sin(yaw) * 8.0;
+                const backZ = Math.cos(yaw) * 8.0;
+                const approxThreatPos = (hitPoint && typeof hitPoint.x === 'number' && typeof hitPoint.z === 'number')
+                    ? {
+                        x: sPos.x + (hitPoint.x - sPos.x) * 1.4,
+                        y: typeof hitPoint.y === 'number' ? hitPoint.y : (sPos.y || 0),
+                        z: sPos.z + (hitPoint.z - sPos.z) * 1.4
+                    }
+                    : { x: sPos.x + backX, y: sPos.y || 0, z: sPos.z + backZ };
+
+                ag.lastKnownPlayerPos = approxThreatPos;
                 ag.memoryTimer = TACTICAL_AI_CONFIG.memoryDuration;
+                this._squadLastKnownPos = { x: approxThreatPos.x, y: approxThreatPos.y, z: approxThreatPos.z };
+                this._squadMemoryTimer = Math.max(this._squadMemoryTimer, TACTICAL_AI_CONFIG.memoryDuration);
             }
 
-            const lowHp = ag.hp <= ag.maxHp * 0.45;
+            const lowHp = ag.hp <= ag.maxHp * 0.42;
             ag.state = lowHp ? 'cover_hold' : 'flank';
-            ag.stateTimer = lowHp ? 2.4 : 2.0;
+            ag.stateTimer = lowHp ? 2.4 : 2.1;
             ag.isCrouching = lowHp;
             ag.tacticalMovePos = null;
 
@@ -317,12 +355,13 @@
             if (!soldier || !soldier.position || !targetPos) return false;
             const dx = targetPos.x - soldier.position.x;
             const dz = targetPos.z - soldier.position.z;
-            if (dx * dx + dz * dz < 1.2) return true;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < 1.5) return true;
 
             const yaw = typeof soldier.yaw === 'number' ? soldier.yaw : 0;
             const fwdX = -Math.sin(yaw);
             const fwdZ = -Math.cos(yaw);
-            const len = Math.hypot(dx, dz) || 1;
+            const len = Math.sqrt(distSq) || 1;
             const dot = clamp((dx / len) * fwdX + (dz / len) * fwdZ, -1, 1);
             const angle = Math.acos(dot);
             const limit = alerted ? TACTICAL_AI_CONFIG.alertedFovHalfAngleRad : TACTICAL_AI_CONFIG.fovHalfAngleRad;
@@ -355,92 +394,134 @@
             return hit.distance >= dist - 0.35;
         }
 
-        _computeTacticalMoveTarget(ag, pPos, dist) {
+        _assignSquadRoles(aliveAgents) {
+            if (!Array.isArray(aliveAgents) || aliveAgents.length === 0) return;
+            const roles = ['point', 'flank_left', 'flank_right', 'suppress'];
+            for (let i = 0; i < aliveAgents.length; i = i + 1) {
+                const ag = aliveAgents[i];
+                ag.role = roles[i % roles.length];
+                if (ag.role === 'flank_left') ag.flankDir = -1;
+                else if (ag.role === 'flank_right') ag.flankDir = 1;
+            }
+        }
+
+        _computeTacticalMoveTarget(ag, threatPos) {
             const sPos = ag.soldier.position;
-            const toPlayerX = pPos.x - sPos.x;
-            const toPlayerZ = pPos.z - sPos.z;
-            const len = Math.hypot(toPlayerX, toPlayerZ) || 1;
-            const dirX = toPlayerX / len;
-            const dirZ = toPlayerZ / len;
+
+            // 無威脅記憶時：按巡邏點移動並警戒掃描，絕不偷看玩家位置
+            if (!threatPos) {
+                const pts = ag.waypoints || [];
+                if (pts.length === 0) {
+                    return { x: ag.anchorPos.x, y: sPos.y || 0, z: ag.anchorPos.z };
+                }
+                let wp = pts[ag.waypointIdx % pts.length];
+                if (Math.hypot(wp.x - sPos.x, wp.z - sPos.z) < 1.1) {
+                    ag.waypointIdx = (ag.waypointIdx + 1) % pts.length;
+                    wp = pts[ag.waypointIdx];
+                }
+                return { x: wp.x, y: sPos.y || 0, z: wp.z };
+            }
+
+            const toThreatX = threatPos.x - sPos.x;
+            const toThreatZ = threatPos.z - sPos.z;
+            const dist = Math.hypot(toThreatX, toThreatZ) || 1;
+            const dirX = toThreatX / dist;
+            const dirZ = toThreatZ / dist;
+
+            // 左右側向向量（用於螃蟹步橫移與側翼包抄）
             const perpX = -dirZ * ag.flankDir;
             const perpZ = dirX * ag.flankDir;
 
-            if (ag.state === 'patrol') {
-                const t = performance.now ? performance.now() * 0.0005 : 0;
-                const phase = t + (ag.id.charCodeAt(ag.id.length - 1) || 1);
+            if (ag.state === 'investigate') {
                 return {
-                    x: ag.anchorPos.x + Math.cos(phase) * 3.5,
+                    x: threatPos.x + perpX * 1.8,
                     y: sPos.y || 0,
-                    z: ag.anchorPos.z + Math.sin(phase) * 3.5
+                    z: threatPos.z + perpZ * 1.8
                 };
             }
 
-            if (ag.state === 'investigate') {
-                return ag.lastKnownPlayerPos || { x: sPos.x, y: sPos.y || 0, z: sPos.z };
+            if (ag.state === 'cover_hold') {
+                return {
+                    x: sPos.x + perpX * 2.4,
+                    y: sPos.y || 0,
+                    z: sPos.z + perpZ * 2.4
+                };
+            }
+
+            if (ag.state === 'suppress') {
+                // 壓制時以橫向螃蟹步為主，維持交戰距離
+                const radialAdjust = dist < 8.5 ? -2.2 : (dist > 28.0 ? 2.5 : 0.0);
+                return {
+                    x: sPos.x + perpX * 4.5 + dirX * radialAdjust,
+                    y: sPos.y || 0,
+                    z: sPos.z + perpZ * 4.5 + dirZ * radialAdjust
+                };
             }
 
             if (ag.state === 'flank') {
-                const strafeDist = dist < TACTICAL_AI_CONFIG.closeCombatDist ? 4.2 : 6.8;
-                const radialBias = dist > TACTICAL_AI_CONFIG.mediumCombatDist ? 2.4 : (dist < 7.0 ? -1.8 : 0.4);
+                const lateralStep = dist < TACTICAL_AI_CONFIG.closeCombatDist ? 4.8 : 7.2;
+                const forwardStep = dist > 11.0 ? 3.2 : -1.2;
                 return {
-                    x: sPos.x + perpX * strafeDist + dirX * radialBias,
+                    x: sPos.x + perpX * lateralStep + dirX * forwardStep,
                     y: sPos.y || 0,
-                    z: sPos.z + perpZ * strafeDist + dirZ * radialBias
+                    z: sPos.z + perpZ * lateralStep + dirZ * forwardStep
                 };
             }
 
-            if (ag.state === 'cover_hold' || ag.state === 'suppress') {
-                return {
-                    x: sPos.x + perpX * 1.4,
-                    y: sPos.y || 0,
-                    z: sPos.z + perpZ * 1.4
-                };
-            }
-
-            // advance：保持合理交戰距離，不貼臉硬衝
-            const desiredDist = TACTICAL_AI_CONFIG.mediumCombatDist * 0.65;
-            const stepForward = dist > desiredDist ? Math.min(dist - desiredDist, 5.5) : -1.5;
+            // advance：推進到有效交戰距離並帶側向偏移
+            const stopDist = ag.role === 'suppress' ? 18.0 : 11.5;
+            const advanceDist = dist > stopDist ? Math.min(dist - stopDist, 5.0) : -1.5;
             return {
-                x: sPos.x + dirX * stepForward + perpX * 1.5,
+                x: sPos.x + dirX * advanceDist + perpX * 2.6,
                 y: sPos.y || 0,
-                z: sPos.z + dirZ * stepForward + perpZ * 1.5
+                z: sPos.z + dirZ * advanceDist + perpZ * 2.6
             };
         }
 
-        _decideNextState(ag, playerAlive, los, dist) {
-            if (!playerAlive) {
-                ag.state = 'patrol';
-                ag.isCrouching = false;
-                return;
-            }
+        _decideNextState(ag, playerAlive, los, distToThreat) {
+            const hasThreatMemory = Boolean(ag.lastKnownPlayerPos && ag.memoryTimer > 0);
 
-            if (!los && !ag.lastKnownPlayerPos) {
+            if (!playerAlive || (!los && !hasThreatMemory)) {
                 ag.state = ag.alertLevel > 0.35 ? 'investigate' : 'patrol';
                 ag.isCrouching = false;
                 return;
             }
 
-            if (!los && ag.lastKnownPlayerPos) {
-                ag.state = dist > TACTICAL_AI_CONFIG.mediumCombatDist ? 'advance' : 'investigate';
+            if (!los && hasThreatMemory) {
+                ag.state = ag.role === 'suppress' ? 'investigate' : 'advance';
                 ag.isCrouching = false;
                 return;
             }
 
-            // 有視線時的戰術決策
+            // 已親眼看到玩家：依血量、小隊角色與距離決定戰術
             const hpRatio = ag.hp / Math.max(1, ag.maxHp);
             const roll = Math.random();
 
-            if (hpRatio <= 0.4) {
-                ag.state = roll < 0.65 ? 'cover_hold' : 'flank';
+            if (hpRatio <= 0.38) {
+                ag.state = roll < 0.7 ? 'cover_hold' : 'flank';
                 ag.isCrouching = ag.state === 'cover_hold';
-            } else if (dist <= TACTICAL_AI_CONFIG.closeCombatDist) {
-                ag.state = roll < 0.55 ? 'flank' : 'suppress';
-                ag.isCrouching = ag.state === 'suppress' && roll < 0.25;
-            } else if (dist <= TACTICAL_AI_CONFIG.mediumCombatDist) {
-                if (roll < 0.42) ag.state = 'flank';
-                else if (roll < 0.75) ag.state = 'suppress';
-                else ag.state = 'advance';
-                ag.isCrouching = ag.state === 'suppress' && Math.random() < 0.45;
+                return;
+            }
+
+            if (ag.role === 'flank_left' || ag.role === 'flank_right') {
+                ag.state = distToThreat > 8.0 && roll < 0.72 ? 'flank' : 'suppress';
+                ag.isCrouching = ag.state === 'suppress' && roll < 0.3;
+                return;
+            }
+
+            if (ag.role === 'suppress') {
+                ag.state = roll < 0.72 ? 'suppress' : 'flank';
+                ag.isCrouching = ag.state === 'suppress' && Math.random() < 0.5;
+                return;
+            }
+
+            // point 主攻手：近距離側移螃蟹步、中遠距離推進或側翼包抄
+            if (distToThreat <= TACTICAL_AI_CONFIG.closeCombatDist) {
+                ag.state = roll < 0.65 ? 'flank' : 'suppress';
+                ag.isCrouching = false;
+            } else if (distToThreat <= TACTICAL_AI_CONFIG.mediumCombatDist) {
+                ag.state = roll < 0.45 ? 'flank' : (roll < 0.75 ? 'advance' : 'suppress');
+                ag.isCrouching = ag.state === 'suppress' && Math.random() < 0.35;
             } else {
                 ag.state = roll < 0.65 ? 'advance' : 'flank';
                 ag.isCrouching = false;
@@ -505,7 +586,7 @@
                 chance -= 0.05;
             }
 
-            chance = clamp(chance, 0.06, 0.72);
+            chance = clamp(chance, 0.06, 0.70);
 
             if (Math.random() <= chance) {
                 const tClose = clamp(distToPlayer / TACTICAL_AI_CONFIG.closeCombatDist, 0, 1);
@@ -530,25 +611,46 @@
             }
         }
 
-        _fallbackMoveAndTurn(soldier, targetPos, dt, speedScale) {
-            if (!soldier || !soldier.position || !targetPos) return { speed: 0, velocity: { x: 0, y: 0, z: 0 } };
-            const dx = targetPos.x - soldier.position.x;
-            const dz = targetPos.z - soldier.position.z;
+        _moveAndOrientSoldier(ag, navTarget, threatLookPos, hasLos, dt) {
+            const soldier = ag.soldier;
+            if (!soldier || !soldier.position || !navTarget) {
+                return { speed: 0, velocity: { x: 0, y: 0, z: 0 } };
+            }
+
+            const dx = navTarget.x - soldier.position.x;
+            const dz = navTarget.z - soldier.position.z;
             const dist = Math.hypot(dx, dz);
 
-            const desiredYaw = Math.atan2(-dx, -dz);
+            // 決定身體朝向：看到玩家或有威脅記憶且正在側移/壓制/包抄時，面朝威脅方向以走螃蟹步；否則朝移動方向看
+            const faceThreat = Boolean(
+                threatLookPos &&
+                (hasLos || ag.state === 'flank' || ag.state === 'suppress' || ag.state === 'cover_hold')
+            );
+
+            let desiredYaw = typeof soldier.yaw === 'number' ? soldier.yaw : 0;
+            if (faceThreat) {
+                desiredYaw = Math.atan2(-(threatLookPos.x - soldier.position.x), -(threatLookPos.z - soldier.position.z));
+            } else if (dist > 0.25) {
+                desiredYaw = Math.atan2(-dx, -dz);
+            }
+
             const curYaw = typeof soldier.yaw === 'number' ? soldier.yaw : 0;
             const diffYaw = normalizeAngleRad(desiredYaw - curYaw);
-            const nextYaw = curYaw + clamp(diffYaw, -7.5 * dt, 7.5 * dt);
-            soldier.yaw = nextYaw;
+            const turnRate = faceThreat ? 10.5 : 7.5;
+            soldier.yaw = curYaw + clamp(diffYaw, -turnRate * dt, turnRate * dt);
 
-            if (dist < 0.85) {
+            if (dist < 0.75) {
                 soldier.velocity = { x: 0, y: 0, z: 0 };
                 return { speed: 0, velocity: soldier.velocity };
             }
 
-            const baseSpeed = (soldier.isCrouching ? 1.85 : 3.1) * (speedScale || 1.0);
-            const stepDist = Math.min(dist - 0.8, baseSpeed * dt);
+            let speedMult = 1.0;
+            if (ag.state === 'flank') speedMult = 1.15;
+            else if (ag.state === 'suppress') speedMult = 0.85;
+            else if (ag.state === 'patrol') speedMult = 0.72;
+
+            const baseSpeed = (ag.isCrouching ? 1.85 : 3.25) * speedMult;
+            const stepDist = Math.min(dist - 0.7, baseSpeed * dt);
             const vx = (dx / dist) * baseSpeed;
             const vz = (dz / dist) * baseSpeed;
 
@@ -565,6 +667,13 @@
                 return;
             }
 
+            if (this._squadMemoryTimer > 0) {
+                this._squadMemoryTimer = Math.max(0, this._squadMemoryTimer - dt);
+                if (this._squadMemoryTimer <= 0) {
+                    this._squadLastKnownPos = null;
+                }
+            }
+
             const pPos = playerCtx && playerCtx.position ? playerCtx.position : { x: 0, y: 0, z: 24 };
             const pEye = playerCtx && playerCtx.eyePosition
                 ? playerCtx.eyePosition
@@ -572,20 +681,29 @@
             const playerAlive = playerCtx && typeof playerCtx.alive === 'boolean' ? playerCtx.alive : true;
 
             const soldiers = this.soldierManager.getAllSoldiers();
+            const activeAgents = [];
 
             for (let i = 0; i < soldiers.length; i = i + 1) {
                 const s = soldiers[i];
                 if (!s || !s.alive || !s.position) continue;
-
                 let ag = this._agents.get(s.id);
                 if (!ag) {
                     ag = this.registerAgent(s, TACTICAL_AI_CONFIG.defaultHp);
                 }
-                if (!ag || ag.hp <= 0) continue;
+                if (ag && ag.hp > 0) {
+                    activeAgents.push(ag);
+                }
+            }
+
+            this._assignSquadRoles(activeAgents);
+
+            for (let i = 0; i < activeAgents.length; i = i + 1) {
+                const ag = activeAgents[i];
+                const s = ag.soldier;
 
                 const dx = pPos.x - s.position.x;
                 const dz = pPos.z - s.position.z;
-                const dist = Math.hypot(dx, dz);
+                const distToPlayer = Math.hypot(dx, dz);
 
                 const eyeFrom = {
                     x: s.position.x,
@@ -593,17 +711,20 @@
                     z: s.position.z
                 };
 
-                const alerted = ag.alertLevel > 0.2 || Boolean(ag.lastKnownPlayerPos);
-                const inRange = playerAlive && dist <= TACTICAL_AI_CONFIG.detectionRange;
-                const inFov = inRange && (dist <= 6.0 || this._isWithinFov(s, pEye, alerted));
+                const alerted = ag.alertLevel > 0.2 || Boolean(ag.lastKnownPlayerPos) || Boolean(this._squadLastKnownPos);
+                const inRange = playerAlive && distToPlayer <= TACTICAL_AI_CONFIG.detectionRange;
+                const inFov = inRange && (distToPlayer <= 5.0 || this._isWithinFov(s, pEye, alerted));
                 const los = inFov ? this._checkLineOfSight(eyeFrom, pEye) : false;
 
                 ag.hasLineOfSight = los;
 
+                // 只有親眼看到玩家時，才獲得即時玩家座標並廣播給小隊
                 if (los) {
-                    ag.alertLevel = clamp(ag.alertLevel + dt * 2.5, 0, 1);
+                    ag.alertLevel = clamp(ag.alertLevel + dt * 2.8, 0, 1);
                     ag.lastKnownPlayerPos = { x: pPos.x, y: pPos.y || 0, z: pPos.z };
                     ag.memoryTimer = TACTICAL_AI_CONFIG.memoryDuration;
+                    this._squadLastKnownPos = { x: pPos.x, y: pPos.y || 0, z: pPos.z };
+                    this._squadMemoryTimer = TACTICAL_AI_CONFIG.memoryDuration;
 
                     if (!ag.hasAcquiredTarget) {
                         ag.acquireTimer -= dt;
@@ -622,45 +743,48 @@
                             ag.lastKnownPlayerPos = null;
                         }
                     }
-                    ag.alertLevel = Math.max(0, ag.alertLevel - dt * 0.18);
+                    // 若自己沒記憶但小隊有近期威脅情報，則前往小隊共享搜索點
+                    if (!ag.lastKnownPlayerPos && this._squadLastKnownPos && this._squadMemoryTimer > 0) {
+                        ag.lastKnownPlayerPos = {
+                            x: this._squadLastKnownPos.x,
+                            y: this._squadLastKnownPos.y,
+                            z: this._squadLastKnownPos.z
+                        };
+                        ag.memoryTimer = this._squadMemoryTimer;
+                        ag.alertLevel = Math.max(ag.alertLevel, 0.55);
+                    }
+                    ag.alertLevel = Math.max(0, ag.alertLevel - dt * 0.16);
                 }
 
-                ag.stateTimer -= dt;
-                if (!playerAlive || (!los && !ag.lastKnownPlayerPos && ag.stateTimer <= 0)) {
-                    this._decideNextState(ag, playerAlive, false, dist);
-                    ag.stateTimer = 1.6 + Math.random() * 1.8;
-                    ag.tacticalMovePos = this._computeTacticalMoveTarget(ag, pPos, dist);
-                } else if (ag.stateTimer <= 0) {
-                    this._decideNextState(ag, playerAlive, los, dist);
-                    ag.stateTimer = 1.4 + Math.random() * 1.8;
-                    ag.tacticalMovePos = this._computeTacticalMoveTarget(ag, pPos, dist);
-                }
-
-                if (!ag.tacticalMovePos) {
-                    ag.tacticalMovePos = this._computeTacticalMoveTarget(ag, pPos, dist);
-                }
-
-                const navTarget = ag.state === 'investigate' && ag.lastKnownPlayerPos
-                    ? ag.lastKnownPlayerPos
-                    : ag.tacticalMovePos;
-
-                let moveRes = null;
-                if (this.locomotion && typeof this.locomotion.updateSoldier === 'function') {
-                    moveRes = this.locomotion.updateSoldier(s, dt, {
-                        mode: ag.state,
-                        targetPos: navTarget,
-                        aimTarget: los ? pEye : (ag.lastKnownPlayerPos || navTarget),
-                        hasLineOfSight: los,
-                        isCrouching: ag.isCrouching
-                    });
-                } else {
-                    moveRes = this._fallbackMoveAndTurn(s, navTarget, dt, ag.state === 'flank' ? 1.12 : 1.0);
-                    if (los && typeof s.yaw === 'number') {
-                        const aimYaw = Math.atan2(-(pEye.x - s.position.x), -(pEye.z - s.position.z));
-                        const diff = normalizeAngleRad(aimYaw - s.yaw);
-                        s.yaw = s.yaw + clamp(diff, -10.0 * dt, 10.0 * dt);
+                // 定期反轉左右側向移動方向，讓螃蟹步更有來回走位感
+                ag.strafeFlipTimer -= dt;
+                if (ag.strafeFlipTimer <= 0) {
+                    ag.flankDir *= -1;
+                    ag.strafeFlipTimer = 1.25 + Math.random() * 1.15;
+                    if (los || ag.lastKnownPlayerPos) {
+                        ag.tacticalMovePos = null;
                     }
                 }
+
+                const activeThreatPos = los ? pPos : (ag.lastKnownPlayerPos || null);
+                const distToThreat = activeThreatPos
+                    ? Math.hypot(activeThreatPos.x - s.position.x, activeThreatPos.z - s.position.z)
+                    : Infinity;
+
+                ag.stateTimer -= dt;
+                if (ag.stateTimer <= 0 || !ag.tacticalMovePos) {
+                    this._decideNextState(ag, playerAlive, los, distToThreat);
+                    ag.stateTimer = 1.5 + Math.random() * 1.6;
+                    ag.tacticalMovePos = this._computeTacticalMoveTarget(ag, activeThreatPos);
+                }
+
+                const moveRes = this._moveAndOrientSoldier(
+                    ag,
+                    ag.tacticalMovePos,
+                    activeThreatPos,
+                    los,
+                    dt
+                );
 
                 const actualSpeed = moveRes && typeof moveRes.speed === 'number'
                     ? moveRes.speed
@@ -670,20 +794,11 @@
                 ag.isMoving = actualSpeed > 0.12;
                 ag.velocity = (moveRes && moveRes.velocity) || s.velocity || { x: 0, y: 0, z: 0 };
 
-                if (this.upperLowerIK && typeof this.upperLowerIK.updateSoldier === 'function') {
-                    this.upperLowerIK.updateSoldier(s, dt, {
-                        moveSpeed: actualSpeed,
-                        isCrouching: ag.isCrouching,
-                        aimTarget: pEye,
-                        hasTarget: los || Boolean(ag.lastKnownPlayerPos)
-                    });
-                }
-
-                // 點射與交戰冷卻管理
-                if (playerAlive && los && dist <= TACTICAL_AI_CONFIG.firingRange) {
+                // 只有親眼看見玩家且在射程內才開火
+                if (playerAlive && los && distToPlayer <= TACTICAL_AI_CONFIG.firingRange) {
                     ag.fireTimer -= dt;
                     if (ag.fireTimer <= 0) {
-                        this._tryEnemyFirePlayer(ag, dist, pEye);
+                        this._tryEnemyFirePlayer(ag, distToPlayer, pEye);
                         if (ag.burstRemaining > 1) {
                             ag.burstRemaining -= 1;
                             ag.fireTimer = TACTICAL_AI_CONFIG.shotIntervalBase +
@@ -705,6 +820,8 @@
         clearAgents() {
             this._agents.clear();
             this._flankToggle = 1;
+            this._squadLastKnownPos = null;
+            this._squadMemoryTimer = 0;
         }
 
         dispose() {
