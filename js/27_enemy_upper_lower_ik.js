@@ -38,56 +38,57 @@
     crouchStrideScale: 0.88,
 
     // =========================================================================
-    // MW19 風格鎖地式戰術橫移（Tactical Grounded Strafe / Crab Shuffle）參數
+    // Gather-First 戰術螃蟹步（後腳先併攏 -> 重心交接 -> 前腳再外挪）參數
     // =========================================================================
     crabMinLateralSpeed: 0.22,
     crabLateralToForwardRatio: 0.42,
     crabForwardSwingScale: 0.34,
 
-    // 距離驅動步距（米/完整雙拍週期）：消除滑冰的核心，步頻嚴格綁定地面位移
-    crabStrideMetersMin: 0.72,
-    crabStrideMetersMax: 1.18,
-    crabMinPhaseRate: 1.65,
-    crabMaxPhaseRate: 16.5,
+    // 距離驅動步距（米/完整週期）：讓「併步 -> 外跨」節奏緊湊且咬死地面不滑冰
+    crabStrideMetersMin: 0.56,
+    crabStrideMetersMax: 0.96,
+    crabMinPhaseRate: 1.85,
+    crabMaxPhaseRate: 17.5,
 
-    // 防穿模硬鎖與寬站距基礎
-    crabMinMidlineClearanceRad: 4.5 * DEG2RAD,
-    crabLeadInnerRollRad: 0.11,                // 前導腳拉回終點（靠近中線但不交叉）
-    crabLeadOuterRollRad: 0.50,                // 前導腳跨出落點（大步外跨抓地）
-    crabTrailInnerRollRad: -0.09,              // 後隨腳併攏終點（靠近中線但不交叉）
-    crabTrailOuterRollRad: -0.45,              // 後隨腳向反方向蹬直極限
+    // 防穿模硬鎖與寬/窄站距角度
+    // 領先腳支撐期 64% 掃過 0.40 rad；跟隨腳支撐期 56% 掃過 0.35 rad -> 兩腳對地線性角速度完全相等（0.625 rad/cycle）
+    crabMinMidlineClearanceRad: 4.2 * DEG2RAD,
+    crabLeadInnerRollRad: 0.09,                // 領先腳併步完成時靠內位置（貼近中線但不交叉）
+    crabLeadOuterRollRad: 0.49,                // 領先腳外挪落地位置（寬站距）
+    crabTrailInnerRollRad: -0.075,             // 跟隨腳內收拍腳落點（緊貼領先腳旁但不穿模）
+    crabTrailOuterRollRad: -0.425,             // 跟隨腳支撐蹬推終點（寬站距後端）
 
-    // 前導腳：快提、果斷下踩、落地吃重吸震、支撐拉回
-    crabLeadLiftThighRad: 0.40,                // 前導腳擺動期提膝高度
-    crabLeadLiftKneeRad: -0.56,                // 前導腳擺動期乾脆折小腿不拖地
-    crabLeadPlantThighRad: 0.14,               // 前導腳踩實瞬間屈髖吸震
-    crabLeadPlantKneeRad: -0.22,               // 前導腳踩實瞬間屈膝吸震
-    crabLeadStanceDriveKneeRad: 0.12,          // 支撐期拉過身體時穩定撐起
+    // Phase 1 & 2：跟隨腳（後腳）提膝內收併攏、踩實交接、支撐蹬推
+    crabTrailGatherThighRad: 0.34,             // 後腳併步時提膝高度（離地不拖腳）
+    crabTrailGatherKneeRad: -0.52,             // 後腳併步時乾脆折膝內收
+    crabTrailPlantThighRad: 0.12,              // 後腳併攏踩實瞬間屈髖承重
+    crabTrailPlantKneeRad: -0.18,              // 後腳併攏踩實瞬間屈膝吸震（重心交接頓點）
+    crabTrailPushThighRad: -0.20,              // 前腳外挪期間，後腳釘地微後伸支撐推進
+    crabTrailPushKneeRad: 0.32,                // 後腳支撐推進時的膝蓋微蹬展
 
-    // 後隨腳：鎖地用力蹬直、離地極速併步、落地蓄力
-    crabTrailPushThighRad: -0.24,              // 後隨腳蹬地時髖部後伸發力
-    crabTrailPushKneeRad: 0.38,                // 後隨腳蹬地時膝蓋強力蹬直
-    crabTrailGatherThighRad: 0.34,             // 後隨腳快收時提膝離地
-    crabTrailGatherKneeRad: -0.48,             // 後隨腳快收時折膝收攏不拖地
-    crabTrailPlantThighRad: 0.08,              // 後隨腳落回中線微屈蓄力
-    crabTrailPlantKneeRad: -0.14,              // 後隨腳落回中線吸震蓄力
+    // Phase 3：領先腳（前腳）外側挪出、落地吸震、低姿支撐
+    crabLeadStepOutThighRad: 0.36,             // 前腳外挪時抬腿高度
+    crabLeadStepOutKneeRad: -0.50,             // 前腳外挪時折膝俐落外跨
+    crabLeadPlantThighRad: 0.13,               // 前腳外跨踩實瞬間屈髖吸震
+    crabLeadPlantKneeRad: -0.20,               // 前腳外跨踩實瞬間屈膝吃重
+    crabLeadStanceDriveKneeRad: 0.08,          // 前腳支撐等後腳併攏時的穩定撐力
 
-    // 半側身戰術錯步（Bladed Stance）與下盤朝向
-    crabSagittalStaggerRad: 0.18,              // 前導腳略前、後隨腳略後，消除僵硬平面感
-    crabHipTurnYRad: 0.28,                     // 雙腿與膝蓋順著橫移方向外旋對準腳尖
-    crabPelvisYawMaxRad: 0.32,                 // 骨盆順向偏轉（半側身拉槍姿態）
-    crabPelvisStepYawAmp: 0.075,               // 蹬地與拉步時的骨盆微扭轉發力感
-    crabUpperCounterYawRatio: 0.90,            // 上半身反向補償死鎖瞄準線
+    // 輕微錯步、低重心控制與上身水平鎖穩
+    crabSagittalStaggerRad: 0.14,              // 保持微幅前後錯步，消除紙片平面感
+    crabHipTurnYRad: 0.18,                     // 膝蓋與小腿略順移動方向外旋
+    crabPelvisYawMaxRad: 0.16,                 // 收斂下盤扭轉上限，維持穩重拉槍姿態
+    crabPelvisStepYawAmp: 0.042,               // 併步與外挪時的微幅發力扭轉
+    crabUpperCounterYawRatio: 0.96,            // 上半身幾乎死鎖瞄準線，不左右甩槍
 
-    // 重心下壓、幾何高度補償與裝備重量感
-    crabBaseStanceDropY: -0.048,               // 戰術橫移基礎壓低重心（Combat Squat）
-    crabGeoSpanDropAmp: 0.046,                 // 兩腳大張開時的物理幾何下沉，避免腿開人飄
-    crabPelvisPlantDropAmp: 0.034,             // 踩地瞬間短促下沉吸震（裝備重量頓點）
-    crabPelvisLiftAmp: 0.014,                  // 單腿撐過中點時的微幅抬升
-    crabPelvisSwayAmp: 0.085,                  // 重心明確壓在當下支撐腳上
-    crabPelvisRollAmp: 0.068,                  // 蹬地/壓重心時的骨盆側傾
-    crabAccelBankAmp: 0.055,                   // 啟動與急停變向時的慣性側壓
-    crabPelvisLeanExtraRad: -5.5 * DEG2RAD,    // 橫移時軀幹略微壓低前傾進攻姿態
+    // 重心下壓與平穩橫移（不大幅上下彈跳、不左右搖頭晃腦）
+    crabBaseStanceDropY: -0.056,               // 戰術低重心基礎壓低（Combat Squat）
+    crabGeoSpanDropAmp: 0.036,                 // 兩腳張開時的幾何下沉補償
+    crabPelvisPlantDropAmp: 0.022,             // 踩地瞬間短促重量感頓點
+    crabTransferDipAmp: 0.018,                 // Phase 2 併步重心交接時的紮實微沉
+    crabPelvisSwayAmp: 0.056,                  // 重心明確在兩支撐腳間切換，但不甩動上身
+    crabPelvisRollAmp: 0.034,                  // 克制的骨盆側傾，保持肩線水平
+    crabAccelBankAmp: 0.032,                   // 啟停與急停變向時的輕微慣性側壓
+    crabPelvisLeanExtraRad: -4.5 * DEG2RAD,    // 橫移時略微前傾壓槍
 
     thighBaseRad: 48.0 * DEG2RAD,
     thighMoveBiasRad: 4.0 * DEG2RAD,
@@ -155,7 +156,7 @@
 
   /**
    * 距離驅動橫移相位推進器（防滑冰核心）：
-   * 嚴格以本幀實際橫移位移 / 動態物理步距計算角速度，確保支撐腳線性拉回與地面位移同步。
+   * 嚴格以本幀實際橫移位移 / 動態物理步距計算角速度，讓併步與外挪和地面位移同步。
    */
   function computeGroundedCrabPhaseDelta(st, dt, loc) {
     if (!st || !loc || !loc.isMoving) {
@@ -172,29 +173,29 @@
     // 速度越快步距自然放大，慢移縮成緊湊小碎步；蹲姿步距收斂
     const speedT = clampNum((effectiveSpeed - 0.45) / 2.65, 0.0, 1.0);
     const strideMeters = lerpNum(IK_CONFIG.crabStrideMetersMin, IK_CONFIG.crabStrideMetersMax, speedT)
-      * (1.0 - 0.18 * st.crouchBlend);
+      * (1.0 - 0.16 * st.crouchBlend);
 
-    const rawRate = (effectiveSpeed / Math.max(0.45, strideMeters)) * Math.PI * 2.0;
+    const rawRate = (effectiveSpeed / Math.max(0.42, strideMeters)) * Math.PI * 2.0;
     const clampedRate = clampNum(rawRate, IK_CONFIG.crabMinPhaseRate, IK_CONFIG.crabMaxPhaseRate);
     return clampedRate * dt;
   }
 
   /**
-   * MW19 鎖地式戰術橫移步態解算器（完全重做）：
-   * 以「鋸齒波鎖地運動學」取代原本的正弦擺盪，徹底消除滑冰感：
+   * Gather-First 戰術螃蟹步（後腳先併攏 -> 重心交接 -> 前腳再外挪）：
+   * 以完全連續的分段鎖地運動學實作（跨 u=0/1、0.44、0.56、0.92 零跳變）：
    *
-   * 週期 u in [0.00, 1.00)（兩腳保留真實雙腳共撐期，絕不飄浮）：
-   * 1. 前導腳（Leading Leg，位於 +rightDir 側）：
-   *    - [0.00, 0.40) Swing 快跨期：迅速提膝折小腿外跨，臨落地前果斷下壓鎖點。
-   *    - [0.40, 1.00) Stance 鎖地拉移期：角度「嚴格線性勻速」從外跨點拉回中線，
-   *                   視覺上腳掌釘死在地上把骨盆拉過去；落地初段帶強烈屈膝吸震。
-   * 2. 後隨腳（Trailing Leg，位於 -rightDir 側）：
-   *    - [0.00, 0.52) Stance 鎖地猛蹬期：角度「嚴格線性勻速」向反方向推展，
-   *                   膝蓋從微彎強力蹬直，把重心狠狠推向移動方向。
-   *    - [0.52, 0.92) Swing 極速併步期：前腳踩穩後立刻離地折膝快收併攏（防交叉穿模）。
-   *    - [0.92, 1.00) Plant 落地蓄力期：踩實吸震，準備下一拍再次猛蹬。
+   * 週期 u in [0.00, 1.00)（以向右移 dir = +1 為例，左移 dir = -1 完整鏡像）：
+   * 1. Phase 1 — 跟隨腳內收併攏 [0.00, 0.44)：
+   *    - 領先腳（右腳）：鎖地支撐，從外跨點線性平順承重，穩住重心。
+   *    - 跟隨腳（左腳）：屈膝提腿離地，果斷向內收攏拍近領先腳（縮窄站距、不交叉）。
+   * 2. Phase 2 — 併步踩實與重心交接 [0.44, 0.56)：
+   *    - 跟隨腳（左腳）在領先腳旁踩實吸震，雙腳短暫緊鄰共撐。
+   *    - 骨盆重心從領先腳順暢移交至跟隨腳，讓領先腳卸重準備外跨。
+   * 3. Phase 3 — 領先腳外側挪出 [0.56, 0.92) & 落地吃重 [0.92, 1.00)：
+   *    - 跟隨腳（左腳）：鎖地支撐並於後段穩健蹬推，把身體水平送往目標方向。
+   *    - 領先腳（右腳）：卸重抬腿向外側跨出並於 0.92 踩實吸震，重新張開寬站姿。
    */
-  function computeCOD19TacticalStrafeCycle(
+  function computeGatherFirstCrabCycle(
     crabPhase,
     rightDir,
     forwardSpeed,
@@ -208,137 +209,136 @@
     const u = (((crabPhase / twoPi) % 1.0) + 1.0) % 1.0;
     const dir = rightDir >= 0.0 ? 1.0 : -1.0;
 
-    // 速度越大步幅越開；蹲姿收斂外展幅度以維持低姿潛行感
-    const amp = clampNum(speedScale, 0.55, 1.26) * (1.0 - 0.16 * crouchBlend);
+    // 速度越大步幅越開；蹲姿收斂外展幅度以維持低姿穩定感
+    const amp = clampNum(speedScale, 0.56, 1.24) * (1.0 - 0.16 * crouchBlend);
     const fwdBias = clampNum(forwardSpeed * 0.11, -0.22, 0.22) * IK_CONFIG.crabForwardSwingScale;
 
-    // -------------------------------------------------------------------------
-    // 1. 前導腳（Leading Leg）運動學
-    // -------------------------------------------------------------------------
-    const LEAD_SWING_END = 0.40;
-    const leadInner = IK_CONFIG.crabLeadInnerRollRad;
-    const leadOuter = IK_CONFIG.crabLeadInnerRollRad
-      + (IK_CONFIG.crabLeadOuterRollRad - IK_CONFIG.crabLeadInnerRollRad) * amp;
+    const GATHER_END = 0.44;
+    const TRANSFER_END = 0.56;
+    const STEPOUT_END = 0.92;
 
-    let leadDirRoll = leadInner;
+    // -------------------------------------------------------------------------
+    // 1. 跟隨腳（Trailing Leg，位於 -dir 側）：先內收併攏 -> 踩實承重 -> 釘地蹬推
+    // -------------------------------------------------------------------------
+    const trailInner = IK_CONFIG.crabTrailInnerRollRad;
+    const trailOuter = trailInner + (IK_CONFIG.crabTrailOuterRollRad - trailInner) * amp;
+
+    let trailDirRoll = trailInner;
+    let trailLift = 0.0;
+    let trailPlantImpact = 0.0;
+    let trailPushActive = 0.0;
+    let trailThighDelta = 0.0;
+    let trailShinDelta = 0.0;
+    let trailHipTwistExtra = 0.0;
+
+    if (u < GATHER_END) {
+      // Phase 1：後腳屈膝提腿，俐落內收併向領先腳
+      const swT = u / GATHER_END;
+      const gatherT = smoothstep01(0.0, 0.96, swT);
+      trailDirRoll = lerpNum(trailOuter, trailInner, gatherT);
+
+      trailLift = Math.pow(Math.sin(swT * Math.PI), 0.72);
+      // 銜接上一拍末段蹬伸的平滑收腳釋放，確保跨 u=0/1 完全連續
+      const pushRelease = 1.0 - smoothstep01(0.0, 0.18, swT);
+      trailPushActive = pushRelease;
+
+      const staggerGather = lerpNum(0.95, 0.30, gatherT);
+
+      trailThighDelta = IK_CONFIG.crabTrailGatherThighRad * trailLift * amp
+        + IK_CONFIG.crabTrailPushThighRad * pushRelease * amp
+        - IK_CONFIG.crabSagittalStaggerRad * staggerGather * amp
+        - fwdBias * lerpNum(0.85, 0.25, gatherT);
+
+      trailShinDelta = IK_CONFIG.crabTrailGatherKneeRad * trailLift * amp
+        + IK_CONFIG.crabTrailPushKneeRad * pushRelease * amp;
+
+      trailHipTwistExtra = dir * lerpNum(0.06, 0.0, gatherT) * amp;
+    } else {
+      // Phase 2 & 3：後腳於中線旁踩實吃重，並全程嚴格線性鎖地支撐直到前腳外跨完成
+      const stT = (u - GATHER_END) / (1.0 - GATHER_END);
+      trailDirRoll = lerpNum(trailInner, trailOuter, stT);
+
+      // Phase 2 併步落地吸震（前 25% 支撐期，對應 u in [0.44, 0.58)）
+      if (stT < 0.25) {
+        trailPlantImpact = Math.sin((stT / 0.25) * Math.PI);
+      }
+
+      // Phase 3 前腳外挪時，後腳穩健蹬地送出重心
+      trailPushActive = smoothstep01(0.22, 0.92, stT);
+      const staggerStance = lerpNum(0.30, 0.95, stT);
+
+      trailThighDelta = IK_CONFIG.crabTrailPlantThighRad * trailPlantImpact * amp
+        + IK_CONFIG.crabTrailPushThighRad * trailPushActive * amp
+        - IK_CONFIG.crabSagittalStaggerRad * staggerStance * amp
+        - fwdBias * lerpNum(0.25, 0.85, stT);
+
+      trailShinDelta = IK_CONFIG.crabTrailPlantKneeRad * trailPlantImpact * amp
+        + IK_CONFIG.crabTrailPushKneeRad * trailPushActive * amp;
+
+      trailHipTwistExtra = dir * 0.06 * trailPushActive * amp;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. 領先腳（Leading Leg，位於 +dir 側）：鎖地等併步 -> 重心交接 -> 外側挪出
+    // -------------------------------------------------------------------------
+    const leadInner = IK_CONFIG.crabLeadInnerRollRad;
+    const leadOuter = leadInner + (IK_CONFIG.crabLeadOuterRollRad - leadInner) * amp;
+
+    let leadDirRoll = leadOuter;
     let leadLift = 0.0;
     let leadPlantImpact = 0.0;
     let leadThighDelta = 0.0;
     let leadShinDelta = 0.0;
     let leadHipTwistExtra = 0.0;
-    let leadStanceProgress = 0.0;
 
-    if (u < LEAD_SWING_END) {
-      // 快跨擺動期：先快出、末段精準鎖點下踩
-      const swT = u / LEAD_SWING_END;
-      const reachT = 1.0 - Math.pow(1.0 - swT, 2.35);
+    if (u >= TRANSFER_END && u < STEPOUT_END) {
+      // Phase 3：後腳已踩實接管體重，前腳抬腿果斷向外側挪出
+      const swT = (u - TRANSFER_END) / (STEPOUT_END - TRANSFER_END);
+      const reachT = 1.0 - Math.pow(1.0 - swT, 2.05);
       leadDirRoll = lerpNum(leadInner, leadOuter, reachT);
 
-      // 離地高提膝、落地前快速放腳踩實
-      leadLift = Math.pow(Math.sin(swT * Math.PI), 0.72);
-      // 腳跨出去時前伸微探，臨落地前小腿微向前伸準備接住體重
-      const reachSnap = smoothstep01(0.62, 1.0, swT);
+      leadLift = Math.pow(Math.sin(swT * Math.PI), 0.74);
+      // 末段微伸小腿找點踩實，並於 swT=1.0 歸零保持完全連續
+      const reachSnap = smoothstep01(0.48, 0.84, swT) * (1.0 - smoothstep01(0.84, 1.0, swT));
+      const staggerSwing = lerpNum(0.35, 0.95, reachT);
 
-      leadThighDelta = IK_CONFIG.crabLeadLiftThighRad * leadLift * amp
-        + IK_CONFIG.crabSagittalStaggerRad * (0.45 + 0.65 * reachT) * amp
-        + fwdBias * (0.4 + 0.6 * reachT);
+      leadThighDelta = IK_CONFIG.crabLeadStepOutThighRad * leadLift * amp
+        + IK_CONFIG.crabSagittalStaggerRad * staggerSwing * amp
+        + fwdBias * lerpNum(-0.25, 0.85, reachT);
 
-      leadShinDelta = IK_CONFIG.crabLeadLiftKneeRad * leadLift * amp
-        + 0.10 * reachSnap * amp;
+      leadShinDelta = IK_CONFIG.crabLeadStepOutKneeRad * leadLift * amp
+        + 0.09 * reachSnap * amp;
 
-      leadHipTwistExtra = -dir * 0.12 * reachT * amp;
+      leadHipTwistExtra = -dir * 0.09 * reachT * amp;
     } else {
-      // 鎖地拉移期：嚴格線性勻速拉回，腳掌相對地面零滑動
-      const stT = (u - LEAD_SWING_END) / (1.0 - LEAD_SWING_END);
-      leadStanceProgress = stT;
+      // Phase 3 末段落地 [0.92, 1.00) + Phase 1 & 2 支撐期 [0.00, 0.56)：總長 0.64 嚴格線性鎖地
+      const leadStanceDur = (1.0 - STEPOUT_END) + TRANSFER_END;
+      const leadStanceU = u >= STEPOUT_END ? (u - STEPOUT_END) : (u + (1.0 - STEPOUT_END));
+      const stT = clampNum(leadStanceU / leadStanceDur, 0.0, 1.0);
       leadDirRoll = lerpNum(leadOuter, leadInner, stT);
 
-      // 落地瞬間（前 28% 支撐期）產生銳利的屈膝吸震頓點
-      const impactPhase = clampNum(stT / 0.28, 0.0, 1.0);
-      leadPlantImpact = stT < 0.28 ? Math.sin(impactPhase * Math.PI) : 0.0;
+      // 外跨踩實吸震（前 30% 支撐期，自然跨越 u=0/1 邊界）
+      if (stT < 0.30) {
+        leadPlantImpact = Math.sin((stT / 0.30) * Math.PI);
+      }
 
-      // 吸震後隨著骨盆被拉過腳掌正上方，承重腿穩定發力撐起
-      const pullSupport = smoothstep01(0.22, 0.85, stT);
-
-      // 隨著身體拉近，前腳的矢狀面位置從偏前線性過渡到偏中立
-      const staggerStance = lerpNum(1.10, 0.30, stT);
+      // 支撐中段穩定撐起體重，末段平滑卸力交給後腳
+      const supportArc = Math.sin(smoothstep01(0.22, 1.0, stT) * Math.PI);
+      const staggerStance = lerpNum(0.95, 0.35, stT);
 
       leadThighDelta = IK_CONFIG.crabLeadPlantThighRad * leadPlantImpact * amp
-        - 0.08 * pullSupport * amp
+        - 0.05 * supportArc * amp
         + IK_CONFIG.crabSagittalStaggerRad * staggerStance * amp
-        + fwdBias * lerpNum(1.0, -0.35, stT);
+        + fwdBias * lerpNum(0.85, -0.25, stT);
 
       leadShinDelta = IK_CONFIG.crabLeadPlantKneeRad * leadPlantImpact * amp
-        + IK_CONFIG.crabLeadStanceDriveKneeRad * pullSupport * amp;
+        + IK_CONFIG.crabLeadStanceDriveKneeRad * supportArc * amp;
 
-      leadHipTwistExtra = -dir * lerpNum(0.12, 0.02, stT) * amp;
+      leadHipTwistExtra = -dir * lerpNum(0.09, 0.0, stT) * amp;
     }
 
     // -------------------------------------------------------------------------
-    // 2. 後隨腳（Trailing Leg）運動學
-    // -------------------------------------------------------------------------
-    const TRAIL_STANCE_END = 0.52;
-    const TRAIL_SWING_END = 0.92;
-    const trailInner = IK_CONFIG.crabTrailInnerRollRad;
-    const trailOuter = IK_CONFIG.crabTrailInnerRollRad
-      + (IK_CONFIG.crabTrailOuterRollRad - IK_CONFIG.crabTrailInnerRollRad) * amp;
-
-    let trailDirRoll = trailInner;
-    let trailLift = 0.0;
-    let trailPushPower = 0.0;
-    let trailPlantImpact = 0.0;
-    let trailThighDelta = 0.0;
-    let trailShinDelta = 0.0;
-    let trailHipTwistExtra = 0.0;
-
-    if (u < TRAIL_STANCE_END) {
-      // 鎖地猛蹬期：嚴格線性勻速往反方向推展，腳掌咬死地面推走身體
-      const stT = u / TRAIL_STANCE_END;
-      trailDirRoll = lerpNum(trailInner, trailOuter, stT);
-
-      // 蹬伸發力曲線：後半段全力蹬直膝蓋把身體推出去
-      trailPushPower = smoothstep01(0.06, 0.96, stT);
-      const staggerPush = lerpNum(0.35, 1.15, stT);
-
-      trailThighDelta = IK_CONFIG.crabTrailPushThighRad * trailPushPower * amp
-        - IK_CONFIG.crabSagittalStaggerRad * staggerPush * amp
-        - fwdBias * lerpNum(0.25, 1.0, stT);
-
-      trailShinDelta = IK_CONFIG.crabTrailPushKneeRad * trailPushPower * amp;
-
-      // 蹬地時微內扣鎖力
-      trailHipTwistExtra = dir * 0.08 * trailPushPower * amp;
-    } else if (u < TRAIL_SWING_END) {
-      // 極速併步收腿期：前腳已踩實，後腳果斷折膝離地快收
-      const swT = (u - TRAIL_STANCE_END) / (TRAIL_SWING_END - TRAIL_STANCE_END);
-      const gatherT = smoothstep01(0.0, 0.92, swT);
-      trailDirRoll = lerpNum(trailOuter, trailInner, gatherT);
-
-      trailLift = Math.pow(Math.sin(swT * Math.PI), 0.68);
-      const staggerGather = lerpNum(1.15, 0.35, gatherT);
-
-      trailThighDelta = IK_CONFIG.crabTrailGatherThighRad * trailLift * amp
-        - IK_CONFIG.crabSagittalStaggerRad * staggerGather * amp
-        - fwdBias * lerpNum(1.0, 0.25, gatherT);
-
-      trailShinDelta = IK_CONFIG.crabTrailGatherKneeRad * trailLift * amp;
-      trailHipTwistExtra = dir * lerpNum(0.08, 0.0, gatherT) * amp;
-    } else {
-      // 雙腳共撐落地蓄力期：精準踩回中線旁並吸震預載
-      const plT = (u - TRAIL_SWING_END) / (1.0 - TRAIL_SWING_END);
-      trailDirRoll = lerpNum(trailInner, trailInner - 0.025 * amp, plT);
-      trailPlantImpact = Math.sin(plT * Math.PI);
-
-      trailThighDelta = IK_CONFIG.crabTrailPlantThighRad * trailPlantImpact * amp
-        - IK_CONFIG.crabSagittalStaggerRad * 0.35 * amp
-        - fwdBias * 0.25;
-
-      trailShinDelta = IK_CONFIG.crabTrailPlantKneeRad * trailPlantImpact * amp;
-      trailHipTwistExtra = 0.0;
-    }
-
-    // -------------------------------------------------------------------------
-    // 3. 轉換為左右腿骨骼目標值 + 防穿模硬鎖
+    // 3. 轉換為左右腿骨骼目標值 + 嚴格中線防穿模鎖
     // -------------------------------------------------------------------------
     const baseHipTurnY = -dir * IK_CONFIG.crabHipTurnYRad * amp;
     const minClear = IK_CONFIG.crabMinMidlineClearanceRad;
@@ -357,49 +357,55 @@
       hipTwistDeltaY: baseHipTurnY + trailHipTwistExtra
     };
 
-    // 右移時右腳=前導、左腳=後隨；左移時左腳=前導、右腳=後隨
+    // 右移（dir > 0）：右腳=領先、左腳=跟隨；左移（dir < 0）：左腳=領先、右腳=跟隨
     const leftLeg = dir > 0.0 ? trailMotion : leadMotion;
     const rightLeg = dir > 0.0 ? leadMotion : trailMotion;
 
-    // 嚴格中線防交叉鎖：左腿 <= -minClear，右腿 >= +minClear
+    // 防交叉穿模硬鎖：左腿 <= -minClear，右腿 >= +minClear
     leftLeg.targetRollZ = Math.min(-minClear, leftLeg.targetRollZ);
     rightLeg.targetRollZ = Math.max(minClear, rightLeg.targetRollZ);
 
     // -------------------------------------------------------------------------
-    // 4. 骨盆重心轉移、物理幾何下沉與重量頓點
+    // 4. 骨盆重心轉移、低姿平穩控制與重量頓點（上身保持水平不晃動）
     // -------------------------------------------------------------------------
-    // 兩腳當前實時張開跨度：跨度越大，骨盆在幾何上必須下沉，杜絕懸空飄浮感
     const legSpan = Math.abs(leadDirRoll - trailDirRoll);
-    const geoSpanDrop = -IK_CONFIG.crabGeoSpanDropAmp * smoothstep01(0.24, 0.96, legSpan);
+    const geoSpanDrop = -IK_CONFIG.crabGeoSpanDropAmp * smoothstep01(0.22, 0.90, legSpan);
 
-    // 踩地瞬間衝擊頓點（前腳主拍 + 後腳副拍）
-    const impactDrop = -IK_CONFIG.crabPelvisPlantDropAmp * (leadPlantImpact + trailPlantImpact * 0.62) * amp;
+    // 踩地吸震頓點 + Phase 2 併步重心交接微沉
+    const impactDrop = -IK_CONFIG.crabPelvisPlantDropAmp * (leadPlantImpact * 0.85 + trailPlantImpact) * amp;
+    const transferDip = -IK_CONFIG.crabTransferDipAmp * trailPlantImpact * amp;
+    const pelvisBobY = IK_CONFIG.crabBaseStanceDropY + geoSpanDrop + impactDrop + transferDip;
 
-    // 單腳支撐拉過中立點時的輕微抬升
-    const midSupportLift = IK_CONFIG.crabPelvisLiftAmp
-      * (Math.sin(leadStanceProgress * Math.PI) * 0.75 + trailPushPower * 0.35)
-      * amp;
+    // 明確的重心歸屬曲線（完全週期連續）：
+    // Phase 1 後腳併攏 -> 重心穩壓在領先腳 (+1.0)
+    // Phase 2 併步交接 -> 重心從領先腳順暢移至跟隨腳 (+1.0 -> -0.75)
+    // Phase 3 前腳外挪 -> 重心穩壓在跟隨腳 (-0.75)
+    // 前腳外跨踩實 -> 重心平順回交給領先腳 (-0.75 -> +1.0)
+    let weightOnLead = 1.0;
+    if (u >= 0.04 && u < 0.42) {
+      weightOnLead = 1.0;
+    } else if (u >= 0.42 && u < 0.58) {
+      weightOnLead = lerpNum(1.0, -0.75, smoothstep01(0.42, 0.58, u));
+    } else if (u >= 0.58 && u < 0.88) {
+      weightOnLead = -0.75;
+    } else {
+      const tWrap = u >= 0.88 ? (u - 0.88) / 0.16 : (u + 0.12) / 0.16;
+      weightOnLead = lerpNum(-0.75, 1.0, smoothstep01(0.0, 1.0, tWrap));
+    }
+    const pelvisSwayX = dir * IK_CONFIG.crabPelvisSwayAmp * weightOnLead * amp;
 
-    const pelvisBobY = IK_CONFIG.crabBaseStanceDropY + geoSpanDrop + impactDrop + midSupportLift;
-
-    // 橫向重心永遠壓在支撐腳上：後腳蹬地時略偏後蓄力，前腳一踩實重心狠壓向前腳
-    const shiftToLead = smoothstep01(0.28, 0.50, u) - smoothstep01(0.76, 0.98, u) * 0.72;
-    const pelvisSwayX = dir * IK_CONFIG.crabPelvisSwayAmp * (shiftToLead - 0.18) * amp;
-
-    // 骨盆側傾：結合步態蹬地起伏與橫向加速度壓重心（變向剎車感）
-    const accelBank = clampNum(-lateralAccel * 0.012, -IK_CONFIG.crabAccelBankAmp, IK_CONFIG.crabAccelBankAmp);
+    // 克制的骨盆側傾與扭轉：帶出下盤發力感，但不讓肩線與槍口左右甩動
+    const accelBank = clampNum(-lateralAccel * 0.008, -IK_CONFIG.crabAccelBankAmp, IK_CONFIG.crabAccelBankAmp);
     const gaitRoll = -dir * IK_CONFIG.crabPelvisRollAmp
-      * (trailPushPower * 0.70 - leadPlantImpact * 0.85 - trailLift * 0.45)
+      * (trailPushActive * 0.55 - leadPlantImpact * 0.65 + trailPlantImpact * 0.45)
       * amp;
     const pelvisRollZ = gaitRoll + accelBank;
 
-    // 骨盆隨蹬地與併步產生的微幅扭轉（帶出下盤爆發力）
     const pelvisYawDelta = -dir * IK_CONFIG.crabPelvisStepYawAmp
-      * (trailPushPower * 0.75 - leadPlantImpact * 0.45 - trailLift * 0.35)
+      * (trailPushActive * 0.60 - trailLift * 0.35 - leadPlantImpact * 0.35)
       * amp;
 
-    // 蹬地時骨盆微向前切入
-    const pelvisPushZ = -0.016 * (trailPushPower + leadPlantImpact * 0.5) * amp;
+    const pelvisPushZ = -0.012 * (trailPushActive * 0.6 + trailPlantImpact * 0.5 + leadPlantImpact * 0.4) * amp;
 
     return {
       left: leftLeg,
@@ -531,8 +537,9 @@
       if (!st) {
         st = {
           phase: Math.random() * Math.PI * 2.0,
-          crabPhase: Math.random() * Math.PI * 2.0,
+          crabPhase: 0.02 * Math.PI * 2.0,
           crabDir: 1.0,
+          wasCrabbing: false,
           prevRightSpeed: 0.0,
           smoothedLateralAccel: 0.0,
           idleBreathPhase: Math.random() * Math.PI * 2.0,
@@ -681,29 +688,26 @@
       st.backwardBlend = lerpNum(st.backwardBlend, loc.isBackward ? 1.0 : 0.0, blendAlpha);
       st.crabBlend = lerpNum(st.crabBlend, loc.crabWeight, crabBlendAlpha);
 
-      // 橫向加速度追蹤（驅動啟動/急停變向時的重心側壓感）
+      // 橫向加速度追蹤（驅動啟停與急停變向時的重心側壓）
       const rawLateralAccel = clampNum((loc.rightSpeed - st.prevRightSpeed) / Math.max(0.008, dt), -18.0, 18.0);
       st.smoothedLateralAccel = lerpNum(st.smoothedLateralAccel, rawLateralAccel, expAlpha(14.0, dt));
       st.prevRightSpeed = loc.rightSpeed;
 
-      // 偵測橫移方向反轉（AD 急停反拉槍）：相位偏移半拍，讓踩實腳無縫變成新方向的猛蹬腳
+      // 初次進入螃蟹步或方向反轉（AD 變向）：一律從 Phase 1「跟隨腳先併攏」乾淨起手
       if (Math.abs(loc.rightSpeed) > 0.14) {
         const newDir = loc.rightSpeed >= 0.0 ? 1.0 : -1.0;
-        if (newDir !== st.crabDir) {
-          if (st.crabBlend > 0.25) {
-            st.crabPhase = (st.crabPhase + Math.PI) % (Math.PI * 2.0);
-          } else {
-            // 初次起橫移從「前導腳起跨、後隨腳發力」的乾淨起手拍切入
-            st.crabPhase = 0.08 * Math.PI * 2.0;
-          }
+        const enteringCrab = loc.isCrab && !st.wasCrabbing && st.crabBlend < 0.25;
+        if (newDir !== st.crabDir || enteringCrab) {
+          st.crabPhase = 0.02 * Math.PI * 2.0;
           st.crabDir = newDir;
         }
       }
+      st.wasCrabbing = loc.isCrab;
 
       st.idleBreathPhase += dt * 1.4;
       const idleWave = Math.sin(st.idleBreathPhase) * (1.0 - 0.7 * st.moveBlend);
 
-      // 前進/常規相位與橫移鎖地相位獨立推進
+      // 前進/常規相位與橫移螃蟹步相位獨立推進
       st.phase += computeCompactStepDelta(st, dt, loc);
       if (st.crabBlend > 0.01 && loc.isMoving) {
         st.crabPhase += computeGroundedCrabPhaseDelta(st, dt, loc);
@@ -721,10 +725,10 @@
       let pelvisBobY = runBounce * IK_CONFIG.pelvisBobAmp * bobScale;
       let pelvisSwayX = -Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend;
       let pelvisPushZ = -runBounce * IK_CONFIG.pelvisPushZAmp * st.moveBlend * (1.0 - 0.75 * st.crabBlend);
-      let pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend * (1.0 - 0.90 * st.crabBlend);
+      let pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend * (1.0 - 0.92 * st.crabBlend);
       let pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
 
-      // 橫移模式提高腿部追蹤響應，確保快收腿與落地頓點乾淨俐落不發糊
+      // 橫移模式提高腿部響應速度，讓併步拍腳與外跨落點乾脆清晰
       const legAlpha = expAlpha(lerpNum(28.0, 42.0, st.crabBlend), dt);
 
       const baseThigh = IK_CONFIG.thighBaseRad
@@ -733,10 +737,10 @@
 
       const baseKnee = IK_CONFIG.kneeAngleRad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
 
-      // 執行 MW19 鎖地式橫移步態解算
+      // 執行 Gather-First 戰術螃蟹步解算
       const lateralSpeedScale = clampNum(Math.abs(loc.rightSpeed) / 2.25, 0.58, 1.24);
       const crabCycle = st.crabBlend > 0.005
-        ? computeCOD19TacticalStrafeCycle(
+        ? computeGatherFirstCrabCycle(
             st.crabPhase,
             st.crabDir,
             loc.forwardSpeed,
@@ -803,18 +807,19 @@
       applySegmentedLeg(soldier.leftLegPivot, 'Left', leftGait, -1.0, crabCycle ? crabCycle.left : null);
       applySegmentedLeg(soldier.rightLegPivot, 'Right', rightGait, 1.0, crabCycle ? crabCycle.right : null);
 
-      // 根據是否存在獨立上身骨骼，決定骨盆半側身偏轉上限（有上身節點時啟用完整 MW19 半側身解耦）
+      // 依是否存在獨立上身節點，嚴格控制骨盆偏轉與側傾，確保槍口始終水平穩定
       const hasUpperPivot = Boolean(resolveUpperBodyPivot(soldier));
-      const maxPelvisYaw = hasUpperPivot ? IK_CONFIG.crabPelvisYawMaxRad : 0.14;
+      const maxPelvisYaw = hasUpperPivot ? IK_CONFIG.crabPelvisYawMaxRad : 0.075;
       const baseCrabYaw = st.crabBlend > 0.005
-        ? clampNum(-loc.rightSpeed * 0.13, -maxPelvisYaw, maxPelvisYaw) * st.crabBlend
+        ? clampNum(-loc.rightSpeed * 0.085, -maxPelvisYaw, maxPelvisYaw) * st.crabBlend
         : 0.0;
       const dynamicStepYaw = (crabCycle && st.crabBlend > 0.005)
-        ? crabCycle.pelvisYawDelta * (hasUpperPivot ? 1.0 : 0.45) * st.crabBlend
+        ? crabCycle.pelvisYawDelta * (hasUpperPivot ? 1.0 : 0.28) * st.crabBlend
         : 0.0;
 
+      const crabRollDamp = hasUpperPivot ? 1.0 : lerpNum(1.0, 0.32, st.crabBlend);
       const finalPelvisYaw = pelvisYaw + baseCrabYaw + dynamicStepYaw;
-      const finalPelvisRoll = pelvisRoll + st.flinchRoll * 0.25;
+      const finalPelvisRoll = pelvisRoll * crabRollDamp + st.flinchRoll * 0.25;
 
       st.appliedPelvisYaw = finalPelvisYaw;
       st.appliedPelvisRoll = finalPelvisRoll;
@@ -842,18 +847,18 @@
 
     /**
      * 上下半身解耦（Upper-Lower Dissociation）：
-     * 下盤隨橫移步態半側身蹬地發力時，上半身反向鎖死瞄準線，並疊加開火後座與受擊硬直。
+     * 下盤執行併步與外挪時，上半身強反向鎖穩瞄準線與水平肩線，僅疊加開火後座與受擊硬直。
      */
     _stepUpperBody(soldier, st, dt, ctx) {
       const upperPivot = resolveUpperBodyPivot(soldier);
       if (!upperPivot) return;
 
-      const upperAlpha = expAlpha(26.0, dt);
+      const upperAlpha = expAlpha(28.0, dt);
       const hasTarget = ctx && ctx.hasTarget !== false;
-      const counterScale = hasTarget ? IK_CONFIG.crabUpperCounterYawRatio : 0.45;
+      const counterScale = hasTarget ? IK_CONFIG.crabUpperCounterYawRatio : 0.55;
 
       const counterYaw = -st.appliedPelvisYaw * counterScale + st.flinchYaw * 0.55;
-      const counterRoll = -st.appliedPelvisRoll * 0.72 + st.flinchRoll * 0.45;
+      const counterRoll = -st.appliedPelvisRoll * 0.88 + st.flinchRoll * 0.45;
       const recoilPitch = st.fireKick + st.flinchPitch * 0.65;
 
       upperPivot.rotation.x = lerpNum(upperPivot.rotation.x, clampNum(recoilPitch, -0.25, 0.30), upperAlpha);
