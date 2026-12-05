@@ -39,10 +39,18 @@
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
-    function resolveIkConfig() {
+  function resolveIkConfig() {
         const ikMod = TacticalWarfare.EnemyUpperLowerIK;
-        if (!ikMod) return null;
-        return ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG || null;
+        if (ikMod && (ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG)) {
+            return ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG;
+        }
+        const regMod = (typeof TacticalWarfare.getModule === 'function'
+            ? TacticalWarfare.getModule('27_enemy_upper_lower_ik')
+            : (TacticalWarfare.modules && TacticalWarfare.modules['27_enemy_upper_lower_ik'])) || null;
+        if (regMod && (regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG)) {
+            return regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG;
+        }
+        return null;
     }
 
     function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing) {
