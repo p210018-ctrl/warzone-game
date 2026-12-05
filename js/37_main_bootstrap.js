@@ -10,10 +10,10 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // 與 27_enemy_upper_lower_ik.js IK_CONFIG 對齊
-    const CRAB_MIN_LATERAL_SPEED = 0.24;
-    const CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.16;
-    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.45;
+    // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 對齊（執行期亦會動態讀取 config）
+    const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.22;
+    const DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.14;
+    const DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO = 0.42;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -39,15 +39,30 @@
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
+    function resolveIkConfig() {
+        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+        if (!ikMod) return null;
+        return ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG || null;
+    }
+
     function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing) {
         if (!isMoving) return false;
+        const ikCfg = resolveIkConfig();
+        const minLateral = (ikCfg && typeof ikCfg.crabMinLateralSpeed === 'number')
+            ? ikCfg.crabMinLateralSpeed
+            : DEFAULT_CRAB_MIN_LATERAL_SPEED;
+        const explicitMinLateral = DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED;
+        const lateralRatio = (ikCfg && typeof ikCfg.crabLateralToForwardRatio === 'number')
+            ? ikCfg.crabLateralToForwardRatio
+            : DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO;
+
         const absRight = Math.abs(rightSpeed);
         const absForward = Math.abs(forwardSpeed);
-        const explicitStrafe = Boolean(forcedStrafing) && absRight >= CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED;
-        const hasEnoughLateral = absRight >= CRAB_MIN_LATERAL_SPEED;
+        const explicitStrafe = Boolean(forcedStrafing) && absRight >= explicitMinLateral;
+        const hasEnoughLateral = absRight >= minLateral;
         const lateralRatioOk = absForward < 1e-4
             ? hasEnoughLateral
-            : absRight >= absForward * CRAB_LATERAL_TO_FORWARD_RATIO;
+            : absRight >= absForward * lateralRatio;
         return explicitStrafe || (hasEnoughLateral && lateralRatioOk);
     }
 
@@ -67,6 +82,7 @@
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
+            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊，避免截斷 MW19 橫移蹬伸/提膝幅度
             if (lPivot && lPivot.rotation) {
                 lPivot.rotation.z = clamp(lPivot.rotation.z, -0.82, 0.82);
             }
@@ -74,18 +90,18 @@
                 rPivot.rotation.z = clamp(rPivot.rotation.z, -0.82, 0.82);
             }
             if (lThigh && lThigh.rotation) {
-                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 1.80);
-                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.55, 0.55);
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.85);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.62, 0.62);
             }
             if (rThigh && rThigh.rotation) {
-                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 1.80);
-                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.55, 0.55);
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.85);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.62, 0.62);
             }
             if (lShin && lShin.rotation) {
-                lShin.rotation.x = clamp(lShin.rotation.x, -2.15, 0.12);
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.20, 0.08);
             }
             if (rShin && rShin.rotation) {
-                rShin.rotation.x = clamp(rShin.rotation.x, -2.15, 0.12);
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.20, 0.08);
             }
 
             if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
@@ -775,7 +791,7 @@
                 meshMgr.update(dt);
             }
 
-            // 4. 更新上下半身 IK 瞄準、重心轉移與戰術橫移步態
+            // 4. 更新上下半身 IK 瞄準、重心轉移與 MW19 鎖地式戰術橫移步態
             this._updateEnemyUpperLowerIK(dt, playerCtx);
 
             // 5. 解析角色與環境/彼此碰撞並回寫矩陣
@@ -910,7 +926,8 @@
                     } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
                         rightSpeed = aiState.rightSpeed;
                     } else if (forcedStrafing && moveSpeed > 0.08) {
-                        rightSpeed = strafeDirSign * Math.max(moveSpeed, 2.0);
+                        // 保留真實 moveSpeed 以確保 27 距離驅動步頻與地面位移同步（不強灌 2.0 造成滑步）
+                        rightSpeed = strafeDirSign * moveSpeed;
                     }
                 }
 
@@ -942,7 +959,7 @@
                     isForward: isForward,
                     isBackward: isBackward,
                     isStrafing: forcedStrafing,
-                    // 僅於顯式橫移時傳遞強制 isCrab；一般斜向移動交由 27 透過 forwardSpeed/rightSpeed 平滑計算 crabWeight
+                    // 僅於顯式橫移時傳遞強制 isCrab；一般斜向移動交由 27 透過 forwardSpeed/rightSpeed 計算連續 crabWeight
                     isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
@@ -1660,6 +1677,27 @@
                                 const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
                                 optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
                             }
+                        }
+                    })
+                );
+            }
+
+            // 備援：若 27 尚未初始化而錯過 ENEMY_HIT，確保受擊硬直仍可觸發
+            if (Events.ENEMY_HIT) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.ENEMY_HIT, (payload) => {
+                        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+                        if (!ikMod || ikMod.initialized) return;
+                        const id = payload && (payload.enemyId || (payload.enemy && payload.enemy.id));
+                        if (!id) return;
+                        const side = payload && payload.hitDir && typeof payload.hitDir.x === 'number'
+                            ? clamp(payload.hitDir.x, -1.0, 1.0)
+                            : 0.0;
+                        if (typeof ikMod.triggerHitFlinch === 'function') {
+                            const dmg = payload && typeof payload.damage === 'number' ? payload.damage : 25.0;
+                            ikMod.triggerHitFlinch(id, clamp(dmg / 50.0, 0.2, 1.25), side);
+                        } else if (typeof ikMod.triggerEnemyHitFlinch === 'function') {
+                            ikMod.triggerEnemyHitFlinch(id, side);
                         }
                     })
                 );
