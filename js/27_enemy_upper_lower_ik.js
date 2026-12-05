@@ -3,55 +3,83 @@
 
     const TacticalWarfare = global.TacticalWarfare;
     if (!TacticalWarfare) {
-        throw new Error('27_enemy_upper_lower_ik.js must load after 01_event_bus_state.js');
+        throw new Error('27_enemy_upper_lower_ik.js requires 01_event_bus_state.js');
     }
 
+    const Events = TacticalWarfare.Events || {};
+    const EventBus = TacticalWarfare.EventBus;
+
+    const DEG2RAD = Math.PI / 180.0;
+
     const IK_CONFIG = Object.freeze({
-        // 移動節奏與螃蟹拼步（跨一步、併一步）
-        baseStepFreq: 7.4,
-        crabStepFreq: 8.6,
-        crabMinLateralSpeed: 0.28,
-        crabLateralToForwardRatio: 0.42,
-        crabLeadStepOutRollRad: 0.42,
-        crabTrailCloseRollRad: 0.30,
-        crabStepLiftThighRad: -0.58,
-        crabStepLiftKneeRad: 0.88,
-        crabStepPitchBiasRad: -0.14,
-        crabForwardSwingScale: 0.28,
-        crabPelvisSwayAmp: 0.085,
-        crabPelvisBobAmp: 0.052,
+        standingShoulderY: 1.24,
+        crouchShoulderY: 1.02,
 
-        // 前進 / 奔跑
-        forwardThighSwingRad: 0.56,
-        forwardKneeFlexMaxRad: 0.92,
-        forwardPelvisBobAmp: 0.042,
-        forwardPelvisPitchRad: 0.14,
+        baseLowPelvisY: -0.05,
+        crouchPelvisY: -0.22,
+        slidePelvisY: -0.25,
+        pelvisBobAmp: 0.036,
+        pelvisSwayXAmp: 0.028,
+        pelvisPushZAmp: 0.036,
+        pelvisYawAmp: 0.115,
+        pelvisRollAmp: 0.055,
 
-        // 蹲姿 / 滑鏟
-        crouchPelvisDrop: 0.30,
-        crouchThighBiasRad: -0.52,
-        crouchKneeBiasRad: 0.94,
-        slidePelvisDrop: 0.52,
-        slidePelvisPitchRad: -0.42,
+        torsoForwardLeanBaseRad: -10.0 * DEG2RAD,
+        torsoForwardLeanMoveRad: -12.0 * DEG2RAD,
 
-        // 上半身瞄準與後座力 / 受擊慣性
-        aimYawClampRad: 0.55,
-        aimPitchClampRad: 0.48,
-        fireKickPitchRad: 0.14,
-        fireKickRollRad: 0.05,
-        hitFlinchPitchRad: 0.24,
-        hitFlinchYawRad: 0.22,
-        hitFlinchRollRad: 0.16,
-        inertiaRecoverRate: 11.5,
+        legSpreadHalfAngleRad: 15.0 * DEG2RAD,
+        legTwistOutRad: 5.0 * DEG2RAD,
 
-        // 關節基礎偏移
-        hipBaseSpreadRad: (15 * Math.PI) / 180
+        cadenceBase: 3.40,
+        cadenceSpeedGain: 1.95,
+        crouchCadenceMult: 0.96,
+        backwardCadenceMult: 0.96,
+        backwardStrideScale: 0.85,
+        crouchStrideScale: 0.88,
+        crabCadenceMult: 1.22,
+        crabSideSwing: 0.28,
+
+        // 橫向拼步判定門檻（只在明確橫行移動時啟用，不干擾正常前進）
+        crabMinLateralSpeed: 0.22,
+        crabLateralToForwardRatio: 0.65,
+        crabForwardSwingScale: 0.18,
+
+        // 獨立橫向拼步參數（保持身姿坐低、雙腳不交叉）
+        crabLeadStepOutRollRad: 0.34,
+        crabTrailBraceRollRad: 0.05,
+        crabTrailCloseRollRad: 0.20,
+        crabStepLiftThighRad: 0.20,
+        crabStepLiftKneeRad: -0.26,
+        crabPelvisSwayAmp: 0.042,
+        crabPelvisBobAmp: 0.014,
+        crabPelvisRollAmp: 0.032,
+
+        thighBaseRad: 48.0 * DEG2RAD,
+        thighMoveBiasRad: 4.0 * DEG2RAD,
+        thighPushBackRad: 86.0 * DEG2RAD,
+        thighSwingAmpRad: 36.0 * DEG2RAD,
+
+        kneeAngleRad: -44.0 * DEG2RAD,
+        kneePushExtendRad: 42.0 * DEG2RAD,
+        kneeSwingAddRad: -38.0 * DEG2RAD,
+
+        ankleBaseRad: 42.0 * DEG2RAD,
+        crouchHipDelta: 8.0 * DEG2RAD,
+        crouchKneeDelta: -4.0 * DEG2RAD,
+        crouchAnkleDelta: -3.0 * DEG2RAD,
+
+        fireKickImpulse: 0.12,
+        fireKickDecay: 20.0,
+        flinchDecay: 15.0,
+        flinchPitchCap: 0.18,
+        flinchYawCap: 0.15,
+        flinchRollCap: 0.12
     });
 
-    function clampNum(val, minVal, maxVal) {
-        if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
-        if (val < minVal) return minVal;
-        if (val > maxVal) return maxVal;
+    function clampNum(val, min, max) {
+        if (typeof val !== 'number' || Number.isNaN(val)) return min;
+        if (val < min) return min;
+        if (val > max) return max;
         return val;
     }
 
@@ -59,42 +87,68 @@
         return a + (b - a) * t;
     }
 
+    function expAlpha(rate, dt) {
+        const r = Math.max(0.001, rate);
+        const d = clampNum(dt, 0.0001, 0.1);
+        return 1.0 - Math.exp(-r * d);
+    }
+
     function smoothstep01(edge0, edge1, x) {
-        const t = clampNum((x - edge0) / Math.max(1e-5, edge1 - edge0), 0.0, 1.0);
-        return t * t * (3.0 - 2.0 * t);
+        const span = edge1 - edge0;
+        if (Math.abs(span) < 1e-6) return x >= edge1 ? 1.0 : 0.0;
+        const n = clampNum((x - edge0) / span, 0.0, 1.0);
+        return n * n * (3.0 - 2.0 * n);
     }
 
-    function normalizeAngleRad(angle) {
-        let a = angle;
-        while (a > Math.PI) a -= Math.PI * 2.0;
-        while (a < -Math.PI) a += Math.PI * 2.0;
-        return a;
+    function computeCompactStepDelta(st, dt, loc) {
+        if (!st || !loc || !loc.isMoving || st.moveBlend <= 0.01) {
+            return 0.0;
+        }
+
+        const speedNorm = clampNum(loc.speed / 3.2, 0.70, 1.50);
+        let cadence = IK_CONFIG.cadenceBase + speedNorm * IK_CONFIG.cadenceSpeedGain;
+
+        if (loc.isBackward) {
+            cadence *= IK_CONFIG.backwardCadenceMult;
+        } else if (loc.isCrab) {
+            cadence *= IK_CONFIG.crabCadenceMult;
+        } else if (loc.isCrouching) {
+            cadence *= IK_CONFIG.crouchCadenceMult;
+        }
+
+        const briskEntryFactor = 0.96 + 0.04 * st.moveBlend;
+        return cadence * dt * briskEntryFactor;
     }
 
+    /**
+     * 獨立橫向拼步函數（僅在橫向移動時啟用，維持原本坐低重心與雙腿平衡）：
+     * - 腳向下為 -Y，繞 +Z 旋轉正值為往右側 (+X) 移動、負值為往左側 (-X) 移動。
+     * - cycleU in [0.0, 0.5)：前導腳往移動方向 (+rightDir) 抬腳跨出，後隨腳穩固支撐。
+     * - cycleU in [0.5, 1.0)：前導腳踩穩回收重心，後隨腳抬腳往移動方向 (+rightDir) 併攏但不越線交叉。
+     */
     function computeCrabShuffleMotion(phase, rightSpeed, forwardSpeed, baseThigh, baseKnee, sideSign) {
         const twoPi = Math.PI * 2.0;
         const cycleU = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
         const effectiveRightSpeed = Math.abs(rightSpeed) > 1e-4 ? rightSpeed : 1.0;
         const rightDir = effectiveRightSpeed >= 0.0 ? 1.0 : -1.0;
 
-        // 0.0 ~ 0.5：前導腳往移動方向跨出
-        // 0.5 ~ 1.0：後隨腳抬起並往移動方向併攏
-        const isLeadingStepPhase = cycleU < 0.5;
-        const stepProgress = isLeadingStepPhase ? (cycleU / 0.5) : ((cycleU - 0.5) / 0.5);
+        const isLeadingPhase = cycleU < 0.5;
+        const t = isLeadingPhase ? (cycleU * 2.0) : ((cycleU - 0.5) * 2.0);
 
-        const leadStepArc = isLeadingStepPhase
-            ? Math.sin(smoothstep01(0.0, 1.0, stepProgress) * Math.PI)
-            : 0.0;
-        const leadOutFactor = isLeadingStepPhase
-            ? smoothstep01(0.05, 0.90, stepProgress)
-            : (1.0 - smoothstep01(0.15, 0.95, stepProgress));
+        const leadLift = isLeadingPhase ? Math.sin(smoothstep01(0.0, 1.0, t) * Math.PI) : 0.0;
+        const trailLift = !isLeadingPhase ? Math.sin(smoothstep01(0.0, 1.0, t) * Math.PI) : 0.0;
 
-        const trailCloseArc = !isLeadingStepPhase
-            ? Math.sin(smoothstep01(0.0, 1.0, stepProgress) * Math.PI)
+        const leadOutAmount = isLeadingPhase
+            ? smoothstep01(0.05, 0.88, t)
+            : (1.0 - smoothstep01(0.05, 0.92, t));
+
+        const trailBraceAmount = isLeadingPhase
+            ? smoothstep01(0.05, 0.85, t)
+            : (1.0 - smoothstep01(0.0, 0.25, t));
+
+        const trailCloseWave = !isLeadingPhase
+            ? Math.sin(smoothstep01(0.0, 1.0, t) * Math.PI)
             : 0.0;
-        const trailCloseFactor = !isLeadingStepPhase
-            ? smoothstep01(0.05, 0.90, stepProgress)
-            : (1.0 - smoothstep01(0.0, 0.35, stepProgress)) * 0.25;
 
         const isRightLeg = sideSign > 0.0;
         const isLeadingLeg = (rightDir > 0.0 && isRightLeg) || (rightDir < 0.0 && !isRightLeg);
@@ -104,32 +158,32 @@
         let stepDirSign = 1.0;
 
         if (isLeadingLeg) {
-            // 修正：前導腳往移動方向外跨應為 +rightDir
-            spreadDeltaRollZ = rightDir * IK_CONFIG.crabLeadStepOutRollRad * leadOutFactor;
-            stepLift = leadStepArc;
+            // 前導腳：往移動方向 (+rightDir) 跨出，後半拍踩實拉回原位
+            spreadDeltaRollZ = rightDir * IK_CONFIG.crabLeadStepOutRollRad * leadOutAmount;
+            stepLift = leadLift;
             stepDirSign = 1.0;
         } else {
-            // 後隨腳在後半拍往移動方向併攏（同樣是 +rightDir）
-            spreadDeltaRollZ = rightDir * IK_CONFIG.crabTrailCloseRollRad * trailCloseFactor;
-            stepLift = trailCloseArc * 0.95;
+            // 後隨腳：前半拍微撐平衡，後半拍抬腳往移動方向 (+rightDir) 拼攏靠齊（不超過中線）
+            spreadDeltaRollZ = (-rightDir * IK_CONFIG.crabTrailBraceRollRad * trailBraceAmount)
+                + (rightDir * IK_CONFIG.crabTrailCloseRollRad * trailCloseWave);
+            stepLift = trailLift * 0.92;
             stepDirSign = -1.0;
         }
 
-        const fwdBias = clampNum(forwardSpeed * 0.08, -0.15, 0.15) * IK_CONFIG.crabForwardSwingScale * stepDirSign;
+        const fwdBias = clampNum(forwardSpeed * 0.06, -0.10, 0.10) * IK_CONFIG.crabForwardSwingScale * stepDirSign;
 
+        // 抬腳時大腿微抬 (+)、膝蓋微收 (-)，落地時完全回歸原本 baseThigh / baseKnee 的坐低姿態
         const thighRotX = baseThigh
-            + IK_CONFIG.crabStepPitchBiasRad * (1.0 - stepLift * 0.5)
-            + fwdBias
-            + IK_CONFIG.crabStepLiftThighRad * stepLift;
+            + IK_CONFIG.crabStepLiftThighRad * stepLift
+            + fwdBias;
 
         const shinRotX = baseKnee
             + IK_CONFIG.crabStepLiftKneeRad * stepLift;
 
-        const pelvisSwayX = rightDir * IK_CONFIG.crabPelvisSwayAmp * (
-            leadOutFactor * 0.65 + trailCloseArc * 0.35
-        );
-        const pelvisBobY = IK_CONFIG.crabPelvisBobAmp * Math.max(leadStepArc, trailCloseArc);
-        const pelvisRollZ = -rightDir * 0.07 * (leadStepArc - trailCloseArc * 0.75);
+        // 骨盆保持低姿平穩滑移，不破壞重心
+        const pelvisSwayX = rightDir * IK_CONFIG.crabPelvisSwayAmp * (leadOutAmount - trailCloseWave * 0.35);
+        const pelvisBobY = IK_CONFIG.crabPelvisBobAmp * Math.max(leadLift, trailLift);
+        const pelvisRollZ = -rightDir * IK_CONFIG.crabPelvisRollAmp * (leadLift - trailLift * 0.65);
 
         return {
             spreadDeltaRollZ: spreadDeltaRollZ,
@@ -141,33 +195,106 @@
         };
     }
 
-    function applySegmentedLeg(leg, thighRotX, shinRotX, spreadDeltaRollZ, sideSign) {
-        if (!leg) return;
-        const baseSpread = sideSign * IK_CONFIG.hipBaseSpreadRad;
-        const totalRollZ = clampNum(baseSpread + spreadDeltaRollZ, -0.85, 0.85);
-
-        if (leg.hipPivot) {
-            leg.hipPivot.rotation.x = clampNum(thighRotX, -1.45, 1.15);
-            leg.hipPivot.rotation.z = totalRollZ;
-        } else if (leg.thigh) {
-            leg.thigh.rotation.x = clampNum(thighRotX, -1.45, 1.15);
-            leg.thigh.rotation.z = totalRollZ;
+    function ensureSegmentedLegRig(soldier, sidePrefix) {
+        if (!soldier) {
+            return { thigh: null, shin: null };
         }
-
-        if (leg.kneePivot) {
-            leg.kneePivot.rotation.x = clampNum(shinRotX, 0.02, 2.05);
-        } else if (leg.shin) {
-            leg.shin.rotation.x = clampNum(shinRotX, 0.02, 2.05);
+        if (sidePrefix === 'Left') {
+            return {
+                thigh: soldier.leftThighGroup || soldier.leftLegPivot || null,
+                shin: soldier.leftShinGroup || soldier.leftKneePivot || null
+            };
         }
-
-        if (leg.anklePivot) {
-            leg.anklePivot.rotation.x = clampNum(-0.18 * shinRotX, -0.45, 0.45);
-        }
+        return {
+            thigh: soldier.rightThighGroup || soldier.rightLegPivot || null,
+            shin: soldier.rightShinGroup || soldier.rightKneePivot || null
+        };
     }
 
-    class EnemyUpperLowerIK {
+    function sampleGaitCycle(phase) {
+        const twoPi = Math.PI * 2.0;
+        const u = (((phase / twoPi) % 1.0) + 1.0) % 1.0;
+
+        const isStance = u < 0.5;
+        const stanceT = isStance ? u * 2.0 : 1.0;
+        const swingT = !isStance ? (u - 0.5) * 2.0 : 0.0;
+
+        const heelStrike = 1.0 - smoothstep01(0.0, 0.05, stanceT);
+        const footRoll = smoothstep01(0.0, 0.18, stanceT) * (1.0 - smoothstep01(0.78, 0.95, stanceT));
+        const toePush = smoothstep01(0.0, 0.95, stanceT);
+
+        const tightenedSwing = smoothstep01(0.0, 0.96, swingT);
+        const swingArc = Math.pow(Math.sin(tightenedSwing * Math.PI), 0.78);
+        const rearProbe = smoothstep01(0.0, 0.95, swingT);
+
+        return {
+            isStance: isStance,
+            stanceT: stanceT,
+            swingT: swingT,
+            heelStrike: heelStrike,
+            footRoll: footRoll,
+            toePush: toePush,
+            swingArc: swingArc,
+            rearProbe: rearProbe
+        };
+    }
+
+    class EnemyUpperLowerIKSystem {
         constructor() {
+            this.initialized = false;
+            this.soldierManager = null;
             this._states = new Map();
+            this._unsubs = [];
+        }
+
+        initialize(options) {
+            const opts = options || {};
+            this.soldierManager = opts.soldierManager || TacticalWarfare.EnemySoldierMesh || null;
+            if (!this.initialized) {
+                this._bindEvents();
+                this.initialized = true;
+            }
+            return this;
+        }
+
+        init(options) {
+            return this.initialize(options);
+        }
+
+        _bindEvents() {
+            if (!EventBus || !Events) return;
+
+            if (Events.ENEMY_HIT) {
+                this._unsubs.push(
+                    EventBus.on(Events.ENEMY_HIT, (payload) => {
+                        const id = payload && (payload.enemyId || (payload.enemy && payload.enemy.id));
+                        if (!id) return;
+                        const dmg = payload && typeof payload.damage === 'number' ? payload.damage : 25.0;
+                        const amt = clampNum(dmg / 50.0, 0.2, 1.25);
+                        const side = payload && payload.hitDir && typeof payload.hitDir.x === 'number'
+                            ? clampNum(payload.hitDir.x, -1.0, 1.0)
+                            : 0.0;
+                        this.triggerHitFlinch(id, amt, side);
+                    })
+                );
+            }
+
+            if (Events.ENEMY_KILL) {
+                this._unsubs.push(
+                    EventBus.on(Events.ENEMY_KILL, (payload) => {
+                        const id = payload && (payload.enemyId || (payload.enemy && payload.enemy.id));
+                        if (id) this._states.delete(id);
+                    })
+                );
+            }
+
+            if (Events.GAME_RESET) {
+                this._unsubs.push(
+                    EventBus.on(Events.GAME_RESET, () => {
+                        this._states.clear();
+                    })
+                );
+            }
         }
 
         _getState(id) {
@@ -184,61 +311,30 @@
                     crabBlend: 0.0,
                     flinchPitch: 0.0,
                     flinchYaw: 0.0,
-                    flinchRoll: 0.0,
-                    lastPosX: null,
-                    lastPosZ: null
+                    flinchRoll: 0.0
                 };
                 this._states.set(id, st);
             }
             return st;
         }
 
-        clearSoldierState(soldierId) {
-            this._states.delete(soldierId);
-        }
+        triggerEnemyFireKick() {}
 
-        clearAll() {
-            this._states.clear();
-        }
-
-        triggerEnemyFireKick(soldierId) {
+        triggerHitFlinch(soldierId, intensity, dirSign) {
+            if (!soldierId) return;
             const st = this._getState(soldierId);
-            st.flinchPitch = clampNum(st.flinchPitch - IK_CONFIG.fireKickPitchRad, -0.45, 0.45);
-            st.flinchRoll = clampNum(
-                st.flinchRoll + (Math.random() < 0.5 ? -1.0 : 1.0) * IK_CONFIG.fireKickRollRad,
-                -0.35,
-                0.35
-            );
+            const mag = clampNum(typeof intensity === 'number' ? intensity : 0.65, 0.15, 1.25);
+            const side = typeof dirSign === 'number' ? clampNum(dirSign, -1.0, 1.0) : 0.0;
+
+            st.flinchPitch = clampNum(st.flinchPitch + IK_CONFIG.flinchPitchCap * mag, -IK_CONFIG.flinchPitchCap, IK_CONFIG.flinchPitchCap);
+            st.flinchYaw = clampNum(st.flinchYaw + side * IK_CONFIG.flinchYawCap * mag, -IK_CONFIG.flinchYawCap, IK_CONFIG.flinchYawCap);
+            st.flinchRoll = clampNum(st.flinchRoll - side * IK_CONFIG.flinchRollCap * mag, -IK_CONFIG.flinchRollCap, IK_CONFIG.flinchRollCap);
         }
 
-        triggerEnemyHitFlinch(soldierId, hitDirSign) {
-            const st = this._getState(soldierId);
-            const sign = typeof hitDirSign === 'number' && hitDirSign !== 0 ? Math.sign(hitDirSign) : (Math.random() < 0.5 ? -1.0 : 1.0);
-            st.flinchPitch = clampNum(st.flinchPitch - IK_CONFIG.hitFlinchPitchRad, -0.55, 0.55);
-            st.flinchYaw = clampNum(st.flinchYaw + sign * IK_CONFIG.hitFlinchYawRad, -0.55, 0.55);
-            st.flinchRoll = clampNum(st.flinchRoll + sign * IK_CONFIG.hitFlinchRollRad, -0.45, 0.45);
-        }
-
-        _classifyLocomotion(soldier, ctx, st, dt) {
+        _classifyLocomotion(soldier, ctx) {
             const vel = ctx.moveVelocity || ctx.velocity || soldier.velocity || null;
-            let vx = vel && typeof vel.x === 'number' ? vel.x : 0.0;
-            let vz = vel && typeof vel.z === 'number' ? vel.z : 0.0;
-
-            // 若外部未傳入 velocity，自動用 rootGroup.position 反推幀間速度
-            if (Math.hypot(vx, vz) <= 0.02 && soldier.rootGroup && soldier.rootGroup.position) {
-                const px = soldier.rootGroup.position.x;
-                const pz = soldier.rootGroup.position.z;
-                if (st.lastPosX !== null && st.lastPosZ !== null && dt > 1e-4) {
-                    vx = (px - st.lastPosX) / dt;
-                    vz = (pz - st.lastPosZ) / dt;
-                }
-                st.lastPosX = px;
-                st.lastPosZ = pz;
-            } else if (soldier.rootGroup && soldier.rootGroup.position) {
-                st.lastPosX = soldier.rootGroup.position.x;
-                st.lastPosZ = soldier.rootGroup.position.z;
-            }
-
+            const vx = vel && typeof vel.x === 'number' ? vel.x : 0.0;
+            const vz = vel && typeof vel.z === 'number' ? vel.z : 0.0;
             const horizSpeed = Math.hypot(vx, vz);
 
             const explicitSpeed = typeof ctx.moveSpeed === 'number' && !Number.isNaN(ctx.moveSpeed)
@@ -258,7 +354,11 @@
             let forwardSpeed = 0.0;
             let rightSpeed = 0.0;
 
-            if (horizSpeed > 0.05) {
+            if (typeof ctx.forwardSpeed === 'number' && typeof ctx.rightSpeed === 'number'
+                && (Math.abs(ctx.forwardSpeed) > 0.02 || Math.abs(ctx.rightSpeed) > 0.02)) {
+                forwardSpeed = ctx.forwardSpeed;
+                rightSpeed = ctx.rightSpeed;
+            } else if (horizSpeed > 0.05) {
                 const fwdX = -Math.sin(rootYaw);
                 const fwdZ = -Math.cos(rootYaw);
                 const rightX = Math.cos(rootYaw);
@@ -271,16 +371,17 @@
                 forwardSpeed = speed;
             }
 
-            const isMoving = speed > 0.08 || isSliding || Boolean(soldier.isStrafing);
+            const isMoving = speed > 0.08 || isSliding;
             const absRight = Math.abs(rightSpeed);
             const absForward = Math.abs(forwardSpeed);
 
-            const hasEnoughLateral = absRight >= IK_CONFIG.crabMinLateralSpeed || Boolean(soldier.isStrafing);
+            const explicitStrafe = Boolean(ctx.isStrafing || soldier.isStrafing) && absRight >= 0.16;
+            const hasEnoughLateral = absRight >= IK_CONFIG.crabMinLateralSpeed;
             const lateralRatioOk = absForward < 1e-4
                 ? hasEnoughLateral
                 : absRight >= absForward * IK_CONFIG.crabLateralToForwardRatio;
 
-            const isCrab = isMoving && hasEnoughLateral && lateralRatioOk;
+            const isCrab = isMoving && (explicitStrafe || (hasEnoughLateral && lateralRatioOk));
             const isForward = isMoving && !isCrab;
             const isBackward = false;
 
@@ -300,115 +401,123 @@
         }
 
         _stepInertia(st, dt) {
-            const decay = Math.exp(-IK_CONFIG.inertiaRecoverRate * dt);
-            st.flinchPitch *= decay;
-            st.flinchYaw *= decay;
-            st.flinchRoll *= decay;
+            const safeDt = Math.max(0.006, dt);
+            const flinchExp = Math.exp(-IK_CONFIG.flinchDecay * safeDt);
+            st.flinchPitch *= flinchExp;
+            st.flinchYaw *= flinchExp;
+            st.flinchRoll *= flinchExp;
         }
 
         _stepPelvisAndLegs(THREE, soldier, st, dt, loc) {
-            const blendRate = clampNum(dt * 11.0, 0.0, 1.0);
-            st.moveBlend = lerpNum(st.moveBlend, loc.isMoving ? 1.0 : 0.0, blendRate);
-            st.crouchBlend = lerpNum(st.crouchBlend, loc.isCrouching ? 1.0 : 0.0, blendRate);
-            st.slideBlend = lerpNum(st.slideBlend, loc.isSliding ? 1.0 : 0.0, blendRate);
-            st.forwardBlend = lerpNum(st.forwardBlend, loc.isForward ? 1.0 : 0.0, blendRate);
-            st.crabBlend = lerpNum(st.crabBlend, loc.isCrab ? 1.0 : 0.0, blendRate);
+            const blendAlpha = expAlpha(18.0, dt);
+            const fastAlpha = expAlpha(20.0, dt);
 
-            const speedScale = clampNum(loc.speed / 3.0, 0.45, 1.65);
-            const freq = lerpNum(IK_CONFIG.baseStepFreq, IK_CONFIG.crabStepFreq, st.crabBlend);
-            if (loc.isMoving) {
-                st.phase += dt * freq * speedScale;
-            }
-            st.idleBreathPhase += dt * 2.1;
+            st.moveBlend = lerpNum(st.moveBlend, loc.isMoving ? 1.0 : 0.0, blendAlpha);
+            st.crouchBlend = lerpNum(st.crouchBlend, loc.isCrouching ? 1.0 : 0.0, blendAlpha);
+            st.slideBlend = lerpNum(st.slideBlend, loc.isSliding ? 1.0 : 0.0, fastAlpha);
+            st.forwardBlend = lerpNum(st.forwardBlend, loc.isForward ? 1.0 : 0.0, blendAlpha);
+            st.backwardBlend = lerpNum(st.backwardBlend, loc.isBackward ? 1.0 : 0.0, blendAlpha);
+            st.crabBlend = lerpNum(st.crabBlend, loc.isCrab ? 1.0 : 0.0, blendAlpha);
 
-            const baseThigh = lerpNum(0.0, IK_CONFIG.crouchThighBiasRad, st.crouchBlend);
-            const baseKnee = lerpNum(0.08, IK_CONFIG.crouchKneeBiasRad, st.crouchBlend);
+            st.idleBreathPhase += dt * 1.4;
+            const idleWave = Math.sin(st.idleBreathPhase) * (1.0 - 0.7 * st.moveBlend);
 
-            // 前進擺腿
-            const sinP = Math.sin(st.phase);
-            const cosP = Math.cos(st.phase);
+            st.phase += computeCompactStepDelta(st, dt, loc);
 
-            const fwdLeftThigh = baseThigh + sinP * IK_CONFIG.forwardThighSwingRad;
-            const fwdRightThigh = baseThigh - sinP * IK_CONFIG.forwardThighSwingRad;
-            const fwdLeftKnee = baseKnee + Math.max(0.0, -cosP) * IK_CONFIG.forwardKneeFlexMaxRad;
-            const fwdRightKnee = baseKnee + Math.max(0.0, cosP) * IK_CONFIG.forwardKneeFlexMaxRad;
-            const fwdBob = Math.abs(sinP) * IK_CONFIG.forwardPelvisBobAmp;
+            const leftGait = sampleGaitCycle(st.phase);
+            const rightGait = sampleGaitCycle(st.phase + Math.PI);
 
-            // 螃蟹拼步
+            const lowStanceDrop = IK_CONFIG.baseLowPelvisY * (1.0 - 0.35 * st.crouchBlend);
+            const crouchDrop = IK_CONFIG.crouchPelvisY * st.crouchBlend;
+            const slideDrop = IK_CONFIG.slidePelvisY * st.slideBlend;
+
+            const bobScale = (1.0 - 0.45 * st.crouchBlend) * (0.25 + 0.75 * st.moveBlend);
+            const runBounce = Math.abs(Math.sin(st.phase));
+            let pelvisBobY = runBounce * IK_CONFIG.pelvisBobAmp * bobScale;
+            let pelvisSwayX = -Math.sin(st.phase) * IK_CONFIG.pelvisSwayXAmp * st.moveBlend;
+            const pelvisPushZ = -runBounce * IK_CONFIG.pelvisPushZAmp * st.moveBlend * (1.0 - 0.65 * st.crabBlend);
+            const pelvisYaw = -Math.sin(st.phase) * IK_CONFIG.pelvisYawAmp * st.moveBlend * (1.0 - 0.7 * st.crabBlend);
+            let pelvisRoll = Math.cos(st.phase) * IK_CONFIG.pelvisRollAmp * st.moveBlend;
+
+            const legAlpha = expAlpha(26.0, dt);
+
+            const baseThigh = IK_CONFIG.thighBaseRad
+                + IK_CONFIG.thighMoveBiasRad * st.moveBlend
+                + IK_CONFIG.crouchHipDelta * st.crouchBlend;
+
+            const baseKnee = IK_CONFIG.kneeAngleRad + IK_CONFIG.crouchKneeDelta * st.crouchBlend;
+
             const crabLeft = computeCrabShuffleMotion(st.phase, loc.rightSpeed, loc.forwardSpeed, baseThigh, baseKnee, -1.0);
             const crabRight = computeCrabShuffleMotion(st.phase, loc.rightSpeed, loc.forwardSpeed, baseThigh, baseKnee, 1.0);
 
-            const moveW = st.moveBlend;
-            const crabW = st.crabBlend * moveW;
-            const fwdW = st.forwardBlend * moveW;
+            if (st.crabBlend > 0.01) {
+                const crabSway = (crabLeft.pelvisSwayX + crabRight.pelvisSwayX) * 0.5;
+                const crabBob = (crabLeft.pelvisBobY + crabRight.pelvisBobY) * 0.5;
+                const crabRoll = (crabLeft.pelvisRollZ + crabRight.pelvisRollZ) * 0.5;
+                pelvisSwayX = lerpNum(pelvisSwayX, crabSway, st.crabBlend);
+                pelvisBobY = lerpNum(pelvisBobY, crabBob, st.crabBlend);
+                pelvisRoll = lerpNum(pelvisRoll, crabRoll, st.crabBlend);
+            }
 
-            const leftThigh = baseThigh * (1.0 - moveW) + fwdLeftThigh * fwdW + crabLeft.thighRotX * crabW;
-            const rightThigh = baseThigh * (1.0 - moveW) + fwdRightThigh * fwdW + crabRight.thighRotX * crabW;
-            const leftKnee = baseKnee * (1.0 - moveW) + fwdLeftKnee * fwdW + crabLeft.shinRotX * crabW;
-            const rightKnee = baseKnee * (1.0 - moveW) + fwdRightKnee * fwdW + crabRight.shinRotX * crabW;
+            const applySegmentedLeg = (legPivot, sidePrefix, gait, _phaseOffset, sideSign, crabMotion) => {
+                if (!legPivot) return;
+                const seg = ensureSegmentedLegRig(soldier, sidePrefix);
 
-            const leftSpreadDelta = crabLeft.spreadDeltaRollZ * crabW;
-            const rightSpreadDelta = crabRight.spreadDeltaRollZ * crabW;
+                const stanceDrive = gait.isStance ? (gait.toePush * 0.92 + gait.footRoll * 0.08) : 0.0;
+                const swingLift = !gait.isStance ? gait.swingArc : 0.0;
 
-            const parts = soldier.parts || soldier;
-            applySegmentedLeg(parts.leftLeg, leftThigh, leftKnee, leftSpreadDelta, -1.0);
-            applySegmentedLeg(parts.rightLeg, rightThigh, rightKnee, rightSpreadDelta, 1.0);
+                let thighRotX = baseThigh
+                    - stanceDrive * IK_CONFIG.thighPushBackRad * st.moveBlend
+                    + swingLift * IK_CONFIG.thighSwingAmpRad * st.moveBlend;
 
-            const pelvis = parts.pelvisGroup || parts.pelvis || null;
-            if (pelvis) {
-                const basePelvisY = typeof soldier.basePelvisY === 'number'
-                    ? soldier.basePelvisY
-                    : (typeof pelvis.userData.baseY === 'number' ? pelvis.userData.baseY : pelvis.position.y);
-                if (typeof pelvis.userData.baseY !== 'number') {
-                    pelvis.userData.baseY = basePelvisY;
+                let shinRotX = baseKnee
+                    + stanceDrive * IK_CONFIG.kneePushExtendRad * 0.85 * st.moveBlend
+                    + swingLift * IK_CONFIG.kneeSwingAddRad * st.moveBlend;
+
+                let spreadRollZ = sideSign * IK_CONFIG.legSpreadHalfAngleRad;
+                const outwardTwistY = -sideSign * IK_CONFIG.legTwistOutRad;
+
+                if (st.crabBlend > 0.01 && crabMotion) {
+                    spreadRollZ = lerpNum(spreadRollZ, spreadRollZ + crabMotion.spreadDeltaRollZ, st.crabBlend);
+                    thighRotX = lerpNum(thighRotX, crabMotion.thighRotX, st.crabBlend);
+                    shinRotX = lerpNum(shinRotX, crabMotion.shinRotX, st.crabBlend);
                 }
 
-                const dropY = st.crouchBlend * IK_CONFIG.crouchPelvisDrop + st.slideBlend * IK_CONFIG.slidePelvisDrop;
-                const bobY = fwdBob * fwdW + ((crabLeft.pelvisBobY + crabRight.pelvisBobY) * 0.5) * crabW;
-                const breathY = Math.sin(st.idleBreathPhase) * 0.012 * (1.0 - moveW);
+                legPivot.rotation.x = lerpNum(legPivot.rotation.x, 0.0, legAlpha);
+                legPivot.rotation.z = lerpNum(legPivot.rotation.z, spreadRollZ, legAlpha);
 
-                pelvis.position.y = basePelvisY - dropY + bobY + breathY;
-                pelvis.position.x = ((crabLeft.pelvisSwayX + crabRight.pelvisSwayX) * 0.5) * crabW;
+                if (seg.thigh) {
+                    seg.thigh.rotation.x = lerpNum(seg.thigh.rotation.x, clampNum(thighRotX, -0.45, 1.75), legAlpha);
+                    seg.thigh.rotation.y = lerpNum(seg.thigh.rotation.y, outwardTwistY, legAlpha);
+                }
+                if (seg.shin) {
+                    seg.shin.rotation.x = lerpNum(seg.shin.rotation.x, clampNum(shinRotX, -2.10, 0.15), legAlpha);
+                    seg.shin.rotation.y = lerpNum(seg.shin.rotation.y, outwardTwistY * 0.35, legAlpha);
+                }
+            };
 
-                const pitchFwd = IK_CONFIG.forwardPelvisPitchRad * fwdW;
-                const pitchSlide = IK_CONFIG.slidePelvisPitchRad * st.slideBlend;
-                pelvis.rotation.x = pitchFwd + pitchSlide;
-                pelvis.rotation.z = ((crabLeft.pelvisRollZ + crabRight.pelvisRollZ) * 0.5) * crabW;
+            applySegmentedLeg(soldier.leftLegPivot, 'Left', leftGait, 0.0, -1.0, crabLeft);
+            applySegmentedLeg(soldier.rightLegPivot, 'Right', rightGait, Math.PI, 1.0, crabRight);
+
+            if (soldier.bodyPivot) {
+                const targetBodyY = clampNum(lowStanceDrop + crouchDrop + slideDrop + pelvisBobY, -0.32, 0.05);
+                const targetLeanX = IK_CONFIG.torsoForwardLeanBaseRad
+                    + IK_CONFIG.torsoForwardLeanMoveRad * st.moveBlend
+                    + st.flinchPitch * 0.25;
+
+                soldier.bodyPivot.position.x = lerpNum(soldier.bodyPivot.position.x, pelvisSwayX + idleWave * 0.002, fastAlpha);
+                soldier.bodyPivot.position.y = lerpNum(soldier.bodyPivot.position.y, targetBodyY, fastAlpha);
+                soldier.bodyPivot.position.z = lerpNum(soldier.bodyPivot.position.z, pelvisPushZ, fastAlpha);
+
+                soldier.bodyPivot.rotation.x = lerpNum(soldier.bodyPivot.rotation.x, clampNum(targetLeanX, -0.45, 0.2), blendAlpha);
+
+                const crabPelvisYaw = loc.isCrab ? clampNum(-loc.rightSpeed * 0.08, -0.14, 0.14) * st.crabBlend : 0.0;
+                soldier.bodyPivot.rotation.y = lerpNum(soldier.bodyPivot.rotation.y, pelvisYaw + crabPelvisYaw, blendAlpha);
+                soldier.bodyPivot.rotation.z = lerpNum(soldier.bodyPivot.rotation.z, pelvisRoll + st.flinchRoll * 0.25, blendAlpha);
             }
         }
 
-        _stepUpperBody(soldier, st, dt, ctx) {
-            const parts = soldier.parts || soldier;
-            const torso = parts.upperBodyGroup || parts.torsoGroup || parts.torso || null;
-            if (!torso) return;
-
-            let aimYaw = 0.0;
-            let aimPitch = 0.0;
-
-            const aimTarget = ctx.aimTarget || ctx.targetPos || null;
-            if (aimTarget && soldier.rootGroup && soldier.rootGroup.position) {
-                const sPos = soldier.rootGroup.position;
-                const dx = aimTarget.x - sPos.x;
-                const dz = aimTarget.z - sPos.z;
-                const dy = (aimTarget.y || 1.4) - ((sPos.y || 0.0) + (st.crouchBlend > 0.5 ? 1.15 : 1.48));
-                const horiz = Math.hypot(dx, dz) || 1.0;
-
-                const worldTargetYaw = Math.atan2(-dx, -dz);
-                const rootYaw = soldier.rootGroup.rotation ? soldier.rootGroup.rotation.y : (soldier.yaw || 0.0);
-                aimYaw = clampNum(normalizeAngleRad(worldTargetYaw - rootYaw), -IK_CONFIG.aimYawClampRad, IK_CONFIG.aimYawClampRad);
-                aimPitch = clampNum(Math.atan2(dy, horiz), -IK_CONFIG.aimPitchClampRad, IK_CONFIG.aimPitchClampRad);
-            }
-
-            const breathPitch = Math.sin(st.idleBreathPhase) * 0.018;
-            const targetPitch = aimPitch + breathPitch + st.flinchPitch;
-            const targetYaw = aimYaw + st.flinchYaw;
-            const targetRoll = st.flinchRoll;
-
-            const smooth = clampNum(dt * 14.0, 0.0, 1.0);
-            torso.rotation.x = lerpNum(torso.rotation.x, targetPitch, smooth);
-            torso.rotation.y = lerpNum(torso.rotation.y, targetYaw, smooth);
-            torso.rotation.z = lerpNum(torso.rotation.z, targetRoll, smooth);
-        }
+        _stepUpperBody() {}
 
         updateSoldier(soldier, deltaTime, ikContext) {
             const THREE = global.THREE;
@@ -418,21 +527,49 @@
             const ctx = ikContext || {};
             const st = this._getState(soldier.id);
 
-            const loc = this._classifyLocomotion(soldier, ctx, st, dt);
+            const loc = this._classifyLocomotion(soldier, ctx);
             this._stepInertia(st, dt);
             this._stepPelvisAndLegs(THREE, soldier, st, dt, loc);
             this._stepUpperBody(soldier, st, dt, ctx);
         }
+
+        updateBatch(deltaTime, contexts) {
+            if (!this.soldierManager || typeof this.soldierManager.getAllSoldiers !== 'function') return;
+            const soldiers = this.soldierManager.getAllSoldiers();
+            if (!Array.isArray(soldiers)) return;
+
+            const isMap = contexts && typeof contexts.get === 'function';
+            const isArr = Array.isArray(contexts);
+
+            for (let i = 0; i < soldiers.length; i = i + 1) {
+                const s = soldiers[i];
+                if (!s || !s.alive) continue;
+
+                let ctx = null;
+                if (isMap) ctx = contexts.get(s.id) || null;
+                else if (isArr) ctx = contexts.find((x) => x && (x.id === s.id || x.soldierId === s.id)) || null;
+
+                this.updateSoldier(s, deltaTime, ctx);
+            }
+        }
+
+        dispose() {
+            for (let i = 0; i < this._unsubs.length; i++) {
+                if (typeof this._unsubs[i] === 'function') this._unsubs[i]();
+            }
+            this._unsubs = [];
+            this._states.clear();
+            this.initialized = false;
+        }
     }
 
-    const upperLowerIKInstance = new EnemyUpperLowerIK();
-
+    const ikInstance = new EnemyUpperLowerIKSystem();
     const moduleExport = {
-        EnemyUpperLowerIKClass: EnemyUpperLowerIK,
-        instance: upperLowerIKInstance,
-        IK_CONFIG: IK_CONFIG
+        EnemyUpperLowerIKClass: EnemyUpperLowerIKSystem,
+        instance: ikInstance,
+        UPPER_LOWER_IK_CONFIG: IK_CONFIG
     };
 
-    TacticalWarfare.EnemyUpperLowerIK = upperLowerIKInstance;
+    TacticalWarfare.EnemyUpperLowerIK = ikInstance;
     TacticalWarfare.registerModule('27_enemy_upper_lower_ik', moduleExport);
 })(window);
