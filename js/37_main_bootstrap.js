@@ -10,8 +10,10 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    const CRAB_MIN_LATERAL_SPEED = 0.08;
-    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
+    // 與 27_enemy_upper_lower_ik.js IK_CONFIG 對齊
+    const CRAB_MIN_LATERAL_SPEED = 0.24;
+    const CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.16;
+    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.45;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -38,14 +40,15 @@
     }
 
     function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing) {
-        if (!isMoving && !forcedStrafing) return false;
+        if (!isMoving) return false;
         const absRight = Math.abs(rightSpeed);
         const absForward = Math.abs(forwardSpeed);
-        const hasEnoughLateral = absRight >= CRAB_MIN_LATERAL_SPEED || Boolean(forcedStrafing);
+        const explicitStrafe = Boolean(forcedStrafing) && absRight >= CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED;
+        const hasEnoughLateral = absRight >= CRAB_MIN_LATERAL_SPEED;
         const lateralRatioOk = absForward < 1e-4
             ? hasEnoughLateral
             : absRight >= absForward * CRAB_LATERAL_TO_FORWARD_RATIO;
-        return hasEnoughLateral && lateralRatioOk;
+        return explicitStrafe || (hasEnoughLateral && lateralRatioOk);
     }
 
     function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
@@ -57,22 +60,32 @@
             if (!s || s.alive === false) continue;
             if (s.id) activeIds.add(s.id);
 
+            const lPivot = s.leftLegPivot || null;
+            const rPivot = s.rightLegPivot || null;
             const lThigh = s.leftThighGroup || s.leftLegPivot || null;
             const rThigh = s.rightThighGroup || s.rightLegPivot || null;
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
+            if (lPivot && lPivot.rotation) {
+                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.82, 0.82);
+            }
+            if (rPivot && rPivot.rotation) {
+                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.82, 0.82);
+            }
             if (lThigh && lThigh.rotation) {
-                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 2.35);
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.50, 1.80);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.55, 0.55);
             }
             if (rThigh && rThigh.rotation) {
-                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 2.35);
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.50, 1.80);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.55, 0.55);
             }
             if (lShin && lShin.rotation) {
-                lShin.rotation.x = clamp(lShin.rotation.x, -2.40, 0.25);
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.15, 0.12);
             }
             if (rShin && rShin.rotation) {
-                rShin.rotation.x = clamp(rShin.rotation.x, -2.40, 0.25);
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.15, 0.12);
             }
 
             if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
@@ -121,6 +134,13 @@
             meshMgr.clearAllSoldiers();
         } else if (typeof meshMgr.clear === 'function') {
             meshMgr.clear();
+        }
+    }
+
+    function clearEnemyIKStates() {
+        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+        if (ikMod && ikMod._states && typeof ikMod._states.clear === 'function') {
+            ikMod._states.clear();
         }
     }
 
@@ -685,12 +705,12 @@
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
 
-            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與螃蟹拼步朝向
+            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與橫向戰術拼步朝向
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 若敵軍正在執行戰術螃蟹拼步，保留 AI 的速度、橫向分量與朝向；否則讓 Locomotion 輔助更新
+            // 2. 若敵軍正在執行戰術橫移或已鎖定目標，保留 AI 的速度、前後/橫向分量與朝向；否則讓 Locomotion 輔助更新
             if (locoMod && typeof locoMod.update === 'function') {
                 const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
                     ? meshMgr.getAllSoldiers().map((s) => {
@@ -706,6 +726,7 @@
                             pos: s && s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
                             vel: s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
                             speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
+                            forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : undefined,
                             rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
                             isStrafing: Boolean(s.isStrafing),
                             yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
@@ -726,6 +747,9 @@
                         s.position.z = item.pos.z;
                         s.velocity = item.vel;
                         s.moveSpeed = item.speed;
+                        if (typeof item.forwardSpeed === 'number') {
+                            s.forwardSpeed = item.forwardSpeed;
+                        }
                         s.rightSpeed = item.rightSpeed;
                         s.isStrafing = item.isStrafing;
                         s.yaw = item.yaw;
@@ -751,7 +775,7 @@
                 meshMgr.update(dt);
             }
 
-            // 4. 更新上下半身 IK 瞄準與拼步步態
+            // 4. 更新上下半身 IK 瞄準、重心轉移與戰術橫移步態
             this._updateEnemyUpperLowerIK(dt, playerCtx);
 
             // 5. 解析角色與環境/彼此碰撞並回寫矩陣
@@ -772,6 +796,7 @@
             if (!Array.isArray(soldiers) || soldiers.length === 0) return;
 
             const aimTarget = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
+            const playerAlive = !playerCtx || playerCtx.alive !== false;
             const contextsById = new Map();
             const aiMod = TacticalWarfare.EnemyTacticalAI;
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
@@ -832,10 +857,11 @@
                     (locoState && locoState.isSliding)
                 );
 
+                const forcedStrafing = Boolean(s.isStrafing || (aiState && aiState.isStrafing));
                 const movingFlag = Boolean(
                     s.isMoving ||
-                    s.isStrafing ||
-                    (aiState && (aiState.isMoving || aiState.moving || aiState.isStrafing)) ||
+                    forcedStrafing ||
+                    (aiState && (aiState.isMoving || aiState.moving)) ||
                     (locoState && (locoState.isMoving || locoState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
@@ -846,19 +872,35 @@
                     ? s.rootGroup.rotation.y
                     : (typeof s.yaw === 'number' ? s.yaw : 0);
 
-                if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
-                    rawVel = {
-                        x: -Math.sin(yaw) * moveSpeed,
-                        z: -Math.cos(yaw) * moveSpeed
-                    };
-                }
-
-                const vx = rawVel && typeof rawVel.x === 'number' ? rawVel.x : 0;
-                const vz = rawVel && typeof rawVel.z === 'number' ? rawVel.z : 0;
                 const fwdX = -Math.sin(yaw);
                 const fwdZ = -Math.cos(yaw);
                 const rightX = Math.cos(yaw);
                 const rightZ = -Math.sin(yaw);
+
+                const strafeDirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
+                    ? (aiState.strafeDir >= 0 ? 1 : -1)
+                    : (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05
+                        ? (s.rightSpeed >= 0 ? 1 : -1)
+                        : (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05
+                            ? (aiState.rightSpeed >= 0 ? 1 : -1)
+                            : 1));
+
+                if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
+                    if (forcedStrafing) {
+                        rawVel = {
+                            x: rightX * strafeDirSign * moveSpeed,
+                            z: rightZ * strafeDirSign * moveSpeed
+                        };
+                    } else {
+                        rawVel = {
+                            x: fwdX * moveSpeed,
+                            z: fwdZ * moveSpeed
+                        };
+                    }
+                }
+
+                const vx = rawVel && typeof rawVel.x === 'number' ? rawVel.x : 0;
+                const vz = rawVel && typeof rawVel.z === 'number' ? rawVel.z : 0;
                 const forwardSpeed = vx * fwdX + vz * fwdZ;
                 let rightSpeed = vx * rightX + vz * rightZ;
 
@@ -867,37 +909,41 @@
                         rightSpeed = s.rightSpeed;
                     } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
                         rightSpeed = aiState.rightSpeed;
-                    } else if (s.isStrafing || (aiState && aiState.isStrafing)) {
-                        const dirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
-                            ? (aiState.strafeDir >= 0 ? 1 : -1)
-                            : 1;
-                        rightSpeed = dirSign * Math.max(moveSpeed, 2.0);
+                    } else if (forcedStrafing && moveSpeed > 0.08) {
+                        rightSpeed = strafeDirSign * Math.max(moveSpeed, 2.0);
                     }
                 }
 
                 const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
-                const forcedStrafing = Boolean(s.isStrafing || (aiState && aiState.isStrafing));
                 const isCrab = classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing);
                 const isForward = isMoving && !isCrab;
                 const isBackward = false;
 
-                const hasTarget = Boolean(
-                    aimTarget &&
-                    (aiState ? (aiState.hasTarget !== false && aiState.alerted !== false) : true)
-                );
+                const aiAware = aiState
+                    ? Boolean(
+                        aiState.hasTarget === true ||
+                        aiState.hasLineOfSight === true ||
+                        (aiState.lastKnownPlayerPos && aiState.memoryTimer > 0) ||
+                        (aiState.hasTarget !== false && aiState.alerted !== false)
+                    )
+                    : true;
+                const hasTarget = Boolean(aimTarget && playerAlive && aiAware);
 
                 contextsById.set(s.id, {
                     id: s.id,
                     yaw: yaw,
                     moveSpeed: moveSpeed,
                     speedRatio: clamp(moveSpeed / 3.8, 0, 1.25),
+                    velocity: rawVel,
                     moveVelocity: rawVel,
                     forwardSpeed: forwardSpeed,
                     rightSpeed: rightSpeed,
                     isMoving: isMoving,
                     isForward: isForward,
                     isBackward: isBackward,
-                    isCrab: isCrab,
+                    isStrafing: forcedStrafing,
+                    // 僅於顯式橫移時傳遞強制 isCrab；一般斜向移動交由 27 透過 forwardSpeed/rightSpeed 平滑計算 crabWeight
+                    isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
                     isPeeking: Boolean(
@@ -1605,7 +1651,8 @@
                     EventBus.on(fireEvents[i], (payload) => {
                         const enemyId = payload && (payload.enemyId || payload.shooterId || (payload.enemy && payload.enemy.id));
                         if (enemyId && TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick === 'function') {
-                            TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId);
+                            const kickIntensity = payload && typeof payload.intensity === 'number' ? payload.intensity : undefined;
+                            TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId, kickIntensity);
                         }
                         if (!enemyId) {
                             const optMod = TacticalWarfare.WeaponOpticsLaser;
@@ -1835,12 +1882,14 @@
                     if (dist <= blastRadius) {
                         const falloff = Math.max(0.15, 1 - dist / blastRadius);
                         const dmg = Math.round(maxDamage * falloff);
+                        const safeDist = Math.max(dist, 0.001);
                         if (EventBus && Events.ENEMY_HIT) {
                             EventBus.emit(Events.ENEMY_HIT, {
                                 enemy: s,
                                 enemyId: s.id,
                                 damage: dmg,
                                 isHeadshot: false,
+                                hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
                                 point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
                                 distance: dist,
                                 weaponId: 'GRENADE'
@@ -1947,10 +1996,14 @@
             if (isFiringRange) {
                 this._keepRangePlayerSafe();
                 clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
+                clearEnemyIKStates();
+                this._legBaselineBySoldier.clear();
                 if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
                     TacticalWarfare.EnemyTacticalAI.clearAgents();
                 }
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
+                clearEnemyIKStates();
+                this._legBaselineBySoldier.clear();
                 TacticalWarfare.GameModeManager.startMatch(waveNumber || 1);
             }
 
@@ -1981,6 +2034,8 @@
             this._setHandsVisible(false);
 
             clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
+            clearEnemyIKStates();
+            this._legBaselineBySoldier.clear();
             if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
                 TacticalWarfare.EnemyTacticalAI.clearAgents();
             }
