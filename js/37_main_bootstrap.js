@@ -10,8 +10,9 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    const CRAB_MIN_LATERAL_SPEED = 0.08;
-    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
+    // 與 27_enemy_upper_lower_ik.js 的 IK_CONFIG 保持一致
+    const CRAB_MIN_LATERAL_SPEED = 0.28;
+    const CRAB_LATERAL_TO_FORWARD_RATIO = 0.42;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -57,24 +58,7 @@
             if (!s || s.alive === false) continue;
             if (s.id) activeIds.add(s.id);
 
-            const lThigh = s.leftThighGroup || s.leftLegPivot || null;
-            const rThigh = s.rightThighGroup || s.rightLegPivot || null;
-            const lShin = s.leftShinGroup || s.leftKneePivot || null;
-            const rShin = s.rightShinGroup || s.rightKneePivot || null;
-
-            if (lThigh && lThigh.rotation) {
-                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 2.35);
-            }
-            if (rThigh && rThigh.rotation) {
-                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 2.35);
-            }
-            if (lShin && lShin.rotation) {
-                lShin.rotation.x = clamp(lShin.rotation.x, -2.40, 0.25);
-            }
-            if (rShin && rShin.rotation) {
-                rShin.rotation.x = clamp(rShin.rotation.x, -2.40, 0.25);
-            }
-
+            // 27_enemy_upper_lower_ik.js 已精準管理 hipPivot / kneePivot 與骨盆姿態，此處僅刷新世界矩陣
             if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
                 s.rootGroup.updateMatrixWorld(true);
             }
@@ -685,29 +669,34 @@
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
 
-            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與螃蟹拼步朝向
+            // 1. 先讓 30_enemy_tactical_ai 依視野/聽覺感知、掩體掃描與小隊角色更新決策與移動
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 若敵軍正在執行戰術螃蟹拼步，保留 AI 的速度、橫向分量與朝向；否則讓 Locomotion 輔助更新
+            // 2. 若 AI 正在執行戰鬥/警戒機動，完整保留 AI 的位移、橫向速度、下蹲/探頭與朝向；否則交由 Locomotion 輔助
             if (locoMod && typeof locoMod.update === 'function') {
                 const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
                     ? meshMgr.getAllSoldiers().map((s) => {
                         const ag = aiMod && typeof aiMod.getAgent === 'function' ? aiMod.getAgent(s.id) : null;
                         const aiSt = aiMod && typeof aiMod.getEnemyState === 'function' ? aiMod.getEnemyState(s.id) : null;
-                        const keepAiStrafe = Boolean(
-                            (ag && (ag.isStrafing || ag.hasLineOfSight || (ag.lastKnownPlayerPos && ag.memoryTimer > 0))) ||
-                            (aiSt && (aiSt.isStrafing || aiSt.hasLineOfSight || aiSt.hasTarget))
+                        const keepAiMotion = Boolean(
+                            ag ||
+                            (aiSt && (aiSt.isStrafing || aiSt.hasLineOfSight || aiSt.hasTarget || aiSt.alerted))
                         );
                         return {
                             soldier: s,
-                            keepAiStrafe: keepAiStrafe,
+                            keepAiMotion: keepAiMotion,
                             pos: s && s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
                             vel: s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
                             speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
+                            forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : 0,
                             rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
+                            isMoving: Boolean(s.isMoving),
                             isStrafing: Boolean(s.isStrafing),
+                            isCrouching: Boolean(s.isCrouching),
+                            isPeeking: Boolean(s.isPeeking),
+                            peekSide: typeof s.peekSide === 'number' ? s.peekSide : 1,
                             yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
                         };
                     })
@@ -720,14 +709,19 @@
                     const s = item.soldier;
                     if (!s || s.alive === false) continue;
 
-                    if (item.keepAiStrafe && item.pos) {
+                    if (item.keepAiMotion && item.pos) {
                         s.position.x = item.pos.x;
                         s.position.y = item.pos.y;
                         s.position.z = item.pos.z;
                         s.velocity = item.vel;
                         s.moveSpeed = item.speed;
+                        s.forwardSpeed = item.forwardSpeed;
                         s.rightSpeed = item.rightSpeed;
+                        s.isMoving = item.isMoving;
                         s.isStrafing = item.isStrafing;
+                        s.isCrouching = item.isCrouching;
+                        s.isPeeking = item.isPeeking;
+                        s.peekSide = item.peekSide;
                         s.yaw = item.yaw;
                         if (s.rootGroup && s.rootGroup.position) {
                             s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
@@ -751,7 +745,7 @@
                 meshMgr.update(dt);
             }
 
-            // 4. 更新上下半身 IK 瞄準與拼步步態
+            // 4. 更新 27_enemy_upper_lower_ik 上下半身 IK 瞄準與拼步步態
             this._updateEnemyUpperLowerIK(dt, playerCtx);
 
             // 5. 解析角色與環境/彼此碰撞並回寫矩陣
@@ -764,15 +758,19 @@
         _updateEnemyUpperLowerIK(dt, playerCtx) {
             const ikMod = TacticalWarfare.EnemyUpperLowerIK;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (!ikMod || typeof ikMod.updateBatch !== 'function' || !meshMgr || typeof meshMgr.getAllSoldiers !== 'function') {
+            if (!ikMod || !meshMgr || typeof meshMgr.getAllSoldiers !== 'function') {
                 return;
             }
+
+            const hasUpdateSoldier = typeof ikMod.updateSoldier === 'function';
+            const hasUpdateBatch = typeof ikMod.updateBatch === 'function';
+            if (!hasUpdateSoldier && !hasUpdateBatch) return;
 
             const soldiers = meshMgr.getAllSoldiers();
             if (!Array.isArray(soldiers) || soldiers.length === 0) return;
 
-            const aimTarget = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
-            const contextsById = new Map();
+            const defaultAimTarget = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
+            const contextsById = hasUpdateBatch && !hasUpdateSoldier ? new Map() : null;
             const aiMod = TacticalWarfare.EnemyTacticalAI;
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
 
@@ -839,7 +837,7 @@
                     (locoState && (locoState.isMoving || locoState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = isCrouching ? 1.95 : 2.85;
+                    moveSpeed = isCrouching ? 1.80 : 2.55;
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
@@ -859,20 +857,20 @@
                 const fwdZ = -Math.cos(yaw);
                 const rightX = Math.cos(yaw);
                 const rightZ = -Math.sin(yaw);
-                const forwardSpeed = vx * fwdX + vz * fwdZ;
-                let rightSpeed = vx * rightX + vz * rightZ;
 
-                if (Math.abs(rightSpeed) <= 0.05) {
-                    if (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05) {
-                        rightSpeed = s.rightSpeed;
-                    } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
-                        rightSpeed = aiState.rightSpeed;
-                    } else if (s.isStrafing || (aiState && aiState.isStrafing)) {
-                        const dirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
-                            ? (aiState.strafeDir >= 0 ? 1 : -1)
-                            : 1;
-                        rightSpeed = dirSign * Math.max(moveSpeed, 2.0);
-                    }
+                const forwardSpeed = (aiState && typeof aiState.forwardSpeed === 'number')
+                    ? aiState.forwardSpeed
+                    : (typeof s.forwardSpeed === 'number' ? s.forwardSpeed : (vx * fwdX + vz * fwdZ));
+
+                let rightSpeed = (aiState && typeof aiState.rightSpeed === 'number')
+                    ? aiState.rightSpeed
+                    : (typeof s.rightSpeed === 'number' ? s.rightSpeed : (vx * rightX + vz * rightZ));
+
+                if (Math.abs(rightSpeed) <= 0.05 && (s.isStrafing || (aiState && aiState.isStrafing))) {
+                    const dirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
+                        ? (aiState.strafeDir >= 0 ? 1 : -1)
+                        : 1;
+                    rightSpeed = dirSign * Math.max(moveSpeed, 2.0);
                 }
 
                 const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
@@ -881,16 +879,28 @@
                 const isForward = isMoving && !isCrab;
                 const isBackward = false;
 
+                // 優先使用 30_enemy_tactical_ai 決策出的 aimTarget（含視線目標或最後目擊位置）
+                const resolvedAimTarget = (aiState && aiState.aimTarget)
+                    ? aiState.aimTarget
+                    : defaultAimTarget;
                 const hasTarget = Boolean(
-                    aimTarget &&
+                    resolvedAimTarget &&
                     (aiState ? (aiState.hasTarget !== false && aiState.alerted !== false) : true)
                 );
 
-                contextsById.set(s.id, {
+                // 將計算出的分量回寫至 soldier，確保 27 內部 _classifyLocomotion 讀取完全一致
+                s.velocity = rawVel;
+                s.moveSpeed = moveSpeed;
+                s.rightSpeed = rightSpeed;
+                s.isCrouching = isCrouching;
+                s.isSliding = isSliding;
+                s.isStrafing = isCrab;
+
+                const ikCtx = {
                     id: s.id,
                     yaw: yaw,
                     moveSpeed: moveSpeed,
-                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.25),
+                    speedRatio: clamp(moveSpeed / 3.85, 0, 1.25),
                     moveVelocity: rawVel,
                     forwardSpeed: forwardSpeed,
                     rightSpeed: rightSpeed,
@@ -914,12 +924,22 @@
                         (locoState && locoState.nvgDeployed)
                     ),
                     hasTarget: hasTarget,
-                    aimTarget: hasTarget ? aimTarget : null,
+                    aimTarget: hasTarget ? resolvedAimTarget : null,
+                    targetPos: hasTarget ? resolvedAimTarget : null,
                     playerCtx: playerCtx || null
-                });
+                };
+
+                if (hasUpdateSoldier) {
+                    ikMod.updateSoldier(s, dt, ikCtx);
+                } else if (contextsById) {
+                    contextsById.set(s.id, ikCtx);
+                }
             }
 
-            ikMod.updateBatch(dt, contextsById);
+            if (!hasUpdateSoldier && hasUpdateBatch && contextsById) {
+                ikMod.updateBatch(dt, contextsById);
+            }
+
             this._syncEnemyMatricesAfterIk(soldiers);
         }
 
@@ -1421,6 +1441,7 @@
                 TacticalWarfare.EnemySoldierMesh.init({ scene: scene });
             }
 
+            // 27_enemy_upper_lower_ik 為無狀態控制器（透過 updateSoldier 驅動），僅在存在 init 時呼叫
             if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function' && !TacticalWarfare.EnemyUpperLowerIK.initialized) {
                 TacticalWarfare.EnemyUpperLowerIK.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh
@@ -1613,6 +1634,32 @@
                                 const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
                                 optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
                             }
+                        }
+                    })
+                );
+            }
+
+            if (Events.ENEMY_HIT) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.ENEMY_HIT, (payload) => {
+                        if (!payload) return;
+                        const enemyId = payload.enemyId || (payload.enemy && payload.enemy.id);
+                        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+                        if (enemyId && ikMod && typeof ikMod.triggerEnemyHitFlinch === 'function') {
+                            let hitDirSign = 0;
+                            const s = payload.enemy;
+                            if (s && s.position && payload.point) {
+                                const yaw = typeof s.yaw === 'number' ? s.yaw : 0;
+                                const rightX = Math.cos(yaw);
+                                const rightZ = -Math.sin(yaw);
+                                const relX = payload.point.x - s.position.x;
+                                const relZ = payload.point.z - s.position.z;
+                                const sideDot = relX * rightX + relZ * rightZ;
+                                if (Math.abs(sideDot) > 0.02) {
+                                    hitDirSign = sideDot >= 0 ? -1 : 1;
+                                }
+                            }
+                            ikMod.triggerEnemyHitFlinch(enemyId, hitDirSign);
                         }
                     })
                 );
@@ -1934,10 +1981,15 @@
                 TacticalWarfare.EnemySoldierMesh.init({ scene: resolvedView.scene });
             }
 
-            if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function') {
-                TacticalWarfare.EnemyUpperLowerIK.init({
-                    soldierManager: TacticalWarfare.EnemySoldierMesh
-                });
+            if (TacticalWarfare.EnemyUpperLowerIK) {
+                if (typeof TacticalWarfare.EnemyUpperLowerIK.clearAll === 'function') {
+                    TacticalWarfare.EnemyUpperLowerIK.clearAll();
+                }
+                if (typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function') {
+                    TacticalWarfare.EnemyUpperLowerIK.init({
+                        soldierManager: TacticalWarfare.EnemySoldierMesh
+                    });
+                }
             }
 
             if (TacticalWarfare.EnemyTacticalAI && !TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
@@ -1983,6 +2035,9 @@
             clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
             if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
                 TacticalWarfare.EnemyTacticalAI.clearAgents();
+            }
+            if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.clearAll === 'function') {
+                TacticalWarfare.EnemyUpperLowerIK.clearAll();
             }
 
             const entries = this._getWeaponEntries();
