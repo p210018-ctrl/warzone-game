@@ -360,11 +360,11 @@
             for (let i = 0; i < sources.length; i = i + 1) {
                 const src = sources[i];
                 if (!src) continue;
-                let rec = null;
-                if (typeof src.getEnemyState === 'function') {
-                    rec = src.getEnemyState(soldierId);
-                } else if (typeof src.getAgent === 'function') {
+               let rec = null;
+                if (typeof src.getAgent === 'function') {
                     rec = src.getAgent(soldierId);
+                } else if (typeof src.getEnemyState === 'function') {
+                    rec = src.getEnemyState(soldierId);
                 } else if (src.states && typeof src.states.get === 'function') {
                     rec = src.states.get(soldierId);
                 } else if (src.enemies && typeof src.enemies.get === 'function') {
@@ -372,7 +372,6 @@
                 } else if (Array.isArray(src.enemies)) {
                     rec = src.enemies.find((item) => item && item.id === soldierId) || null;
                 }
-                if (rec) {
                     const targetPos = rec.position || rec.pos || rec;
                     if (targetPos && typeof targetPos.x === 'number' && typeof targetPos.z === 'number') {
                         targetPos.x = pos.x;
@@ -752,33 +751,69 @@
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 若敵軍正在執行戰術橫移或已鎖定目標，保留 AI 的速度、前後/橫向分量與朝向；否則讓 Locomotion 輔助更新
-            if (locoMod && typeof locoMod.update === 'function') {
-                const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
-                    ? meshMgr.getAllSoldiers().map((s) => {
-                        const ag = aiMod && typeof aiMod.getAgent === 'function' ? aiMod.getAgent(s.id) : null;
-                        const aiSt = aiMod && typeof aiMod.getEnemyState === 'function' ? aiMod.getEnemyState(s.id) : null;
-                        const keepAiStrafe = Boolean(
-                            (ag && (ag.isStrafing || ag.hasLineOfSight || (ag.lastKnownPlayerPos && ag.memoryTimer > 0))) ||
-                            (aiSt && (aiSt.isStrafing || aiSt.hasLineOfSight || aiSt.hasTarget))
-                        );
-                        return {
-                            soldier: s,
-                            keepAiStrafe: keepAiStrafe,
-                            pos: s && s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
-                            vel: s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
-                            speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
-                            forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : undefined,
-                            rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
-                            isStrafing: Boolean(s.isStrafing),
-                            isSprinting: typeof s.isSprinting === 'boolean' ? s.isSprinting : undefined,
-                            isRunning: typeof s.isRunning === 'boolean' ? s.isRunning : undefined,
-                            isWalking: typeof s.isWalking === 'boolean' ? s.isWalking : undefined,
-                            yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
-                        };
-                    })
-                    : [];
+           // 2. 新版 30 已完整接管註冊代理人的移動與姿態；同步欄位與 rootGroup，並防止 locoMod 覆蓋
+            const allSoldiers = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
+                ? meshMgr.getAllSoldiers()
+                : [];
+            const snapList = [];
 
+            for (let i = 0; i < allSoldiers.length; i = i + 1) {
+                const s = allSoldiers[i];
+                if (!s || s.alive === false) continue;
+
+                const ag = aiMod && typeof aiMod.getAgent === 'function' ? aiMod.getAgent(s.id) : null;
+                const pose = s.tacticalPose || null;
+
+                if (ag) {
+                    const spd = Number.isFinite(ag.horizontalSpeed)
+                        ? ag.horizontalSpeed
+                        : Math.hypot(ag.velocity ? ag.velocity.x : 0, ag.velocity ? ag.velocity.z : 0);
+                    const isCrab = Boolean(ag.crabGaitActive || ag.isCrabStrafing || (pose && pose.isCrabStrafing));
+                    const isRoll = Boolean(ag.isRolling || (pose && pose.isRolling));
+                    const isCrouch = Boolean(ag.isCrouching || (pose && pose.isCrouching));
+                    const isSprint = Boolean(ag.isSprinting || (pose && pose.isSprinting));
+                    const isWalk = Boolean(!isCrouch && !isRoll && !isCrab && !isSprint && spd > 0.12);
+
+                    s.moveSpeed = spd;
+                    s.forwardSpeed = Number.isFinite(ag.forwardSpeed) ? ag.forwardSpeed : (pose && Number.isFinite(pose.forwardSpeed) ? pose.forwardSpeed : 0);
+                    s.rightSpeed = Number.isFinite(ag.lateralSpeed) ? ag.lateralSpeed : (pose && Number.isFinite(pose.lateralSpeed) ? pose.lateralSpeed : 0);
+                    s.isStrafing = isCrab;
+                    s.isSliding = isRoll;
+                    s.isRolling = isRoll;
+                    s.isCrouching = isCrouch;
+                    s.isSprinting = isSprint;
+                    s.isRunning = isSprint;
+                    s.isWalking = isWalk;
+                    s.isMoving = spd > 0.08 || isRoll;
+
+                    if (s.rootGroup && s.rootGroup.position && s.position) {
+                        s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
+                        s.rootGroup.rotation.y = typeof s.yaw === 'number' ? s.yaw : ag.yaw;
+                    }
+                }
+
+                const keepAiControl = Boolean(ag);
+                snapList.push({
+                    soldier: s,
+                    keepAiControl: keepAiControl,
+                    pos: s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
+                    vel: s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
+                    speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
+                    forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : 0,
+                    rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
+                    isStrafing: Boolean(s.isStrafing),
+                    isCrouching: Boolean(s.isCrouching),
+                    isSliding: Boolean(s.isSliding),
+                    isRolling: Boolean(s.isRolling),
+                    isSprinting: Boolean(s.isSprinting),
+                    isRunning: Boolean(s.isRunning),
+                    isWalking: Boolean(s.isWalking),
+                    isMoving: Boolean(s.isMoving),
+                    yaw: typeof s.yaw === 'number' ? s.yaw : 0
+                });
+            }
+
+            if (locoMod && typeof locoMod.update === 'function') {
                 locoMod.update(dt, playerCtx);
 
                 for (let i = 0; i < snapList.length; i = i + 1) {
@@ -786,26 +821,22 @@
                     const s = item.soldier;
                     if (!s || s.alive === false) continue;
 
-                    if (item.keepAiStrafe && item.pos) {
+                    if (item.keepAiControl && item.pos) {
                         s.position.x = item.pos.x;
                         s.position.y = item.pos.y;
                         s.position.z = item.pos.z;
                         s.velocity = item.vel;
                         s.moveSpeed = item.speed;
-                        if (typeof item.forwardSpeed === 'number') {
-                            s.forwardSpeed = item.forwardSpeed;
-                        }
+                        s.forwardSpeed = item.forwardSpeed;
                         s.rightSpeed = item.rightSpeed;
                         s.isStrafing = item.isStrafing;
-                        if (typeof item.isSprinting === 'boolean') {
-                            s.isSprinting = item.isSprinting;
-                        }
-                        if (typeof item.isRunning === 'boolean') {
-                            s.isRunning = item.isRunning;
-                        }
-                        if (typeof item.isWalking === 'boolean') {
-                            s.isWalking = item.isWalking;
-                        }
+                        s.isCrouching = item.isCrouching;
+                        s.isSliding = item.isSliding;
+                        s.isRolling = item.isRolling;
+                        s.isSprinting = item.isSprinting;
+                        s.isRunning = item.isRunning;
+                        s.isWalking = item.isWalking;
+                        s.isMoving = item.isMoving;
                         s.yaw = item.yaw;
                         if (s.rootGroup && s.rootGroup.position) {
                             s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
@@ -882,13 +913,18 @@
                         locoState = locoMod.enemies.get(s.id);
                     }
                 }
+const pose = s.tacticalPose || null;
 
                 let rawVel = this._resolveEntityVel(s)
+                    || (pose && pose.velocity)
                     || (aiState && (aiState.velocity || aiState.vel))
                     || (locoState && (locoState.velocity || locoState.vel))
                     || null;
 
                 let moveSpeed = typeof s.moveSpeed === 'number' && !Number.isNaN(s.moveSpeed) ? s.moveSpeed : 0;
+                if (pose && typeof pose.speed === 'number' && !Number.isNaN(pose.speed) && pose.speed > moveSpeed) {
+                    moveSpeed = pose.speed;
+                }
                 if (aiState && typeof aiState.speed === 'number' && !Number.isNaN(aiState.speed) && aiState.speed > moveSpeed) {
                     moveSpeed = aiState.speed;
                 }
@@ -902,29 +938,43 @@
 
                 const isCrouching = Boolean(
                     s.isCrouching ||
+                    (pose && pose.isCrouching) ||
                     (aiState && aiState.isCrouching) ||
                     (locoState && locoState.isCrouching)
                 );
+                const isRolling = Boolean(
+                    s.isRolling ||
+                    (pose && pose.isRolling) ||
+                    (aiState && aiState.isRolling)
+                );
                 const isSliding = Boolean(
+                    isRolling ||
                     s.isSliding ||
                     (aiState && aiState.isSliding) ||
                     (locoState && locoState.isSliding)
                 );
 
-               const forcedStrafing = Boolean(s.isStrafing || (aiState && aiState.isStrafing));
+                const forcedStrafing = Boolean(
+                    s.isStrafing ||
+                    (pose && pose.isCrabStrafing) ||
+                    (aiState && (aiState.isCrabStrafing || aiState.isStrafing))
+                );
                 const explicitSprinting = Boolean(
                     s.isSprinting ||
+                    (pose && pose.isSprinting) ||
                     (aiState && (aiState.isSprinting || aiState.sprinting)) ||
                     (locoState && (locoState.isSprinting || locoState.sprinting))
                 );
                 const explicitRunning = Boolean(
                     s.isRunning ||
+                    explicitSprinting ||
                     (aiState && (aiState.isRunning || aiState.running)) ||
                     (locoState && (locoState.isRunning || locoState.running))
                 );
                 const explicitRun = explicitSprinting || explicitRunning;
                 const explicitWalk = Boolean(
                     s.isWalking ||
+                    (!explicitRun && !isCrouching && !isSliding && !forcedStrafing && moveSpeed > 0.12 && moveSpeed < 3.05) ||
                     (aiState && (aiState.isWalking || aiState.walking)) ||
                     (locoState && (locoState.isWalking || locoState.walking))
                 );
@@ -933,6 +983,7 @@
                     forcedStrafing ||
                     explicitRun ||
                     explicitWalk ||
+                    isRolling ||
                     (aiState && (aiState.isMoving || aiState.moving)) ||
                     (locoState && (locoState.isMoving || locoState.moving))
                 );
@@ -955,12 +1006,13 @@
                 const fallbackStrafeDir = (ikState && typeof ikState.crabDir === 'number' && ikState.crabDir !== 0)
                     ? (ikState.crabDir >= 0 ? 1 : -1)
                     : 1;
+                const poseLat = pose && typeof pose.lateralSpeed === 'number' ? pose.lateralSpeed : 0;
                 const strafeDirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
                     ? (aiState.strafeDir >= 0 ? 1 : -1)
-                    : (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05
-                        ? (s.rightSpeed >= 0 ? 1 : -1)
-                        : (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05
-                            ? (aiState.rightSpeed >= 0 ? 1 : -1)
+                    : (Math.abs(poseLat) > 0.05
+                        ? (poseLat >= 0 ? 1 : -1)
+                        : (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05
+                            ? (s.rightSpeed >= 0 ? 1 : -1)
                             : fallbackStrafeDir));
 
                 if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
@@ -983,12 +1035,11 @@
                 let rightSpeed = vx * rightX + vz * rightZ;
 
                 if (Math.abs(rightSpeed) <= 0.05) {
-                    if (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05) {
+                    if (Math.abs(poseLat) > 0.05) {
+                        rightSpeed = poseLat;
+                    } else if (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05) {
                         rightSpeed = s.rightSpeed;
-                    } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
-                        rightSpeed = aiState.rightSpeed;
                     } else if (forcedStrafing && moveSpeed > 0.08) {
-                        // 保留真實 moveSpeed 以確保 27 距離驅動步頻與地面位移同步（不強灌 2.0 造成滑步）
                         rightSpeed = strafeDirSign * moveSpeed;
                     }
                 }
@@ -1000,13 +1051,34 @@
 
                 const aiAware = aiState
                     ? Boolean(
-                        aiState.hasTarget === true ||
+                        aiState.hasDirectSight === true ||
                         aiState.hasLineOfSight === true ||
-                        (aiState.lastKnownPlayerPos && aiState.memoryTimer > 0) ||
-                        (aiState.hasTarget !== false && aiState.alerted !== false)
+                        (pose && pose.isAiming === true) ||
+                        (typeof aiState.awareness === 'number' && aiState.awareness >= 0.30) ||
+                        (aiState.state && aiState.state !== 'PATROL' && aiState.lastKnownPlayerPos)
                     )
                     : true;
-                const hasTarget = Boolean(aimTarget && playerAlive && aiAware);
+
+                const resolvedAimTarget = (pose && pose.aimTarget)
+                    || (aiState && (aiState.hasDirectSight ? aimTarget : (aiState.predictedTargetPos || aiState.lastKnownPlayerPos)))
+                    || aimTarget;
+                const hasTarget = Boolean(resolvedAimTarget && playerAlive && aiAware);
+
+                const coverSub = (pose && pose.coverSubstate) || (aiState && aiState.coverSubstate) || '';
+                const isPeeking = Boolean(
+                    s.isPeeking ||
+                    coverSub === 'PEEK_LEFT' ||
+                    coverSub === 'PEEK_RIGHT' ||
+                    coverSub === 'PEEK_OVER' ||
+                    (pose && pose.peekWeight > 0.05) ||
+                    (aiState && (aiState.isPeeking || aiState.peek)) ||
+                    (locoState && (locoState.isPeeking || locoState.peek))
+                );
+                const peekSide = (pose && typeof pose.peekSide === 'number' && pose.peekSide !== 0)
+                    ? pose.peekSide
+                    : (typeof s.peekSide === 'number' && s.peekSide !== 0
+                        ? s.peekSide
+                        : ((aiState && typeof aiState.peekSide === 'number') ? aiState.peekSide : 1));
 
                 contextsById.set(s.id, {
                     id: s.id,
@@ -1021,32 +1093,28 @@
                     isForward: isForward,
                     isBackward: isBackward,
                     isStrafing: forcedStrafing,
-                    // 僅於顯式橫移時傳遞強制 isCrab；一般斜向移動交由 27 透過 forwardSpeed/rightSpeed 計算連續 crabWeight
                     isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
+                    isRolling: isRolling,
+                    isReloading: Boolean(s.isReloading || (pose && pose.isReloading) || (aiState && aiState.isReloading)),
+                    isBlindFiring: Boolean(s.isBlindFiring || (pose && pose.isBlindFiring)),
                     isSprinting: Boolean(isForward && !isCrouching && !isSliding && explicitSprinting && !explicitWalk),
                     isRunning: Boolean(isForward && !isCrouching && !isSliding && explicitRun && !explicitWalk),
                     isWalking: Boolean(isForward && !isCrouching && !isSliding && explicitWalk && !explicitRun),
-                    isPeeking: Boolean(
-                        s.isPeeking ||
-                        (aiState && (aiState.isPeeking || aiState.peek)) ||
-                        (locoState && (locoState.isPeeking || locoState.peek))
-                    ),
-                    peekSide: typeof s.peekSide === 'number'
-                        ? s.peekSide
-                        : ((aiState && typeof aiState.peekSide === 'number') ? aiState.peekSide : 1),
+                    isPeeking: isPeeking,
+                    peekSide: peekSide,
+                    peekWeight: pose && typeof pose.peekWeight === 'number' ? pose.peekWeight : (isPeeking ? 1 : 0),
                     nvgDeployed: Boolean(
                         s.nvgDeployed ||
                         (aiState && aiState.nvgDeployed) ||
                         (locoState && locoState.nvgDeployed)
                     ),
                     hasTarget: hasTarget,
-                    aimTarget: hasTarget ? aimTarget : null,
+                    aimTarget: hasTarget ? resolvedAimTarget : null,
                     playerCtx: playerCtx || null
                 });
             }
-
             ikMod.updateBatch(dt, contextsById);
             this._syncEnemyMatricesAfterIk(soldiers);
         }
@@ -1076,6 +1144,13 @@
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
                     propsMod.setMap(targetMapId);
+                }
+                if (TacticalWarfare.EnemyTacticalAI) {
+                    if (typeof TacticalWarfare.EnemyTacticalAI._refreshEnvironmentCache === 'function') {
+                        TacticalWarfare.EnemyTacticalAI._refreshEnvironmentCache();
+                    } else if (TacticalWarfare.EnemyTacticalAI._envAdapter && typeof TacticalWarfare.EnemyTacticalAI._envAdapter.refreshCoverCache === 'function') {
+                        TacticalWarfare.EnemyTacticalAI._envAdapter.refreshCoverCache();
+                    }
                 }
             }
         }
@@ -1565,6 +1640,7 @@
 
             if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.init === 'function' && !TacticalWarfare.EnemyTacticalAI.initialized) {
                 TacticalWarfare.EnemyTacticalAI.init({
+                    scene: scene,
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     locomotion: TacticalWarfare.EnemyWarzoneLocomotion,
                     upperLowerIK: TacticalWarfare.EnemyUpperLowerIK,
@@ -1722,16 +1798,22 @@
                 Events.BALLISTICS_FIRE,
                 Events.SHOT_FIRED,
                 Events.ENEMY_FIRE,
+                Events.ENEMY_FIRED,
                 'weapon:fire',
                 'weapon:shoot',
                 'fire:weapon',
-                'enemy:fire'
+                'enemy:fire',
+                'enemy:fired'
             ].filter(Boolean);
 
+            const seenFireEvents = new Set();
             for (let i = 0; i < fireEvents.length; i = i + 1) {
+                const evtName = fireEvents[i];
+                if (seenFireEvents.has(evtName)) continue;
+                seenFireEvents.add(evtName);
                 this._unsubscribers.push(
-                    EventBus.on(fireEvents[i], (payload) => {
-                        const enemyId = payload && (payload.enemyId || payload.shooterId || (payload.enemy && payload.enemy.id));
+                    EventBus.on(evtName, (payload) => {
+                        const enemyId = payload && (payload.enemyId || payload.soldierId || payload.shooterId || (payload.enemy && payload.enemy.id));
                         if (enemyId && TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick === 'function') {
                             const kickIntensity = payload && typeof payload.intensity === 'number' ? payload.intensity : undefined;
                             TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId, kickIntensity);
@@ -1746,6 +1828,19 @@
                     })
                 );
             }
+
+            const enemyGrenadeDetEvt = Events.ENEMY_GRENADE_DETONATED || 'enemy:grenade:detonated';
+            this._unsubscribers.push(
+                EventBus.on(enemyGrenadeDetEvt, (payload) => {
+                    if (!payload || !payload.position) return;
+                    if (payload.type !== 'flash' && TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
+                        TacticalWarfare.VfxParticleEngine.spawnExplosion(payload.position, 6.5);
+                    }
+                    if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.triggerActionShake === 'function') {
+                        TacticalWarfare.CameraRigShake.triggerActionShake('explosion', payload.type === 'flash' ? 0.35 : 0.75);
+                    }
+                })
+            );
 
             // 備援：若 27 尚未初始化而錯過 ENEMY_HIT，確保受擊硬直仍可觸發
             if (Events.ENEMY_HIT) {
@@ -1894,14 +1989,25 @@
             this._grenadeGroup.add(mesh);
 
             this._grenadeCooldown = 1.2;
+            const fuseSec = 1.8;
             this._activeGrenades.push({
                 mesh: mesh,
                 geo: geo,
                 mat: mat,
                 pos: spawnPos,
                 vel: velocity,
-                fuse: 1.8
+                fuse: fuseSec,
+                notifiedBounce: false
             });
+
+            if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.notifyGrenadeThreat === 'function') {
+                const predPos = {
+                    x: spawnPos.x + velocity.x * 0.65,
+                    y: Math.max(0, spawnPos.y + velocity.y * 0.65 - 0.5 * 18.5 * 0.65 * 0.65),
+                    z: spawnPos.z + velocity.z * 0.65
+                };
+                TacticalWarfare.EnemyTacticalAI.notifyGrenadeThreat(predPos, 7.5, fuseSec, 'frag', 'player');
+            }
         }
 
         _updateGrenades(dt) {
@@ -1931,6 +2037,16 @@
                     g.vel.y = Math.abs(g.vel.y) * 0.35;
                     g.vel.x *= 0.68;
                     g.vel.z *= 0.68;
+                    if (!g.notifiedBounce && TacticalWarfare.EnemyTacticalAI) {
+                        g.notifiedBounce = true;
+                        const bouncePos = { x: g.pos.x, y: g.pos.y, z: g.pos.z };
+                        if (typeof TacticalWarfare.EnemyTacticalAI.notifySound === 'function') {
+                            TacticalWarfare.EnemyTacticalAI.notifySound(bouncePos, 13.5, 'grenade_bounce', { source: 'player' });
+                        }
+                        if (typeof TacticalWarfare.EnemyTacticalAI.notifyGrenadeThreat === 'function') {
+                            TacticalWarfare.EnemyTacticalAI.notifyGrenadeThreat(bouncePos, 7.5, Math.max(0.15, g.fuse), 'frag', 'player');
+                        }
+                    }
                 }
 
                 if (g.mesh) {
@@ -1971,7 +2087,9 @@
             }
 
             if (this._isFiringRangeMode()) return;
-
+            if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.notifySound === 'function') {
+                TacticalWarfare.EnemyTacticalAI.notifySound(pos, 72.0, 'explosion', { source: 'player' });
+            }
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
             if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
                 const soldiers = meshMgr.getAllSoldiers();
@@ -2448,10 +2566,14 @@
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
+                    eyeY: moveRes && moveRes.eyePosition ? moveRes.eyePosition.y : 1.68,
                     velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
-                    isProne: syncedMove.isProne,
-                    isSliding: syncedMove.isSliding,
-                    isDiving: syncedMove.isDiving,
+                    isCrouching: Boolean(syncedMove.isCrouching || (moveRes && moveRes.isCrouching)),
+                    isProne: Boolean(syncedMove.isProne),
+                    isSprinting: Boolean(syncedMove.isSprinting || (moveRes && moveRes.isSprinting)),
+                    isSliding: Boolean(syncedMove.isSliding),
+                    isDiving: Boolean(syncedMove.isDiving),
+                    isFiring: Boolean(TacticalWarfare.BallisticsRecoil && TacticalWarfare.BallisticsRecoil.isFiring),
                     alive: playerAlive
                 };
 
