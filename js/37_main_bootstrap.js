@@ -90,20 +90,20 @@
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
-            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊，避免截斷 MW19 橫移蹬伸/提膝幅度
+           // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（Gather-First 真人併步）
             if (lPivot && lPivot.rotation) {
-                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.82, 0.82);
+                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.70, 0.70);
             }
             if (rPivot && rPivot.rotation) {
-                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.82, 0.82);
+                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.70, 0.70);
             }
             if (lThigh && lThigh.rotation) {
                 lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.85);
-                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.62, 0.62);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.58, 0.58);
             }
             if (rThigh && rThigh.rotation) {
                 rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.85);
-                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.62, 0.62);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.58, 0.58);
             }
             if (lShin && lShin.rotation) {
                 lShin.rotation.x = clamp(lShin.rotation.x, -2.20, 0.08);
@@ -901,13 +901,19 @@
                 const rightX = Math.cos(yaw);
                 const rightZ = -Math.sin(yaw);
 
+                const ikState = (ikMod && ikMod._states && typeof ikMod._states.get === 'function')
+                    ? ikMod._states.get(s.id)
+                    : null;
+                const fallbackStrafeDir = (ikState && typeof ikState.crabDir === 'number' && ikState.crabDir !== 0)
+                    ? (ikState.crabDir >= 0 ? 1 : -1)
+                    : 1;
                 const strafeDirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
                     ? (aiState.strafeDir >= 0 ? 1 : -1)
                     : (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05
                         ? (s.rightSpeed >= 0 ? 1 : -1)
                         : (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05
                             ? (aiState.rightSpeed >= 0 ? 1 : -1)
-                            : 1));
+                            : fallbackStrafeDir));
 
                 if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
                     if (forcedStrafing) {
