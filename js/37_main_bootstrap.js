@@ -10,10 +10,10 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 對齊（執行期亦會動態讀取 config）
-    const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.22;
+  // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 對齊（執行期亦會動態讀取 config）
+    const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.16;
     const DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.14;
-    const DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO = 0.42;
+    const DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -90,26 +90,26 @@
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
-           // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（Gather-First 真人併步）
+      // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（Gather-First 純橫向戰術併步）
             if (lPivot && lPivot.rotation) {
-                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.70, 0.70);
+                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.78, 0.78);
             }
             if (rPivot && rPivot.rotation) {
-                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.70, 0.70);
+                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.78, 0.78);
             }
             if (lThigh && lThigh.rotation) {
-                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.85);
-                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.58, 0.58);
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.95);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.62, 0.62);
             }
             if (rThigh && rThigh.rotation) {
-                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.85);
-                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.58, 0.58);
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.95);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.62, 0.62);
             }
             if (lShin && lShin.rotation) {
-                lShin.rotation.x = clamp(lShin.rotation.x, -2.20, 0.08);
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.30, 0.12);
             }
             if (rShin && rShin.rotation) {
-                rShin.rotation.x = clamp(rShin.rotation.x, -2.20, 0.08);
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.30, 0.12);
             }
 
             if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
