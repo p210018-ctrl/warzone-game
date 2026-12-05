@@ -14,6 +14,8 @@
     const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.16;
     const DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.14;
     const DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
+    const DEFAULT_WALK_TO_RUN_START_SPEED = 2.25;
+    const DEFAULT_WALK_TO_RUN_END_SPEED = 3.15;
 
     const WEAPON_MODULES = Object.freeze([
         { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
@@ -74,6 +76,23 @@
         return explicitStrafe || (hasEnoughLateral && lateralRatioOk);
     }
 
+    function resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk) {
+        if (isCrouching) return 1.95;
+        const ikCfg = resolveIkConfig();
+        const walkStart = (ikCfg && typeof ikCfg.walkToRunStartSpeed === 'number')
+            ? ikCfg.walkToRunStartSpeed
+            : DEFAULT_WALK_TO_RUN_START_SPEED;
+        const runEnd = (ikCfg && typeof ikCfg.walkToRunEndSpeed === 'number')
+            ? ikCfg.walkToRunEndSpeed
+            : DEFAULT_WALK_TO_RUN_END_SPEED;
+        if (explicitRun && !explicitWalk) {
+            return runEnd + 0.35;
+        }
+        if (explicitWalk && !explicitRun) {
+            return Math.max(1.45, walkStart - 0.40);
+        }
+        return Math.max(1.65, walkStart - 0.25);
+    }
     function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
         if (!Array.isArray(soldiers)) return;
         const activeIds = new Set();
@@ -90,7 +109,7 @@
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
-      // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（Gather-First 純橫向戰術併步）
+      /// 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（走路／跑步分離步態＋Gather-First 純橫向戰術併步）
             if (lPivot && lPivot.rotation) {
                 lPivot.rotation.z = clamp(lPivot.rotation.z, -0.78, 0.78);
             }
@@ -98,20 +117,19 @@
                 rPivot.rotation.z = clamp(rPivot.rotation.z, -0.78, 0.78);
             }
             if (lThigh && lThigh.rotation) {
-                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.95);
-                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.62, 0.62);
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.85);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.58, 0.58);
             }
             if (rThigh && rThigh.rotation) {
-                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.95);
-                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.62, 0.62);
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.85);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.58, 0.58);
             }
             if (lShin && lShin.rotation) {
-                lShin.rotation.x = clamp(lShin.rotation.x, -2.30, 0.12);
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.20, 0.08);
             }
             if (rShin && rShin.rotation) {
-                rShin.rotation.x = clamp(rShin.rotation.x, -2.30, 0.12);
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.20, 0.08);
             }
-
             if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
                 s.rootGroup.updateMatrixWorld(true);
             }
@@ -753,6 +771,9 @@
                             forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : undefined,
                             rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
                             isStrafing: Boolean(s.isStrafing),
+                            isSprinting: typeof s.isSprinting === 'boolean' ? s.isSprinting : undefined,
+                            isRunning: typeof s.isRunning === 'boolean' ? s.isRunning : undefined,
+                            isWalking: typeof s.isWalking === 'boolean' ? s.isWalking : undefined,
                             yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
                         };
                     })
@@ -776,6 +797,15 @@
                         }
                         s.rightSpeed = item.rightSpeed;
                         s.isStrafing = item.isStrafing;
+                        if (typeof item.isSprinting === 'boolean') {
+                            s.isSprinting = item.isSprinting;
+                        }
+                        if (typeof item.isRunning === 'boolean') {
+                            s.isRunning = item.isRunning;
+                        }
+                        if (typeof item.isWalking === 'boolean') {
+                            s.isWalking = item.isWalking;
+                        }
                         s.yaw = item.yaw;
                         if (s.rootGroup && s.rootGroup.position) {
                             s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
@@ -881,15 +911,33 @@
                     (locoState && locoState.isSliding)
                 );
 
-                const forcedStrafing = Boolean(s.isStrafing || (aiState && aiState.isStrafing));
+               const forcedStrafing = Boolean(s.isStrafing || (aiState && aiState.isStrafing));
+                const explicitSprinting = Boolean(
+                    s.isSprinting ||
+                    (aiState && (aiState.isSprinting || aiState.sprinting)) ||
+                    (locoState && (locoState.isSprinting || locoState.sprinting))
+                );
+                const explicitRunning = Boolean(
+                    s.isRunning ||
+                    (aiState && (aiState.isRunning || aiState.running)) ||
+                    (locoState && (locoState.isRunning || locoState.running))
+                );
+                const explicitRun = explicitSprinting || explicitRunning;
+                const explicitWalk = Boolean(
+                    s.isWalking ||
+                    (aiState && (aiState.isWalking || aiState.walking)) ||
+                    (locoState && (locoState.isWalking || locoState.walking))
+                );
                 const movingFlag = Boolean(
                     s.isMoving ||
                     forcedStrafing ||
+                    explicitRun ||
+                    explicitWalk ||
                     (aiState && (aiState.isMoving || aiState.moving)) ||
                     (locoState && (locoState.isMoving || locoState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
-                    moveSpeed = isCrouching ? 1.95 : 2.85;
+                    moveSpeed = resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk);
                 }
 
                 const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
@@ -977,6 +1025,9 @@
                     isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
+                    isSprinting: Boolean(isForward && !isCrouching && !isSliding && explicitSprinting && !explicitWalk),
+                    isRunning: Boolean(isForward && !isCrouching && !isSliding && explicitRun && !explicitWalk),
+                    isWalking: Boolean(isForward && !isCrouching && !isSliding && explicitWalk && !explicitRun),
                     isPeeking: Boolean(
                         s.isPeeking ||
                         (aiState && (aiState.isPeeking || aiState.peek)) ||
