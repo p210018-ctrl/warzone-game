@@ -18,24 +18,25 @@
     const TACTICAL_AI_CONFIG = Object.freeze({
         defaultHp: 100,
 
-        // 多層級視覺感知（核心視野 vs 餘光視野）
-        detectionRange: 54.0,
+        // 嚴格限制最大可視距離為 40 公尺（核心視野 vs 餘光視野）
+        maxVisionRange: 40.0,
+        detectionRange: 40.0,
         firingRange: 40.0,
         closeCombatDist: 10.5,
         mediumCombatDist: 23.5,
         coreFovHalfAngleRad: 26.0 * DEG2RAD,
         peripheralFovHalfAngleRad: 68.0 * DEG2RAD,
-        alertedFovHalfAngleRad: 118.0 * DEG2RAD,
-        closePresenceRadius: 4.5,
+        alertedFovHalfAngleRad: 112.0 * DEG2RAD,
+        closePresenceRadius: 2.2,
 
-        // 光影、姿態與聲學感知修正
+        // 光影、姿態與聲學感知修正（聲學上限同樣鎖在 40m 以內）
         crouchVisibilityMult: 0.72,
         shadowVisibilityMult: 0.68,
-        sprintVisibilityMult: 1.32,
-        gunshotAudioRange: 48.0,
-        suppressedAudioRange: 16.0,
-        explosionAudioRange: 62.0,
-        footstepAudioRange: 10.5,
+        sprintVisibilityMult: 1.25,
+        gunshotAudioRange: 38.0,
+        suppressedAudioRange: 14.0,
+        explosionAudioRange: 40.0,
+        footstepAudioRange: 9.5,
 
         // 戰場記憶（LKP）與小隊無線電報點延遲
         memoryDuration: 10.5,
@@ -466,7 +467,8 @@
                 const w = maxX - minX;
                 const d = maxZ - minZ;
                 const h = maxY - minY;
-                if (w < 0.45 || d < 0.45 || w > 32 || d > 32 || h < 0.85) return;
+                // 允許大型建築物（最大 250m）與半身掩體（>= 0.70m）納入視線遮擋計算
+                if (w < 0.35 || d < 0.35 || w > 250 || d > 250 || h < 0.70) return;
 
                 boxes.push({
                     id: 'cov_' + boxes.length,
@@ -525,20 +527,23 @@
             return false;
         }
 
-        _isSightBlockedByBoxes(ax, az, bx, bz) {
+        _isSightBlockedByBoxes(ax, az, bx, bz, targetEyeY) {
+            const eyeY = typeof targetEyeY === 'number' ? targetEyeY : 1.55;
             for (let i = 0; i < this._coverBoxes.length; i = i + 1) {
                 const box = this._coverBoxes[i];
-                if (box.height < 1.05) continue;
+                // 只要掩體頂端高於目標視線高度（例如玩家躲進掩體或蹲下），即判定視線完全被遮擋
+                if (box.maxY < eyeY - 0.12 && box.height < 1.15) continue;
                 if (segmentIntersectsBox2D(ax, az, bx, bz, box)) return true;
             }
             return false;
         }
 
         // =====================================================================
-        // 聲學感知、子彈壓制與危險區（手榴彈）偵測
+        // 聲學感知、子彈壓制與危險區（手榴彈）偵測（嚴格限制 40m 內且不透視）
         // =====================================================================
         _alertNearbyAgents(soundPos, radius, isExplosion, errorScale) {
-            const rSq = radius * radius;
+            const cappedRadius = Math.min(radius, TACTICAL_AI_CONFIG.maxVisionRange);
+            const rSq = cappedRadius * cappedRadius;
             const errMult = typeof errorScale === 'number' ? errorScale : 1.0;
 
             this._agents.forEach((ag) => {
@@ -547,20 +552,20 @@
                 if (dSq > rSq) return;
 
                 const dist = Math.sqrt(dSq);
-                const proximity = clamp(1.0 - dist / Math.max(1, radius), 0.25, 1.0);
-                ag.awareness = clamp(ag.awareness + (isExplosion ? 0.95 : 0.52 * proximity), 0, 1);
-                ag.suppressionLevel = clamp(ag.suppressionLevel + (isExplosion ? 0.85 * proximity : 0.18 * proximity), 0, 1);
-                ag.underFireTimer = Math.max(ag.underFireTimer, isExplosion ? 2.6 : 0.95);
+                const proximity = clamp(1.0 - dist / Math.max(1, cappedRadius), 0.25, 1.0);
+                ag.awareness = clamp(ag.awareness + (isExplosion ? 0.85 : 0.45 * proximity), 0, 1);
+                ag.suppressionLevel = clamp(ag.suppressionLevel + (isExplosion ? 0.75 * proximity : 0.15 * proximity), 0, 1);
+                ag.underFireTimer = Math.max(ag.underFireTimer, isExplosion ? 2.2 : 0.85);
 
+                // 沒有直接視線時，僅標記聲源大概方向（含距離誤差），絕不鎖定玩家即時位置
                 if (!ag.hasLineOfSight) {
-                    // 聲學定位具擬真距離誤差，不直接鎖死玩家精準座標
-                    const jitter = clamp(dist * 0.085 * errMult, 0.55, 3.2);
+                    const jitter = clamp(dist * 0.14 * errMult, 1.2, 4.8);
                     ag.lastKnownPlayerPos = {
                         x: soundPos.x + randRange(-jitter, jitter),
                         y: soundPos.y || 0,
                         z: soundPos.z + randRange(-jitter, jitter)
                     };
-                    ag.memoryTimer = Math.max(ag.memoryTimer, TACTICAL_AI_CONFIG.memoryDuration * 0.82);
+                    ag.memoryTimer = Math.max(ag.memoryTimer, TACTICAL_AI_CONFIG.memoryDuration * 0.65);
 
                     if (ag.state === 'patrol' || ag.state === 'search_sweep') {
                         ag.state = isExplosion ? 'take_cover' : 'investigate';
@@ -1022,7 +1027,16 @@
             const dx = targetPos.x - soldier.position.x;
             const dz = targetPos.z - soldier.position.z;
             const dist = Math.hypot(dx, dz);
-            const effectiveMaxRange = TACTICAL_AI_CONFIG.detectionRange * stealthMult;
+
+            // 硬性規定：無論任何狀態（衝刺、警戒、開火），超過 40 公尺絕對看不見
+            if (dist > TACTICAL_AI_CONFIG.maxVisionRange) {
+                return { inFov: false, isCore: false, detectionWeight: 0 };
+            }
+
+            const effectiveMaxRange = Math.min(
+                TACTICAL_AI_CONFIG.maxVisionRange,
+                TACTICAL_AI_CONFIG.detectionRange * stealthMult
+            );
             if (dist > effectiveMaxRange) {
                 return { inFov: false, isCore: false, detectionWeight: 0 };
             }
@@ -1066,14 +1080,23 @@
         }
 
         _checkLineOfSight(fromPos, toPos) {
+            const dx = toPos.x - fromPos.x;
+            const dy = toPos.y - fromPos.y;
+            const dz = toPos.z - fromPos.z;
+            const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+            // 超過 40m 強制無視線
+            if (dist > TACTICAL_AI_CONFIG.maxVisionRange) return false;
+            if (dist < 0.25) return true;
+
+            // 第一層：掩體／牆體 2D+高度 空間遮擋檢查（防止物理網格漏檢）
+            if (this._isSightBlockedByBoxes(fromPos.x, fromPos.z, toPos.x, toPos.z, toPos.y)) {
+                return false;
+            }
+
+            // 第二層：3D 物理世界射線檢測（收緊容差至 0.08m，防止貼薄牆被透視）
             const THREE = global.THREE;
             if (THREE && this.physics && typeof this.physics.raycastCombat === 'function') {
-                const dx = toPos.x - fromPos.x;
-                const dy = toPos.y - fromPos.y;
-                const dz = toPos.z - fromPos.z;
-                const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                if (dist < 0.25) return true;
-
                 const origin = new THREE.Vector3(fromPos.x, fromPos.y, fromPos.z);
                 const dir = new THREE.Vector3(dx / dist, dy / dist, dz / dist);
 
@@ -1081,13 +1104,17 @@
                     maxDistance: dist,
                     checkEnemies: false,
                     checkExplosives: false,
-                    checkWorld: true
+                    checkWorld: true,
+                    checkProps: true,
+                    checkBuildings: true
                 });
 
-                if (!hit || typeof hit.distance !== 'number') return true;
-                return hit.distance >= dist - 0.35;
+                if (hit && typeof hit.distance === 'number' && hit.distance < dist - 0.08) {
+                    return false;
+                }
             }
-            return !this._isSightBlockedByBoxes(fromPos.x, fromPos.z, toPos.x, toPos.z);
+
+            return true;
         }
 
         // =====================================================================
@@ -2325,26 +2352,28 @@
                     z: s.position.z
                 };
 
-                const alerted = ag.awareness > 0.25 || Boolean(ag.lastKnownPlayerPos) || Boolean(this._squadLastKnownPos);
-                const inRange = playerAlive && distToPlayer <= TACTICAL_AI_CONFIG.detectionRange;
+                const alerted = ag.awareness > 0.25 || Boolean(ag.lastKnownPlayerPos);
+                // 嚴格限制 40 公尺內才進行視覺與射線判定
+                const inRange = playerAlive && distToPlayer <= TACTICAL_AI_CONFIG.maxVisionRange;
                 const vis = inRange ? this._checkVision(s, pEye, alerted, stealthMult) : { inFov: false, isCore: false, detectionWeight: 0 };
-                const los = vis.inFov ? this._checkLineOfSight(eyeFrom, pEye) : false;
+                const los = (inRange && vis.inFov) ? this._checkLineOfSight(eyeFrom, pEye) : false;
 
                 ag.hadLineOfSightLastFrame = ag.hasLineOfSight;
                 ag.hasLineOfSight = los;
                 ag.inCoreVision = Boolean(los && vis.isCore);
 
                 if (los) {
-                    const distFactor = clamp(1.38 - distToPlayer / TACTICAL_AI_CONFIG.detectionRange, 0.45, 1.38);
+                    const distFactor = clamp(1.38 - distToPlayer / TACTICAL_AI_CONFIG.maxVisionRange, 0.45, 1.38);
                     const coreBoost = vis.isCore ? 1.45 : 0.72;
                     ag.awareness = clamp(ag.awareness + dt * 3.1 * vis.detectionWeight * distFactor * coreBoost, 0, 1);
                     ag.timeSinceLos = 0;
+                    // 僅在親眼看見玩家時更新最後出現點（LKP）
                     ag.lastKnownPlayerPos = { x: pPos.x, y: pPos.y || 0, z: pPos.z };
                     ag.lastSeenPlayerVel = { x: this._playerEstVel.x, z: this._playerEstVel.z };
                     ag.memoryTimer = TACTICAL_AI_CONFIG.memoryDuration;
                     ag.aimTarget = { x: pEye.x, y: pEye.y, z: pEye.z };
 
-                    // 排隊小隊無線電報點
+                    // 排隊小隊無線電報點（僅通報發現當下的最後位置）
                     if (!this._squadCalloutPending) {
                         this._squadCalloutPending = {
                             pos: { x: pPos.x, y: pPos.y || 0, z: pPos.z },
@@ -2370,9 +2399,10 @@
                         this._broadcastTacticalCallout(ag, 'CONTACT', pPos);
                     }
                 } else {
+                    // 玩家躲進掩體或超出 40m：立即失去直接目標，絕不更新玩家即時座標
                     ag.timeSinceLos += dt;
                     ag.hasAcquiredTarget = false;
-                    ag.aimWarmup = Math.max(0, ag.aimWarmup - dt * 1.45);
+                    ag.aimWarmup = Math.max(0, ag.aimWarmup - dt * 1.65);
 
                     const isQuickRepeek = ag.state === 'cover_peek' || ag.timeSinceLos < 2.2;
                     const baseDelay = isQuickRepeek
@@ -2387,21 +2417,29 @@
                         }
                     }
 
+                    // 僅接收 40 公尺內隊友的最後目擊點（LKP），超出 40m 的 AI 不會被全圖喚醒
                     if (!ag.lastKnownPlayerPos && this._squadLastKnownPos && this._squadMemoryTimer > 0) {
-                        ag.lastKnownPlayerPos = {
-                            x: this._squadLastKnownPos.x,
-                            y: this._squadLastKnownPos.y,
-                            z: this._squadLastKnownPos.z
-                        };
-                        ag.memoryTimer = this._squadMemoryTimer;
-                        ag.awareness = Math.max(ag.awareness, 0.68);
+                        const distToSquadLkp = Math.hypot(
+                            this._squadLastKnownPos.x - s.position.x,
+                            this._squadLastKnownPos.z - s.position.z
+                        );
+                        if (distToSquadLkp <= TACTICAL_AI_CONFIG.maxVisionRange) {
+                            ag.lastKnownPlayerPos = {
+                                x: this._squadLastKnownPos.x,
+                                y: this._squadLastKnownPos.y,
+                                z: this._squadLastKnownPos.z
+                            };
+                            ag.memoryTimer = this._squadMemoryTimer;
+                            ag.awareness = Math.max(ag.awareness, 0.62);
+                        }
                     }
 
+                    // 失去視線後，準星只停留在「最後出現的點（LKP）」，若無記憶則為 null
                     ag.aimTarget = ag.lastKnownPlayerPos
                         ? { x: ag.lastKnownPlayerPos.x, y: (ag.lastKnownPlayerPos.y || 0) + 1.35, z: ag.lastKnownPlayerPos.z }
                         : null;
 
-                    ag.awareness = Math.max(0, ag.awareness - dt * 0.10);
+                    ag.awareness = Math.max(0, ag.awareness - dt * 0.12);
                 }
 
                 const activeThreatPos = los ? pPos : (ag.lastKnownPlayerPos || null);
