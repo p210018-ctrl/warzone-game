@@ -4,10 +4,10 @@
  * 主啟動引導與全系統幀循環協調器（Main Bootstrap & Runtime Coordinator）
  * ============================================================================
  * 職責：
- * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞與地圖模組
- * 2. 完整保留靶場（firing_range）獨立模式，並支援 2000x2000 程式化戰區大地圖
- * 3. 提供全圖三大區塊隨機敵軍點位採樣與 AABB 避障驗證，對接 GameModeManager
- * 4. 協調第一人稱武器／手臂、彈道後座力、敵軍戰術 AI、上下半身 IK 與主循環
+ * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞與 09 地形系統
+ * 2. 完整保留靶場（firing_range）獨立模式，並支援 2000x2000 三大幾何區塊戰區大地圖
+ * 3. 對接 09 高度圖丘陵與西側對稱地下混凝土隧道網，實現地表／地下雙層高度與隱蔽判定
+ * 4. 提供全圖三區與地下隧道隨機敵軍點位採樣與 AABB 避障驗證，協調 AI、IK 與主循環
  */
 (function (global) {
     'use strict';
@@ -21,8 +21,9 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // 戰區大地圖固定座標系與立體高度邊界（支援西側地下隧道 -40m 至東側高樓/龍門吊 +120m）
+    // 與 09_map_terrain_ground.js TERRAIN_CONFIG 完全對齊的 2000x2000 固定座標系常數
     const DEFAULT_WARZONE_MAP_ID = 'warzone_industrial_2000';
+    const LEGACY_WARZONE_MAP_ID = 'warzone_ruined_street_legacy';
     const WARZONE_WORLD_SIZE = 2000;
     const WARZONE_HALF_SIZE = WARZONE_WORLD_SIZE * 0.5;
     const WORLD_MIN_Y = -40;
@@ -240,6 +241,22 @@
             return TacticalWarfare.PBRTextureFactory || TacticalWarfare.PbrMaterials || null;
         }
 
+        /**
+         * 統一地圖 ID 正規化（完整保留 firing_range 與 legacy 街道，預設對齊 2000x2000 戰場）
+         */
+        _normalizeMapId(rawMapId) {
+            if (this._isFiringRangeMode() || rawMapId === 'firing_range') {
+                return 'firing_range';
+            }
+            if (rawMapId === LEGACY_WARZONE_MAP_ID) {
+                return LEGACY_WARZONE_MAP_ID;
+            }
+            if (!rawMapId || rawMapId === 'warzone_ruined_street') {
+                return DEFAULT_WARZONE_MAP_ID;
+            }
+            return String(rawMapId);
+        }
+
         _setLobby3dActive(active, syncWeaponId) {
             const lobby3d = TacticalWarfare.UiLobby3d;
             if (!lobby3d) return;
@@ -386,42 +403,60 @@
             return null;
         }
 
+        _isEntityInTunnel(x, y, z) {
+            const groundMod = TacticalWarfare.MapTerrainGround;
+            if (groundMod && typeof groundMod.isInsideTunnel === 'function') {
+                return Boolean(groundMod.isInsideTunnel(x, y, z));
+            }
+            return false;
+        }
+
         /**
-         * 查詢指定 (x, y, z) 的有效站立地表／樓板／天橋／地下掩體通道高度
+         * 雙層立體高度查詢：
+         * 1. 優先向 09_map_terrain_ground.js 查詢地表高度圖與西側地下混凝土隧道／斜坡入口高度
+         * 2. 若位於建築樓板／天橋／高架龍門吊上方（非地下隧道），再疊加建築可站立樓層高度
          */
         _resolveWalkableGroundY(x, currentY, z) {
-            const bldgMod = TacticalWarfare.MapBuildings;
-            if (bldgMod) {
-                if (typeof bldgMod.getWalkableHeightAt === 'function') {
-                    const bH = bldgMod.getWalkableHeightAt(x, currentY, z);
-                    if (typeof bH === 'number' && !Number.isNaN(bH)) {
-                        return clamp(bH, WORLD_MIN_Y, WORLD_MAX_Y);
-                    }
-                } else if (typeof bldgMod.getFloorHeightAt === 'function') {
-                    const fH = bldgMod.getFloorHeightAt(x, currentY, z);
-                    if (typeof fH === 'number' && !Number.isNaN(fH)) {
-                        return clamp(fH, WORLD_MIN_Y, WORLD_MAX_Y);
-                    }
-                }
-            }
-
             const groundMod = TacticalWarfare.MapTerrainGround;
+            let terrainY = 0;
+            let inTunnel = false;
+
             if (groundMod) {
+                if (typeof groundMod.isInsideTunnel === 'function') {
+                    inTunnel = Boolean(groundMod.isInsideTunnel(x, currentY, z));
+                }
                 if (typeof groundMod.getSurfaceHeightAt === 'function') {
                     const sH = groundMod.getSurfaceHeightAt(x, currentY, z);
                     if (typeof sH === 'number' && !Number.isNaN(sH)) {
-                        return clamp(sH, WORLD_MIN_Y, WORLD_MAX_Y);
+                        terrainY = clamp(sH, WORLD_MIN_Y, WORLD_MAX_Y);
                     }
-                }
-                if (typeof groundMod.getHeightAt === 'function') {
+                } else if (typeof groundMod.getHeightAt === 'function') {
                     const h = groundMod.getHeightAt(x, z);
                     if (typeof h === 'number' && !Number.isNaN(h)) {
-                        return clamp(h, WORLD_MIN_Y, WORLD_MAX_Y);
+                        terrainY = clamp(h, WORLD_MIN_Y, WORLD_MAX_Y);
                     }
                 }
             }
 
-            return 0;
+            // 地下隧道與斜坡壕溝（terrainY < -0.15）直接採用地形雙層高度，不被建築樓板覆蓋
+            if (inTunnel || terrainY < -0.15) {
+                return terrainY;
+            }
+
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod) {
+                let bH = null;
+                if (typeof bldgMod.getWalkableHeightAt === 'function') {
+                    bH = bldgMod.getWalkableHeightAt(x, currentY, z);
+                } else if (typeof bldgMod.getFloorHeightAt === 'function') {
+                    bH = bldgMod.getFloorHeightAt(x, currentY, z);
+                }
+                if (typeof bH === 'number' && !Number.isNaN(bH) && bH > 0.05) {
+                    return clamp(Math.max(terrainY, bH), WORLD_MIN_Y, WORLD_MAX_Y);
+                }
+            }
+
+            return terrainY;
         }
 
         _syncEnemyMeshPosition(soldier, pos) {
@@ -579,6 +614,11 @@
                 addCollection(phys.staticBoxes);
             }
 
+            const terrainMod = TacticalWarfare.MapTerrainGround;
+            if (terrainMod && Array.isArray(terrainMod.tunnelSegments)) {
+                addCollection(terrainMod.tunnelSegments);
+            }
+
             const bldgMod = TacticalWarfare.MapBuildings;
             if (bldgMod) {
                 if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
@@ -674,11 +714,14 @@
             let adjusted = false;
             const charHeight = height || 1.72;
 
-            // 限制在 2000x2000 戰場安全邊界內（靶場有自身圍牆）
-            if (!this._isFiringRangeMode()) {
-                const maxCoord = WARZONE_HALF_SIZE - 2.0;
-                const clampedX = clamp(pos.x, -maxCoord, maxCoord);
-                const clampedZ = clamp(pos.z, -maxCoord, maxCoord);
+            // 限制在 2000x2000 戰場安全邊界內（靶場與舊版街道由各自邊界牆約束）
+            if (!this._isFiringRangeMode() && this._normalizeMapId(null) === DEFAULT_WARZONE_MAP_ID) {
+                const groundMod = TacticalWarfare.MapTerrainGround;
+                const bounds = groundMod && typeof groundMod.getPlayBounds === 'function'
+                    ? groundMod.getPlayBounds()
+                    : { minX: -WARZONE_HALF_SIZE + 4, maxX: WARZONE_HALF_SIZE - 4, minZ: -WARZONE_HALF_SIZE + 4, maxZ: WARZONE_HALF_SIZE - 4 };
+                const clampedX = clamp(pos.x, bounds.minX, bounds.maxX);
+                const clampedZ = clamp(pos.z, bounds.minZ, bounds.maxZ);
                 if (clampedX !== pos.x || clampedZ !== pos.z) {
                     pos.x = clampedX;
                     pos.z = clampedZ;
@@ -730,25 +773,29 @@
         }
 
         /**
-         * 全圖三大區塊隨機敵軍出生點採樣器（中央貨櫃樞紐／東側階梯建築群／西側丘陵與地下掩體）
-         * 確保敵軍不會固定在單一地點，並通過 AABB 碰撞箱與玩家安全距離過濾
+         * 全圖三區與地下掩體隧道隨機敵軍出生點採樣器：
+         * 1. 優先讀取 09_map_terrain_ground.js 註冊的三大區塊與地下隧道錨點（保留 y = -4.8 地下高度）
+         * 2. 不足時在 2000x2000 三大幾何分區進行隨機空間拒絕採樣並驗證 AABB 淨空
          */
         _sampleRandomWarzoneSpawns(count, playerPos) {
             const targetCount = Math.max(1, Math.floor(count || 12));
             const out = [];
             const phys = TacticalWarfare.PhysicsCollision;
             const boxes = this._collectCollisionBoxes(phys);
+            const groundMod = TacticalWarfare.MapTerrainGround;
             const pX = playerPos && typeof playerPos.x === 'number' ? playerPos.x : 0;
             const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : 0;
 
-            const isPointClear = (x, y, z) => {
-                // 與玩家保持安全交戰距離（避免貼臉刷怪）
+            const isPointClear = (x, y, z, isTunnelAnchor) => {
                 if (Math.hypot(x - pX, z - pZ) < 32.0) return false;
-                // 與已選出生點保持間距
                 for (let k = 0; k < out.length; k = k + 1) {
                     if (Math.hypot(x - out[k].x, z - out[k].z) < 6.5) return false;
                 }
-                // 檢測是否卡入建築牆體、貨櫃或掩體 AABB 內部
+                if (isTunnelAnchor && groundMod && typeof groundMod.isInsideTunnel === 'function') {
+                    if (!groundMod.isInsideTunnel(x, y + 0.5, z)) {
+                        return false;
+                    }
+                }
                 const feetY = y + 0.12;
                 const headY = y + 1.75;
                 const rad = 0.65;
@@ -762,10 +809,10 @@
                 return true;
             };
 
-            // 1. 優先收集地圖三大模組註冊的隨機候選點位並打亂順序
+            // 1. 收集 09 / 10 / 11 地圖模組註冊的隨機候選點位並打亂順序
             const candidatePool = [];
             const mapModules = [
-                TacticalWarfare.MapTerrainGround,
+                groundMod,
                 TacticalWarfare.MapBuildings,
                 TacticalWarfare.MapPropsCovers
             ];
@@ -782,12 +829,15 @@
                 }
                 if (Array.isArray(pts)) {
                     for (let p = 0; p < pts.length; p = p + 1) {
-                        if (pts[p] && typeof pts[p].x === 'number' && typeof pts[p].z === 'number') {
+                        const rawPt = pts[p];
+                        if (rawPt && typeof rawPt.x === 'number' && typeof rawPt.z === 'number') {
+                            const hintY = typeof rawPt.y === 'number' ? rawPt.y : 0;
+                            const resolvedY = this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z);
                             candidatePool.push({
-                                x: pts[p].x,
-                                y: typeof pts[p].y === 'number' ? pts[p].y : this._resolveWalkableGroundY(pts[p].x, 0, pts[p].z),
-                                z: pts[p].z,
-                                sector: pts[p].sector || 'map_anchor'
+                                x: rawPt.x,
+                                y: resolvedY,
+                                z: rawPt.z,
+                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : 'map_anchor')
                             });
                         }
                     }
@@ -804,17 +854,20 @@
 
             for (let i = 0; i < candidatePool.length && out.length < targetCount; i = i + 1) {
                 const pt = candidatePool[i];
-                const groundY = this._resolveWalkableGroundY(pt.x, pt.y, pt.z);
-                if (isPointClear(pt.x, groundY, pt.z)) {
-                    out.push({ x: pt.x, y: groundY, z: pt.z, sector: pt.sector });
+                const isTunnelAnchor = pt.sector === 'west_underground_tunnel' || pt.y < -1.0;
+                if (isPointClear(pt.x, pt.y, pt.z, isTunnelAnchor)) {
+                    out.push({ x: pt.x, y: pt.y, z: pt.z, sector: pt.sector });
                 }
             }
 
-            // 2. 不足數量時，在 2000x2000 三大幾何區塊中進行隨機空間拒絕採樣
+            // 2. 不足數量時，依據 09 TERRAIN_CONFIG 三大分區 X 軸邊界進行隨機空間拒絕採樣
+            const tCfg = (groundMod && groundMod.TERRAIN_CONFIG) || null;
+            const westMaxX = tCfg ? tCfg.westHillMaxX : -260.0;
+            const eastMinX = tCfg ? tCfg.eastUrbanMinX : 260.0;
             const sectors = [
-                { id: 'central_container_hub', minX: -240, maxX: 240, minZ: -880, maxZ: 880 },
-                { id: 'east_stepped_buildings', minX: 280, maxX: 900, minZ: -860, maxZ: 860 },
-                { id: 'west_hills_bunkers', minX: -900, maxX: -280, minZ: -860, maxZ: 860 }
+                { id: 'central_container_hub', minX: westMaxX + 20, maxX: eastMinX - 20, minZ: -880, maxZ: 880 },
+                { id: 'east_stepped_buildings', minX: eastMinX + 20, maxX: 900, minZ: -860, maxZ: 860 },
+                { id: 'west_hills_bunkers', minX: -900, maxX: westMaxX - 20, minZ: -860, maxZ: 860 }
             ];
 
             let attempts = 0;
@@ -822,7 +875,6 @@
             while (out.length < targetCount && attempts < maxAttempts) {
                 attempts = attempts + 1;
                 const sec = sectors[(out.length + attempts) % sectors.length];
-                // 70% 機率採樣玩家周圍 55m~340m 戰術交戰圈（確保大戰場節奏緊湊），30% 全區隨機巡邏點
                 let rx;
                 let rz;
                 if (Math.random() < 0.70) {
@@ -836,7 +888,7 @@
                 }
 
                 const ry = this._resolveWalkableGroundY(rx, 0, rz);
-                if (isPointClear(rx, ry, rz)) {
+                if (isPointClear(rx, ry, rz, false)) {
                     out.push({ x: rx, y: ry, z: rz, sector: sec.id });
                 }
             }
@@ -1314,6 +1366,9 @@
                     || fallbackPlayerAim;
                 const hasTarget = Boolean(resolvedAimTarget && playerAlive && aiAware);
 
+                const sPos = this._resolveEntityPos(s);
+                const enemyInTunnel = sPos ? this._isEntityInTunnel(sPos.x, sPos.y, sPos.z) : false;
+
                 contextsById.set(s.id, {
                     id: s.id,
                     yaw: yaw,
@@ -1330,6 +1385,7 @@
                     isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
+                    inTunnel: enemyInTunnel,
                     isSprinting: Boolean(isForward && !isCrouching && !isSliding && explicitSprinting && !explicitWalk),
                     isRunning: Boolean(isForward && !isCrouching && !isSliding && explicitRun && !explicitWalk),
                     isWalking: Boolean(isForward && !isCrouching && !isSliding && explicitWalk && !explicitRun),
@@ -1377,11 +1433,10 @@
             if (!bldgMod && !terrainMod && !propsMod) return;
 
             const pbrFactory = this._getPbrTextureFactory();
-            const isRange = this._isFiringRangeMode();
             const rawMapId = GameState && typeof GameState.get === 'function'
                 ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
                 : DEFAULT_WARZONE_MAP_ID;
-            const targetMapId = isRange ? 'firing_range' : (rawMapId || DEFAULT_WARZONE_MAP_ID);
+            const targetMapId = this._normalizeMapId(rawMapId);
 
             const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && bldgMod.currentMapId !== targetMapId);
             const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && terrainMod.currentMapId !== targetMapId);
@@ -1731,7 +1786,7 @@
                 scene.add(this._grenadeGroup);
             }
 
-            // 1. 初始化 07 程序化 PBR 材質工廠（支援既有靶場材質與 2000x2000 戰區大地圖硬表面材質）
+            // 1. 初始化 07 程序化 PBR 材質工廠
             const pbrFactory = this._getPbrTextureFactory();
             if (pbrFactory && typeof pbrFactory.init === 'function' && !pbrFactory.initialized) {
                 const quality = (GameState && typeof GameState.get === 'function')
@@ -1747,16 +1802,29 @@
             }
 
             // 3. 初始化物理碰撞與射線檢測系統
+            const terrainMod = TacticalWarfare.MapTerrainGround || null;
+            const terrainConfig = (terrainMod && terrainMod.TERRAIN_CONFIG) || null;
+            const tunnelLayout = (terrainMod && terrainMod.WEST_TUNNEL_LAYOUT) || null;
+
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function' && !TacticalWarfare.PhysicsCollision.initialized) {
-                TacticalWarfare.PhysicsCollision.init({ scene: scene, mapSize: WARZONE_WORLD_SIZE });
+                TacticalWarfare.PhysicsCollision.init({
+                    scene: scene,
+                    mapSize: WARZONE_WORLD_SIZE,
+                    terrainConfig: terrainConfig,
+                    tunnelLayout: tunnelLayout
+                });
             }
 
-            // 4. 初始化三大核心幾何地圖模組（注入 pbrFactory 與 2000x2000 世界尺度，同時保留 firing_range）
-            if (TacticalWarfare.MapTerrainGround && typeof TacticalWarfare.MapTerrainGround.init === 'function' && !TacticalWarfare.MapTerrainGround.initialized) {
-                TacticalWarfare.MapTerrainGround.init({
+            // 4. 初始化 09 地形高度圖、西側地下混凝土隧道與靶場地坪（同時註冊邊界與隧道 AABB 碰撞）
+            const initialMapId = this._normalizeMapId(
+                opts.mapId || (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID) : DEFAULT_WARZONE_MAP_ID)
+            );
+            if (terrainMod && typeof terrainMod.init === 'function' && !terrainMod.initialized) {
+                terrainMod.init({
                     scene: scene,
                     pbrFactory: pbrFactory,
                     physics: TacticalWarfare.PhysicsCollision,
+                    mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
             }
@@ -1765,8 +1833,9 @@
                 TacticalWarfare.MapBuildings.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     pbrFactory: pbrFactory,
+                    mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
             }
@@ -1775,9 +1844,10 @@
                 TacticalWarfare.MapPropsCovers.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
                     pbrFactory: pbrFactory,
+                    mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
             }
@@ -1793,7 +1863,7 @@
                 TacticalWarfare.MapExplosivesPickups.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     pbrFactory: pbrFactory
                 });
             }
@@ -1810,7 +1880,7 @@
             if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.init === 'function' && !TacticalWarfare.PlayerMovement.initialized) {
                 TacticalWarfare.PlayerMovement.init({
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
                     inputSystem: inputCtrl,
                     camera: camera
@@ -1895,7 +1965,7 @@
             if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.init === 'function' && !TacticalWarfare.AudioFoleyEnv.initialized) {
                 TacticalWarfare.AudioFoleyEnv.init({
                     audioCore: TacticalWarfare.AudioProcedural,
-                    terrain: TacticalWarfare.MapTerrainGround
+                    terrain: terrainMod
                 });
             }
 
@@ -1912,8 +1982,10 @@
             if (TacticalWarfare.EnemyWarzoneLocomotion && typeof TacticalWarfare.EnemyWarzoneLocomotion.init === 'function' && !TacticalWarfare.EnemyWarzoneLocomotion.initialized) {
                 TacticalWarfare.EnemyWarzoneLocomotion.init({
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
+                    terrainConfig: terrainConfig,
+                    tunnelLayout: tunnelLayout,
                     soldierManager: TacticalWarfare.EnemySoldierMesh
                 });
             }
@@ -1924,9 +1996,11 @@
                     locomotion: TacticalWarfare.EnemyWarzoneLocomotion,
                     upperLowerIK: TacticalWarfare.EnemyUpperLowerIK,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers,
+                    terrainConfig: terrainConfig,
+                    tunnelLayout: tunnelLayout,
                     sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos)
                 });
             }
@@ -2012,7 +2086,7 @@
             if (TacticalWarfare.RagdollPhysics && typeof TacticalWarfare.RagdollPhysics.init === 'function' && !TacticalWarfare.RagdollPhysics.initialized) {
                 TacticalWarfare.RagdollPhysics.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     physics: TacticalWarfare.PhysicsCollision
                 });
             }
@@ -2044,10 +2118,12 @@
                 TacticalWarfare.GameModeManager.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     enemyAI: TacticalWarfare.EnemyTacticalAI,
-                    terrain: TacticalWarfare.MapTerrainGround,
+                    terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers,
                     physics: TacticalWarfare.PhysicsCollision,
+                    terrainConfig: terrainConfig,
+                    tunnelLayout: tunnelLayout,
                     sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos),
                     mode: opts.mode || 'wave_survival'
                 });
@@ -2375,10 +2451,13 @@
 
             if (EventBus) {
                 const estFlight = 1.05;
+                const predX = spawnPos.x + velocity.x * estFlight;
+                const predZ = spawnPos.z + velocity.z * estFlight;
+                const predY = this._resolveWalkableGroundY(predX, spawnPos.y, predZ) + 0.1;
                 const predictedLanding = {
-                    x: spawnPos.x + velocity.x * estFlight,
-                    y: 0.1,
-                    z: spawnPos.z + velocity.z * estFlight
+                    x: predX,
+                    y: predY,
+                    z: predZ
                 };
                 const grenadeEvt = Events.GRENADE_THROWN || Events.EXPLOSION_WARNING || 'grenade:thrown';
                 EventBus.emit(grenadeEvt, {
@@ -2533,12 +2612,13 @@
         startCombat(waveNumber, opts) {
             const cfg = opts || {};
             const isFiringRange = Boolean(cfg.isFiringRange);
-            const mapId = cfg.mapId
+            const rawMapId = cfg.mapId
                 || (isFiringRange
                     ? 'firing_range'
                     : (GameState && typeof GameState.get === 'function'
                         ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
                         : DEFAULT_WARZONE_MAP_ID));
+            const mapId = isFiringRange ? 'firing_range' : this._normalizeMapId(rawMapId);
 
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('world', { mapId: mapId }, true);
@@ -2959,14 +3039,24 @@
                     ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
                     : true;
 
+                const pPos = moveRes ? moveRes.position : { x: 0, y: 0, z: 10 };
+                const playerInTunnel = !isFiringRange && pPos
+                    ? this._isEntityInTunnel(pPos.x, pPos.y, pPos.z)
+                    : false;
+
+                if (GameState && typeof GameState.patch === 'function') {
+                    GameState.patch('player', { inTunnel: playerInTunnel }, true);
+                }
+
                 const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere;
                 const isLowLightEnv = Boolean(
+                    playerInTunnel ||
                     (GameState && typeof GameState.get === 'function' && (GameState.get('player.inShadow', false) || GameState.get('world.isNight', false))) ||
                     (atmosMod && (atmosMod.isNight || atmosMod.mode === 'night' || atmosMod.preset === 'night'))
                 );
 
                 const playerCtx = {
-                    position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
+                    position: pPos,
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
                     velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
                     isMoving: syncedMove.isMoving,
@@ -2978,6 +3068,7 @@
                     isAiming: isAiming,
                     isAds: isAiming,
                     isFlashed: this._flashbangTimer > 0,
+                    inTunnel: playerInTunnel,
                     inShadow: isLowLightEnv,
                     lowLight: isLowLightEnv,
                     alive: playerAlive
@@ -3060,6 +3151,7 @@
         MainBootstrapClass: MainBootstrap,
         instance: mainBootstrapInstance,
         DEFAULT_WARZONE_MAP_ID: DEFAULT_WARZONE_MAP_ID,
+        LEGACY_WARZONE_MAP_ID: LEGACY_WARZONE_MAP_ID,
         WARZONE_WORLD_SIZE: WARZONE_WORLD_SIZE
     };
 
