@@ -1,3 +1,14 @@
+/**
+ * ============================================================================
+ * 37_main_bootstrap.js
+ * 主啟動引導與全系統幀循環協調器（Main Bootstrap & Runtime Coordinator）
+ * ============================================================================
+ * 職責：
+ * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞與地圖模組
+ * 2. 完整保留靶場（firing_range）獨立模式，並支援 2000x2000 程式化戰區大地圖
+ * 3. 提供全圖三大區塊隨機敵軍點位採樣與 AABB 避障驗證，對接 GameModeManager
+ * 4. 協調第一人稱武器／手臂、彈道後座力、敵軍戰術 AI、上下半身 IK 與主循環
+ */
 (function (global) {
     'use strict';
 
@@ -9,6 +20,13 @@
     const Events = TacticalWarfare.Events || {};
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
+
+    // 戰區大地圖固定座標系與立體高度邊界（支援西側地下隧道 -40m 至東側高樓/龍門吊 +120m）
+    const DEFAULT_WARZONE_MAP_ID = 'warzone_industrial_2000';
+    const WARZONE_WORLD_SIZE = 2000;
+    const WARZONE_HALF_SIZE = WARZONE_WORLD_SIZE * 0.5;
+    const WORLD_MIN_Y = -40;
+    const WORLD_MAX_Y = 120;
 
     // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 及 30_enemy_tactical_ai.js 完全對齊
     const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.16;
@@ -110,7 +128,7 @@
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
-            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（走路／跑步分離步態＋Gather-First 純橫向戰術併步）
+            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊
             if (lPivot && lPivot.rotation) {
                 lPivot.rotation.z = clamp(lPivot.rotation.z, -0.78, 0.78);
             }
@@ -218,6 +236,10 @@
             this._flashbangPeakAlpha = 0;
         }
 
+        _getPbrTextureFactory() {
+            return TacticalWarfare.PBRTextureFactory || TacticalWarfare.PbrMaterials || null;
+        }
+
         _setLobby3dActive(active, syncWeaponId) {
             const lobby3d = TacticalWarfare.UiLobby3d;
             if (!lobby3d) return;
@@ -315,7 +337,6 @@
                 return;
             }
             const norm = clamp(this._flashbangTimer / Math.max(0.1, this._flashbangDuration), 0, 1);
-            // 前半段維持強致盲，後半段平滑消退
             const alpha = norm > 0.55
                 ? this._flashbangPeakAlpha
                 : this._flashbangPeakAlpha * Math.pow(norm / 0.55, 1.45);
@@ -365,11 +386,49 @@
             return null;
         }
 
+        /**
+         * 查詢指定 (x, y, z) 的有效站立地表／樓板／天橋／地下掩體通道高度
+         */
+        _resolveWalkableGroundY(x, currentY, z) {
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod) {
+                if (typeof bldgMod.getWalkableHeightAt === 'function') {
+                    const bH = bldgMod.getWalkableHeightAt(x, currentY, z);
+                    if (typeof bH === 'number' && !Number.isNaN(bH)) {
+                        return clamp(bH, WORLD_MIN_Y, WORLD_MAX_Y);
+                    }
+                } else if (typeof bldgMod.getFloorHeightAt === 'function') {
+                    const fH = bldgMod.getFloorHeightAt(x, currentY, z);
+                    if (typeof fH === 'number' && !Number.isNaN(fH)) {
+                        return clamp(fH, WORLD_MIN_Y, WORLD_MAX_Y);
+                    }
+                }
+            }
+
+            const groundMod = TacticalWarfare.MapTerrainGround;
+            if (groundMod) {
+                if (typeof groundMod.getSurfaceHeightAt === 'function') {
+                    const sH = groundMod.getSurfaceHeightAt(x, currentY, z);
+                    if (typeof sH === 'number' && !Number.isNaN(sH)) {
+                        return clamp(sH, WORLD_MIN_Y, WORLD_MAX_Y);
+                    }
+                }
+                if (typeof groundMod.getHeightAt === 'function') {
+                    const h = groundMod.getHeightAt(x, z);
+                    if (typeof h === 'number' && !Number.isNaN(h)) {
+                        return clamp(h, WORLD_MIN_Y, WORLD_MAX_Y);
+                    }
+                }
+            }
+
+            return 0;
+        }
+
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
             const nextX = pos.x;
             const nextY = typeof pos.y === 'number' && !Number.isNaN(pos.y)
-                ? clamp(pos.y, -15, 15)
+                ? clamp(pos.y, WORLD_MIN_Y, WORLD_MAX_Y)
                 : (soldier.position && typeof soldier.position.y === 'number' ? soldier.position.y : 0);
             const nextZ = pos.z;
 
@@ -437,7 +496,7 @@
                         targetPos.x = pos.x;
                         targetPos.z = pos.z;
                         if (typeof pos.y === 'number' && !Number.isNaN(pos.y)) {
-                            targetPos.y = clamp(pos.y, -15, 15);
+                            targetPos.y = clamp(pos.y, WORLD_MIN_Y, WORLD_MAX_Y);
                         }
                     }
                 }
@@ -459,8 +518,8 @@
                     boxes.push({
                         minX: b.minX,
                         maxX: b.maxX,
-                        minY: typeof b.minY === 'number' ? b.minY : -10,
-                        maxY: typeof b.maxY === 'number' ? b.maxY : 50,
+                        minY: typeof b.minY === 'number' ? b.minY : WORLD_MIN_Y,
+                        maxY: typeof b.maxY === 'number' ? b.maxY : WORLD_MAX_Y,
                         minZ: b.minZ,
                         maxZ: b.maxZ
                     });
@@ -552,7 +611,7 @@
             for (let pass = 0; pass < 2; pass = pass + 1) {
                 for (let i = 0; i < boxes.length; i = i + 1) {
                     const b = boxes[i];
-                    if (topY < b.minY || feetY > b.maxY) continue;
+                    if (topY <= b.minY + 0.08 || feetY >= b.maxY - 0.08) continue;
 
                     const closestX = clamp(pos.x, b.minX, b.maxX);
                     const closestZ = clamp(pos.z, b.minZ, b.maxZ);
@@ -615,6 +674,18 @@
             let adjusted = false;
             const charHeight = height || 1.72;
 
+            // 限制在 2000x2000 戰場安全邊界內（靶場有自身圍牆）
+            if (!this._isFiringRangeMode()) {
+                const maxCoord = WARZONE_HALF_SIZE - 2.0;
+                const clampedX = clamp(pos.x, -maxCoord, maxCoord);
+                const clampedZ = clamp(pos.z, -maxCoord, maxCoord);
+                if (clampedX !== pos.x || clampedZ !== pos.z) {
+                    pos.x = clampedX;
+                    pos.z = clampedZ;
+                    adjusted = true;
+                }
+            }
+
             if (phys) {
                 if (typeof phys.resolveCircleObstacles === 'function') {
                     const res = phys.resolveCircleObstacles(pos, radius, vel, charHeight);
@@ -648,20 +719,129 @@
                 adjusted = true;
             }
 
-            const groundMod = TacticalWarfare.MapTerrainGround;
-            let gy = 0;
-            if (groundMod && typeof groundMod.getHeightAt === 'function') {
-                const h = groundMod.getHeightAt(pos.x, pos.z);
-                if (typeof h === 'number' && !Number.isNaN(h) && Math.abs(h) < 15) {
-                    gy = h;
-                }
-            }
+            const curY = typeof pos.y === 'number' && !Number.isNaN(pos.y) ? pos.y : 0;
+            const gy = this._resolveWalkableGroundY(pos.x, curY, pos.z);
             if (typeof pos.y !== 'number' || Number.isNaN(pos.y) || Math.abs(pos.y - gy) > 0.05) {
                 pos.y = gy;
                 adjusted = true;
             }
 
             return adjusted;
+        }
+
+        /**
+         * 全圖三大區塊隨機敵軍出生點採樣器（中央貨櫃樞紐／東側階梯建築群／西側丘陵與地下掩體）
+         * 確保敵軍不會固定在單一地點，並通過 AABB 碰撞箱與玩家安全距離過濾
+         */
+        _sampleRandomWarzoneSpawns(count, playerPos) {
+            const targetCount = Math.max(1, Math.floor(count || 12));
+            const out = [];
+            const phys = TacticalWarfare.PhysicsCollision;
+            const boxes = this._collectCollisionBoxes(phys);
+            const pX = playerPos && typeof playerPos.x === 'number' ? playerPos.x : 0;
+            const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : 0;
+
+            const isPointClear = (x, y, z) => {
+                // 與玩家保持安全交戰距離（避免貼臉刷怪）
+                if (Math.hypot(x - pX, z - pZ) < 32.0) return false;
+                // 與已選出生點保持間距
+                for (let k = 0; k < out.length; k = k + 1) {
+                    if (Math.hypot(x - out[k].x, z - out[k].z) < 6.5) return false;
+                }
+                // 檢測是否卡入建築牆體、貨櫃或掩體 AABB 內部
+                const feetY = y + 0.12;
+                const headY = y + 1.75;
+                const rad = 0.65;
+                for (let i = 0; i < boxes.length; i = i + 1) {
+                    const b = boxes[i];
+                    if (headY <= b.minY || feetY >= b.maxY) continue;
+                    if (x + rad > b.minX && x - rad < b.maxX && z + rad > b.minZ && z - rad < b.maxZ) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+
+            // 1. 優先收集地圖三大模組註冊的隨機候選點位並打亂順序
+            const candidatePool = [];
+            const mapModules = [
+                TacticalWarfare.MapTerrainGround,
+                TacticalWarfare.MapBuildings,
+                TacticalWarfare.MapPropsCovers
+            ];
+            for (let m = 0; m < mapModules.length; m = m + 1) {
+                const mod = mapModules[m];
+                if (!mod) continue;
+                let pts = null;
+                if (typeof mod.getRandomSpawnPoints === 'function') {
+                    pts = mod.getRandomSpawnPoints(targetCount * 2, playerPos);
+                } else if (typeof mod.getSpawnPoints === 'function') {
+                    pts = mod.getSpawnPoints();
+                } else if (Array.isArray(mod.spawnPoints)) {
+                    pts = mod.spawnPoints;
+                }
+                if (Array.isArray(pts)) {
+                    for (let p = 0; p < pts.length; p = p + 1) {
+                        if (pts[p] && typeof pts[p].x === 'number' && typeof pts[p].z === 'number') {
+                            candidatePool.push({
+                                x: pts[p].x,
+                                y: typeof pts[p].y === 'number' ? pts[p].y : this._resolveWalkableGroundY(pts[p].x, 0, pts[p].z),
+                                z: pts[p].z,
+                                sector: pts[p].sector || 'map_anchor'
+                            });
+                        }
+                    }
+                }
+            }
+
+            // Fisher-Yates 洗牌打亂候選點
+            for (let i = candidatePool.length - 1; i > 0; i = i - 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = candidatePool[i];
+                candidatePool[i] = candidatePool[j];
+                candidatePool[j] = tmp;
+            }
+
+            for (let i = 0; i < candidatePool.length && out.length < targetCount; i = i + 1) {
+                const pt = candidatePool[i];
+                const groundY = this._resolveWalkableGroundY(pt.x, pt.y, pt.z);
+                if (isPointClear(pt.x, groundY, pt.z)) {
+                    out.push({ x: pt.x, y: groundY, z: pt.z, sector: pt.sector });
+                }
+            }
+
+            // 2. 不足數量時，在 2000x2000 三大幾何區塊中進行隨機空間拒絕採樣
+            const sectors = [
+                { id: 'central_container_hub', minX: -240, maxX: 240, minZ: -880, maxZ: 880 },
+                { id: 'east_stepped_buildings', minX: 280, maxX: 900, minZ: -860, maxZ: 860 },
+                { id: 'west_hills_bunkers', minX: -900, maxX: -280, minZ: -860, maxZ: 860 }
+            ];
+
+            let attempts = 0;
+            const maxAttempts = targetCount * 35;
+            while (out.length < targetCount && attempts < maxAttempts) {
+                attempts = attempts + 1;
+                const sec = sectors[(out.length + attempts) % sectors.length];
+                // 70% 機率採樣玩家周圍 55m~340m 戰術交戰圈（確保大戰場節奏緊湊），30% 全區隨機巡邏點
+                let rx;
+                let rz;
+                if (Math.random() < 0.70) {
+                    const ang = Math.random() * Math.PI * 2;
+                    const dist = 55 + Math.random() * 285;
+                    rx = clamp(pX + Math.cos(ang) * dist, -WARZONE_HALF_SIZE + 40, WARZONE_HALF_SIZE - 40);
+                    rz = clamp(pZ + Math.sin(ang) * dist, -WARZONE_HALF_SIZE + 40, WARZONE_HALF_SIZE - 40);
+                } else {
+                    rx = sec.minX + Math.random() * (sec.maxX - sec.minX);
+                    rz = sec.minZ + Math.random() * (sec.maxZ - sec.minZ);
+                }
+
+                const ry = this._resolveWalkableGroundY(rx, 0, rz);
+                if (isPointClear(rx, ry, rz)) {
+                    out.push({ x: rx, y: ry, z: rz, sector: sec.id });
+                }
+            }
+
+            return out;
         }
 
         _resolveCharacterEntityCollisions(moveRes) {
@@ -806,7 +986,7 @@
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
 
-            // 1. 先讓新版戰術 AI 依多層級視野/聲學感知更新小隊分工、掩體探頭/盲射、投擲物與位移
+            // 1. 先讓戰術 AI 依多層級視野/聲學感知更新小隊分工、掩體探頭/盲射、投擲物與位移
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
@@ -934,7 +1114,7 @@
                 meshMgr.update(dt);
             }
 
-            // 4. 更新上下半身 IK 瞄準、重心轉移與 MW19 鎖地式戰術橫移步態
+            // 4. 更新上下半身 IK 瞄準、重心轉移與鎖地式戰術橫移步態
             this._updateEnemyUpperLowerIK(dt, playerCtx);
 
             // 5. 解析角色與環境/彼此碰撞並回寫矩陣
@@ -1129,7 +1309,6 @@
                     )
                     : true;
 
-                // 優先使用 30 號模組計算出的精準瞄準點（直接視線瞄準玩家頭部，失視線時瞄準 LKP 壓制點）
                 const resolvedAimTarget = (aiState && aiState.aimTarget)
                     || (aiAgent && aiAgent.aimTarget)
                     || fallbackPlayerAim;
@@ -1197,11 +1376,12 @@
             const propsMod = TacticalWarfare.MapPropsCovers;
             if (!bldgMod && !terrainMod && !propsMod) return;
 
+            const pbrFactory = this._getPbrTextureFactory();
             const isRange = this._isFiringRangeMode();
             const rawMapId = GameState && typeof GameState.get === 'function'
-                ? GameState.get('world.mapId', 'warzone_ruined_street')
-                : 'warzone_ruined_street';
-            const targetMapId = isRange ? 'firing_range' : (rawMapId || 'warzone_ruined_street');
+                ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
+                : DEFAULT_WARZONE_MAP_ID;
+            const targetMapId = isRange ? 'firing_range' : (rawMapId || DEFAULT_WARZONE_MAP_ID);
 
             const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && bldgMod.currentMapId !== targetMapId);
             const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && terrainMod.currentMapId !== targetMapId);
@@ -1209,13 +1389,13 @@
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
-                    terrainMod.setMap(targetMapId);
+                    terrainMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId);
+                    bldgMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
-                    propsMod.setMap(targetMapId);
+                    propsMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
             }
         }
@@ -1551,27 +1731,43 @@
                 scene.add(this._grenadeGroup);
             }
 
-            if (TacticalWarfare.PbrMaterials && typeof TacticalWarfare.PbrMaterials.init === 'function' && !TacticalWarfare.PbrMaterials.initialized) {
-                TacticalWarfare.PbrMaterials.init({ scene: scene });
+            // 1. 初始化 07 程序化 PBR 材質工廠（支援既有靶場材質與 2000x2000 戰區大地圖硬表面材質）
+            const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && typeof pbrFactory.init === 'function' && !pbrFactory.initialized) {
+                const quality = (GameState && typeof GameState.get === 'function')
+                    ? GameState.get('settings.graphicsQuality', 'high')
+                    : 'high';
+                pbrFactory.init({ scene: scene, quality: quality });
             }
 
-            if (TacticalWarfare.AtmosphereLighting && typeof TacticalWarfare.AtmosphereLighting.init === 'function' && !TacticalWarfare.AtmosphereLighting.initialized) {
-                TacticalWarfare.AtmosphereLighting.init({ scene: scene });
+            // 2. 初始化大氣光影與距離霧效（Fog）
+            const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
+            if (atmosMod && typeof atmosMod.init === 'function' && !atmosMod.initialized) {
+                atmosMod.init({ scene: scene, mapSize: WARZONE_WORLD_SIZE });
             }
 
+            // 3. 初始化物理碰撞與射線檢測系統
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function' && !TacticalWarfare.PhysicsCollision.initialized) {
-                TacticalWarfare.PhysicsCollision.init({ scene: scene });
+                TacticalWarfare.PhysicsCollision.init({ scene: scene, mapSize: WARZONE_WORLD_SIZE });
             }
 
+            // 4. 初始化三大核心幾何地圖模組（注入 pbrFactory 與 2000x2000 世界尺度，同時保留 firing_range）
             if (TacticalWarfare.MapTerrainGround && typeof TacticalWarfare.MapTerrainGround.init === 'function' && !TacticalWarfare.MapTerrainGround.initialized) {
-                TacticalWarfare.MapTerrainGround.init({ scene: scene });
+                TacticalWarfare.MapTerrainGround.init({
+                    scene: scene,
+                    pbrFactory: pbrFactory,
+                    physics: TacticalWarfare.PhysicsCollision,
+                    mapSize: WARZONE_WORLD_SIZE
+                });
             }
 
             if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
                 TacticalWarfare.MapBuildings.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround
+                    terrain: TacticalWarfare.MapTerrainGround,
+                    pbrFactory: pbrFactory,
+                    mapSize: WARZONE_WORLD_SIZE
                 });
             }
 
@@ -1579,7 +1775,17 @@
                 TacticalWarfare.MapPropsCovers.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround
+                    terrain: TacticalWarfare.MapTerrainGround,
+                    buildings: TacticalWarfare.MapBuildings,
+                    pbrFactory: pbrFactory,
+                    mapSize: WARZONE_WORLD_SIZE
+                });
+            }
+
+            if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
+                TacticalWarfare.DecalsBulletHoles.init({
+                    scene: scene,
+                    pbrFactory: pbrFactory
                 });
             }
 
@@ -1587,7 +1793,8 @@
                 TacticalWarfare.MapExplosivesPickups.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    terrain: TacticalWarfare.MapTerrainGround
+                    terrain: TacticalWarfare.MapTerrainGround,
+                    pbrFactory: pbrFactory
                 });
             }
 
@@ -1604,6 +1811,7 @@
                 TacticalWarfare.PlayerMovement.init({
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: TacticalWarfare.MapTerrainGround,
+                    buildings: TacticalWarfare.MapBuildings,
                     inputSystem: inputCtrl,
                     camera: camera
                 });
@@ -1705,6 +1913,7 @@
                 TacticalWarfare.EnemyWarzoneLocomotion.init({
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: TacticalWarfare.MapTerrainGround,
+                    buildings: TacticalWarfare.MapBuildings,
                     soldierManager: TacticalWarfare.EnemySoldierMesh
                 });
             }
@@ -1714,7 +1923,11 @@
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     locomotion: TacticalWarfare.EnemyWarzoneLocomotion,
                     upperLowerIK: TacticalWarfare.EnemyUpperLowerIK,
-                    physics: TacticalWarfare.PhysicsCollision
+                    physics: TacticalWarfare.PhysicsCollision,
+                    terrain: TacticalWarfare.MapTerrainGround,
+                    buildings: TacticalWarfare.MapBuildings,
+                    propsCovers: TacticalWarfare.MapPropsCovers,
+                    sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos)
                 });
             }
 
@@ -1832,6 +2045,10 @@
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     enemyAI: TacticalWarfare.EnemyTacticalAI,
                     terrain: TacticalWarfare.MapTerrainGround,
+                    buildings: TacticalWarfare.MapBuildings,
+                    propsCovers: TacticalWarfare.MapPropsCovers,
+                    physics: TacticalWarfare.PhysicsCollision,
+                    sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos),
                     mode: opts.mode || 'wave_survival'
                 });
             }
@@ -1891,7 +2108,6 @@
                                 optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
                             }
 
-                            // 確保 30 號戰術 AI 必定收到玩家開火位置與方向以計算聲學感知與子彈壓制
                             const aiMod = TacticalWarfare.EnemyTacticalAI;
                             if (aiMod && !this._isFiringRangeMode()) {
                                 const resolvedView = this._resolveSceneAndCamera();
@@ -1930,7 +2146,6 @@
                 );
             }
 
-            // 監聽敵軍投擲震撼閃光彈致盲玩家（30 號模組發出 player:flashed）
             const flashEvents = [
                 Events.PLAYER_FLASHED,
                 Events.FLASHBANG_DETONATED,
@@ -1948,7 +2163,6 @@
                 );
             }
 
-            // 監聽敵軍小隊無線電戰術喊話事件（對齊 30 號模組 TACTICAL_RADIO_CALLOUT / enemy:radio_callout）
             const radioEvents = Array.from(new Set([
                 Events.TACTICAL_RADIO_CALLOUT,
                 Events.ENEMY_RADIO,
@@ -1978,7 +2192,6 @@
                 );
             }
 
-            // 監聽敵軍戰術肢體手勢事件（對齊 30 號模組 TACTICAL_HAND_SIGNAL / enemy:hand_signal）
             const handSignalEvents = Array.from(new Set([
                 Events.TACTICAL_HAND_SIGNAL,
                 'enemy:hand_signal'
@@ -2004,7 +2217,6 @@
                 );
             }
 
-            // 備援：若 27 尚未初始化而錯過 ENEMY_HIT，確保受擊硬直仍可觸發
             if (Events.ENEMY_HIT) {
                 this._unsubscribers.push(
                     EventBus.on(Events.ENEMY_HIT, (payload) => {
@@ -2161,7 +2373,6 @@
                 fuse: fuseTime
             });
 
-            // 通知 30 號戰術 AI 手榴彈已投出與預估落點，觸發敵軍戰術翻滾閃避與危險區迴避
             if (EventBus) {
                 const estFlight = 1.05;
                 const predictedLanding = {
@@ -2185,7 +2396,6 @@
             }
             if (!this._activeGrenades.length) return;
 
-            const groundMod = TacticalWarfare.MapTerrainGround;
             const remaining = [];
 
             for (let i = 0; i < this._activeGrenades.length; i = i + 1) {
@@ -2196,10 +2406,8 @@
                 g.pos.y += g.vel.y * dt;
                 g.pos.z += g.vel.z * dt;
 
-                const groundY = groundMod && typeof groundMod.getHeightAt === 'function'
-                    ? groundMod.getHeightAt(g.pos.x, g.pos.z)
-                    : 0;
-                const floorY = (typeof groundY === 'number' ? groundY : 0) + 0.085;
+                const groundY = this._resolveWalkableGroundY(g.pos.x, g.pos.y, g.pos.z);
+                const floorY = groundY + 0.085;
 
                 if (g.pos.y <= floorY) {
                     g.pos.y = floorY;
@@ -2237,7 +2445,6 @@
                 TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, blastRadius);
             }
 
-            // 必定廣播 EXPLOSION 事件，讓 30 號模組統一計算爆炸衰減傷害、聲學警戒與危險區（避免雙重扣血）
             if (EventBus && Events.EXPLOSION) {
                 EventBus.emit(Events.EXPLOSION, {
                     position: { x: pos.x, y: pos.y, z: pos.z },
@@ -2255,7 +2462,6 @@
 
             if (this._isFiringRangeMode()) return;
 
-            // 若 30 號 AI 模組未啟用，才使用後備迴圈直接結算士兵傷害
             const aiMod = TacticalWarfare.EnemyTacticalAI;
             if (!aiMod || !aiMod.initialized) {
                 const meshMgr = TacticalWarfare.EnemySoldierMesh;
@@ -2328,7 +2534,11 @@
             const cfg = opts || {};
             const isFiringRange = Boolean(cfg.isFiringRange);
             const mapId = cfg.mapId
-                || (isFiringRange ? 'firing_range' : (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', 'warzone_ruined_street') : 'warzone_ruined_street'));
+                || (isFiringRange
+                    ? 'firing_range'
+                    : (GameState && typeof GameState.get === 'function'
+                        ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
+                        : DEFAULT_WARZONE_MAP_ID));
 
             if (GameState && typeof GameState.patch === 'function') {
                 GameState.patch('world', { mapId: mapId }, true);
@@ -2400,7 +2610,15 @@
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 clearEnemyIKStates();
                 this._legBaselineBySoldier.clear();
-                TacticalWarfare.GameModeManager.startMatch(waveNumber || 1);
+                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || { x: 0, y: 0, z: 0 };
+                const randomSpawns = this._sampleRandomWarzoneSpawns(24, playerPos);
+                if (typeof TacticalWarfare.GameModeManager.setSpawnPoints === 'function') {
+                    TacticalWarfare.GameModeManager.setSpawnPoints(randomSpawns);
+                }
+                TacticalWarfare.GameModeManager.startMatch(waveNumber || 1, {
+                    spawnPoints: randomSpawns,
+                    sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos || playerPos)
+                });
             }
 
             if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.setVisible === 'function') {
@@ -2741,13 +2959,12 @@
                     ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
                     : true;
 
-                const atmosMod = TacticalWarfare.AtmosphereLighting;
+                const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere;
                 const isLowLightEnv = Boolean(
                     (GameState && typeof GameState.get === 'function' && (GameState.get('player.inShadow', false) || GameState.get('world.isNight', false))) ||
                     (atmosMod && (atmosMod.isNight || atmosMod.mode === 'night' || atmosMod.preset === 'night'))
                 );
 
-                // 完整傳遞玩家姿態、移動、瞄準、致盲、衝刺聲學與光影隱蔽參數給新版 30 號戰術 AI
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
@@ -2770,7 +2987,7 @@
                     this._updateEnemySimulation(dt, playerCtx, moveRes);
 
                     if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
-                        TacticalWarfare.GameModeManager.update(dt);
+                        TacticalWarfare.GameModeManager.update(dt, playerCtx);
                     }
                 }
 
@@ -2802,8 +3019,9 @@
                 TacticalWarfare.MapExplosivesPickups.update(dt, pPos);
             }
 
-            if (TacticalWarfare.AtmosphereLighting && typeof TacticalWarfare.AtmosphereLighting.update === 'function') {
-                TacticalWarfare.AtmosphereLighting.update(dt);
+            const activeAtmos = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere;
+            if (activeAtmos && typeof activeAtmos.update === 'function') {
+                activeAtmos.update(dt);
             }
 
             if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.update === 'function') {
@@ -2840,7 +3058,9 @@
 
     const moduleExport = {
         MainBootstrapClass: MainBootstrap,
-        instance: mainBootstrapInstance
+        instance: mainBootstrapInstance,
+        DEFAULT_WARZONE_MAP_ID: DEFAULT_WARZONE_MAP_ID,
+        WARZONE_WORLD_SIZE: WARZONE_WORLD_SIZE
     };
 
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
