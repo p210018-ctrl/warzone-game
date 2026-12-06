@@ -5,9 +5,13 @@
  * ============================================================================
  * 職責：
  * 1. 使用離屏 HTML5 Canvas 即時生成無縫 PBR 紋理（Color Map / Roughness Map / Bump Map）
- * 2. 提供水泥地面、戰術牆面、金屬貨櫃、木箱、泥土、迷彩布料與彈孔／爆裂貼花紋理
- * 3. 建立並快取 MeshStandardMaterial 與彈孔貼花材質，避免重複建立貼圖緩衝區
- * 4. 支援依畫質設定調整貼圖解析度，並提供 dispose() 釋放 GPU 資源
+ * 2. 完整保留既有靶場與基礎戰術材質（concrete / floor_concrete / metal_container 等）
+ * 3. 新增 2000x2000 戰區大地圖專屬硬表面 PBR 材質：
+ *    - 生鏽波紋金屬（支援 InstancedMesh 貨櫃動態著色與高架龍門吊）
+ *    - 粗粒瀝青與道路標線（中央物流樞紐與戰術通道）
+ *    - 現代模組化建築立面（混凝土橫樑＋低粗糙度玻璃窗格）
+ *    - 地下掩體混凝土、戰術沙包織物、丘陵荒地地表
+ * 4. 建立並快取 MeshStandardMaterial 與彈孔貼花材質，避免重複建立貼圖緩衝區
  */
 (function (global) {
     'use strict';
@@ -31,6 +35,7 @@
     });
 
     const MATERIAL_PRESETS = Object.freeze({
+        // ================= [保留：既有靶場與基礎戰術材質] =================
         concrete: {
             kind: 'concrete',
             colorHex: 0x697078,
@@ -110,6 +115,89 @@
             metalness: 0.82,
             bumpScale: 0.02,
             repeat: { x: 1, y: 1 }
+        },
+
+        // ================= [新增：戰區大地圖硬表面寫實材質] =================
+        // 1. 中央物流樞紐：InstancedMesh 貨櫃專用（純白底色供 setColorAt 精準混色）
+        metal_container_instanced: {
+            kind: 'rusted_metal',
+            colorHex: 0xffffff,
+            roughness: 0.52,
+            metalness: 0.72,
+            bumpScale: 0.035,
+            repeat: { x: 1, y: 1 }
+        },
+        // 2. 生鏽波紋金屬（廢棄油罐、工業棚架、貨櫃破損面）
+        metal_rusted: {
+            kind: 'rusted_metal',
+            colorHex: 0x8f7d72,
+            roughness: 0.68,
+            metalness: 0.60,
+            bumpScale: 0.038,
+            repeat: { x: 1, y: 1 }
+        },
+        // 3. 高架龍門吊結構鋼材（工業警示赭黃鋼骨）
+        gantry_steel: {
+            kind: 'rusted_metal',
+            colorHex: 0xb87828,
+            roughness: 0.48,
+            metalness: 0.76,
+            bumpScale: 0.03,
+            repeat: { x: 1, y: 2 }
+        },
+        // 4. 瀝青廣場／路口無標線鋪面
+        asphalt: {
+            kind: 'asphalt',
+            colorHex: 0x3c4147,
+            roughness: 0.90,
+            metalness: 0.05,
+            bumpScale: 0.035,
+            repeat: { x: 24, y: 24 }
+        },
+        // 5. 瀝青戰術主幹道（附帶道路雙向虛線與邊線標記）
+        asphalt_road: {
+            kind: 'asphalt_road',
+            colorHex: 0x43484f,
+            roughness: 0.88,
+            metalness: 0.06,
+            bumpScale: 0.035,
+            repeat: { x: 1, y: 32 }
+        },
+        // 6. 東側現代階梯建築外牆（預製混凝土＋低粗糙度反光玻璃窗格）
+        building_facade: {
+            kind: 'building_facade',
+            colorHex: 0xcbd3dc,
+            roughness: 0.56,
+            metalness: 0.36,
+            bumpScale: 0.03,
+            repeat: { x: 2, y: 1 }
+        },
+        // 7. 西側地下混凝土掩體通道內壁
+        concrete_tunnel: {
+            kind: 'concrete',
+            colorHex: 0x454b52,
+            roughness: 0.86,
+            metalness: 0.10,
+            bumpScale: 0.05,
+            repeat: { x: 4, y: 2 }
+        },
+        // 8. 西側防線戰術沙包牆
+        sandbag: {
+            kind: 'sandbag',
+            colorHex: 0x9c8c72,
+            roughness: 0.93,
+            metalness: 0.02,
+            bumpScale: 0.045,
+            repeat: { x: 2, y: 1 }
+        },
+        // 9. 西側高度圖丘陵地表（冷峻低飽和度工業荒地草礫）
+        terrain_hill: {
+            kind: 'terrain_hill',
+            colorHex: 0x5d6457,
+            roughness: 0.95,
+            metalness: 0.02,
+            bumpScale: 0.06,
+            repeat: { x: 48, y: 48 }
         }
     });
 
@@ -221,7 +309,7 @@
                 cCtx.stroke();
                 bCtx.stroke();
             }
-        } else if (kind === 'metal') {
+        } else if (kind === 'metal' || kind === 'rusted_metal') {
             // 貨櫃波浪／拉絲金屬條紋
             const ribCount = 12;
             const ribWidth = size / ribCount;
@@ -266,6 +354,250 @@
                 rCtx.moveTo(sx, sy);
                 rCtx.lineTo(ex, ey);
                 rCtx.stroke();
+            }
+
+            // 生鏽金屬額外繪製氧化鏽蝕斑塊與高粗糙度風化層
+            if (kind === 'rusted_metal') {
+                // 底部與邊緣積水鏽帶
+                const edgeGrad = cCtx.createLinearGradient(0, size * 0.72, 0, size);
+                edgeGrad.addColorStop(0, 'rgba(122, 58, 28, 0)');
+                edgeGrad.addColorStop(1, 'rgba(98, 44, 20, 0.45)');
+                cCtx.fillStyle = edgeGrad;
+                cCtx.fillRect(0, size * 0.72, size, size * 0.28);
+
+                for (let r = 0; r < 22; r = r + 1) {
+                    const rx = rand() * size;
+                    const ry = rand() * size;
+                    const rad = 6 + rand() * (size * 0.08);
+                    const rustGrad = cCtx.createRadialGradient(rx, ry, rad * 0.1, rx, ry, rad);
+                    rustGrad.addColorStop(0, 'rgba(116, 52, 24, 0.52)');
+                    rustGrad.addColorStop(0.6, 'rgba(145, 68, 30, 0.28)');
+                    rustGrad.addColorStop(1, 'rgba(145, 68, 30, 0)');
+                    cCtx.fillStyle = rustGrad;
+                    cCtx.beginPath();
+                    cCtx.arc(rx, ry, rad, 0, Math.PI * 2);
+                    cCtx.fill();
+
+                    // 鏽斑區域粗糙度顯著提高（啞光）
+                    rCtx.fillStyle = 'rgba(232, 232, 232, 0.65)';
+                    rCtx.beginPath();
+                    rCtx.arc(rx, ry, rad * 0.85, 0, Math.PI * 2);
+                    rCtx.fill();
+
+                    // 鏽蝕點狀凹坑
+                    bCtx.fillStyle = 'rgba(42, 42, 42, 0.55)';
+                    bCtx.beginPath();
+                    bCtx.arc(rx, ry, rad * 0.5, 0, Math.PI * 2);
+                    bCtx.fill();
+                }
+            }
+        } else if (kind === 'asphalt' || kind === 'asphalt_road') {
+            // 粗粒瀝青路面基底與礦石骨料噪點
+            cCtx.fillStyle = '#9a9ea4';
+            cCtx.fillRect(0, 0, size, size);
+
+            rCtx.fillStyle = '#dedede';
+            rCtx.fillRect(0, 0, size, size);
+
+            const aggCount = Math.floor(size * size * 0.14);
+            for (let i = 0; i < aggCount; i = i + 1) {
+                const x = Math.floor(rand() * size);
+                const y = Math.floor(rand() * size);
+                const r = 1 + Math.floor(rand() * 2);
+                const tone = 115 + Math.floor(rand() * 95);
+                cCtx.fillStyle = 'rgba(' + tone + ',' + tone + ',' + (tone + 4) + ',0.42)';
+                cCtx.fillRect(x, y, r, r);
+
+                const bTone = 85 + Math.floor(rand() * 86);
+                bCtx.fillStyle = 'rgba(' + bTone + ',' + bTone + ',' + bTone + ',0.55)';
+                bCtx.fillRect(x, y, r, r);
+            }
+
+            // 輪胎壓痕（低粗糙度微反光帶）
+            const trackOffsets = [size * 0.28, size * 0.72];
+            for (let t = 0; t < trackOffsets.length; t = t + 1) {
+                const tx = trackOffsets[t];
+                const trackGrad = cCtx.createLinearGradient(tx - size * 0.08, 0, tx + size * 0.08, 0);
+                trackGrad.addColorStop(0, 'rgba(30, 32, 36, 0)');
+                trackGrad.addColorStop(0.5, 'rgba(30, 32, 36, 0.22)');
+                trackGrad.addColorStop(1, 'rgba(30, 32, 36, 0)');
+                cCtx.fillStyle = trackGrad;
+                cCtx.fillRect(tx - size * 0.08, 0, size * 0.16, size);
+
+                rCtx.fillStyle = 'rgba(130, 130, 130, 0.25)';
+                rCtx.fillRect(tx - size * 0.06, 0, size * 0.12, size);
+            }
+
+            // 道路標線（左右白色邊線＋中央工業黃虛線）
+            if (kind === 'asphalt_road') {
+                const edgeMargin = Math.floor(size * 0.06);
+                const lineW = Math.max(3, Math.floor(size * 0.022));
+
+                // 兩側實線
+                cCtx.fillStyle = 'rgba(232, 236, 240, 0.82)';
+                cCtx.fillRect(edgeMargin, 0, lineW, size);
+                cCtx.fillRect(size - edgeMargin - lineW, 0, lineW, size);
+
+                // 中央雙虛線
+                const dashH = Math.floor(size * 0.28);
+                const dashGap = Math.floor(size * 0.22);
+                const centerW = Math.max(3, Math.floor(size * 0.02));
+                cCtx.fillStyle = 'rgba(235, 182, 42, 0.88)';
+                for (let y = Math.floor(dashGap * 0.5); y < size; y = y + dashH + dashGap) {
+                    cCtx.fillRect(Math.floor(size * 0.5 - centerW * 1.4), y, centerW, dashH);
+                    cCtx.fillRect(Math.floor(size * 0.5 + centerW * 0.4), y, centerW, dashH);
+                }
+
+                // 標線油漆刮損噪點（維持硬表面寫實感）
+                for (let w = 0; w < 90; w = w + 1) {
+                    const wx = rand() * size;
+                    const wy = rand() * size;
+                    const wr = 2 + rand() * 5;
+                    cCtx.fillStyle = 'rgba(145, 150, 156, 0.45)';
+                    cCtx.fillRect(wx, wy, wr, wr);
+                }
+            }
+        } else if (kind === 'building_facade') {
+            // 現代階梯式建築立面：預製混凝土橫樑＋低粗糙度反光玻璃窗格
+            cCtx.fillStyle = '#aeb6bf';
+            cCtx.fillRect(0, 0, size, size);
+            rCtx.fillStyle = '#d6d6d6';
+            rCtx.fillRect(0, 0, size, size);
+
+            // 混凝土細顆粒
+            const speckCount = Math.floor(size * size * 0.04);
+            for (let i = 0; i < speckCount; i = i + 1) {
+                const x = Math.floor(rand() * size);
+                const y = Math.floor(rand() * size);
+                const v = 155 + Math.floor(rand() * 50);
+                cCtx.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.32)';
+                cCtx.fillRect(x, y, 2, 2);
+            }
+
+            const cols = 4;
+            const rows = 2;
+            const cellW = size / cols;
+            const cellH = size / rows;
+            const padX = Math.floor(cellW * 0.14);
+            const padTop = Math.floor(cellH * 0.18);
+            const padBot = Math.floor(cellH * 0.24);
+
+            for (let row = 0; row < rows; row = row + 1) {
+                for (let col = 0; col < cols; col = col + 1) {
+                    const wx = col * cellW + padX;
+                    const wy = row * cellH + padTop;
+                    const ww = cellW - padX * 2;
+                    const wh = cellH - padTop - padBot;
+
+                    // 窗框凹槽陰影
+                    cCtx.fillStyle = '#262d36';
+                    cCtx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+                    bCtx.fillStyle = '#303030';
+                    bCtx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+
+                    // 工業冷色調玻璃窗面（部分窗戶帶室內微弱冷藍層次）
+                    const glassGrad = cCtx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+                    if (rand() > 0.25) {
+                        glassGrad.addColorStop(0, '#3a4c5e');
+                        glassGrad.addColorStop(0.5, '#4e677d');
+                        glassGrad.addColorStop(1, '#2b3947');
+                    } else {
+                        glassGrad.addColorStop(0, '#5a6e7d');
+                        glassGrad.addColorStop(1, '#3b4c59');
+                    }
+                    cCtx.fillStyle = glassGrad;
+                    cCtx.fillRect(wx, wy, ww, wh);
+
+                    // 玻璃鏡面高光反射（極低粗糙度）
+                    rCtx.fillStyle = '#242424';
+                    rCtx.fillRect(wx, wy, ww, wh);
+                    bCtx.fillStyle = '#585858';
+                    bCtx.fillRect(wx, wy, ww, wh);
+
+                    // 金屬窗櫺中柱
+                    const mullionW = Math.max(2, Math.floor(ww * 0.06));
+                    cCtx.fillStyle = '#434b54';
+                    cCtx.fillRect(wx + Math.floor(ww * 0.5 - mullionW * 0.5), wy, mullionW, wh);
+                    rCtx.fillStyle = '#888888';
+                    rCtx.fillRect(wx + Math.floor(ww * 0.5 - mullionW * 0.5), wy, mullionW, wh);
+                }
+            }
+        } else if (kind === 'sandbag') {
+            // 戰術沙包粗麻布十字編織與堆疊縫隙
+            cCtx.fillStyle = '#cbbca4';
+            cCtx.fillRect(0, 0, size, size);
+            rCtx.fillStyle = '#ebebeb';
+            rCtx.fillRect(0, 0, size, size);
+
+            const weaveStep = Math.max(4, Math.floor(size / 64));
+            for (let y = 0; y < size; y = y + weaveStep) {
+                for (let x = 0; x < size; x = x + weaveStep) {
+                    const checker = ((x + y) / weaveStep) % 2 === 0;
+                    const shade = checker ? 210 : 178;
+                    cCtx.fillStyle = 'rgb(' + shade + ',' + Math.floor(shade * 0.94) + ',' + Math.floor(shade * 0.84) + ')';
+                    cCtx.fillRect(x, y, weaveStep, weaveStep);
+
+                    const bVal = checker ? 156 : 102;
+                    bCtx.fillStyle = 'rgb(' + bVal + ',' + bVal + ',' + bVal + ')';
+                    bCtx.fillRect(x, y, weaveStep, weaveStep);
+                }
+            }
+
+            // 沙包堆疊水平壓縫與垂直錯縫
+            const rows = 4;
+            const rowH = size / rows;
+            for (let r = 0; r < rows; r = r + 1) {
+                const y0 = r * rowH;
+                cCtx.fillStyle = 'rgba(48, 40, 30, 0.55)';
+                cCtx.fillRect(0, y0, size, 3);
+                bCtx.fillStyle = '#242424';
+                bCtx.fillRect(0, y0, size, 4);
+
+                const offset = (r % 2) * (size * 0.25);
+                for (let c = 0; c < 2; c = c + 1) {
+                    const sx = (offset + c * size * 0.5) % size;
+                    cCtx.fillStyle = 'rgba(48, 40, 30, 0.45)';
+                    cCtx.fillRect(sx, y0, 3, rowH);
+                    bCtx.fillStyle = '#2a2a2a';
+                    bCtx.fillRect(sx, y0, 3, rowH);
+                }
+            }
+        } else if (kind === 'terrain_hill') {
+            // 西側高度圖丘陵地表：冷峻工業荒地草叢、碎石與泥土混合
+            cCtx.fillStyle = '#9aa192';
+            cCtx.fillRect(0, 0, size, size);
+            rCtx.fillStyle = '#f0f0f0';
+            rCtx.fillRect(0, 0, size, size);
+
+            // 大尺度地表色塊（乾草與碎石區）
+            for (let p = 0; p < 36; p = p + 1) {
+                const px = rand() * size;
+                const py = rand() * size;
+                const prad = 14 + rand() * (size * 0.14);
+                const isGravel = rand() > 0.55;
+                cCtx.fillStyle = isGravel ? 'rgba(130, 134, 128, 0.35)' : 'rgba(104, 118, 92, 0.35)';
+                cCtx.beginPath();
+                cCtx.arc(px, py, prad, 0, Math.PI * 2);
+                cCtx.fill();
+            }
+
+            // 細碎礫石與草根凹凸顆粒
+            const dots = Math.floor(size * size * 0.11);
+            for (let i = 0; i < dots; i = i + 1) {
+                const x = rand() * size;
+                const y = rand() * size;
+                const rad = 1 + rand() * 3;
+                const shade = 120 + Math.floor(rand() * 95);
+                cCtx.fillStyle = 'rgba(' + shade + ',' + (shade + 4) + ',' + (shade - 6) + ',0.36)';
+                cCtx.beginPath();
+                cCtx.arc(x, y, rad, 0, Math.PI * 2);
+                cCtx.fill();
+
+                const bShade = 65 + Math.floor(rand() * 130);
+                bCtx.fillStyle = 'rgba(' + bShade + ',' + bShade + ',' + bShade + ',0.5)';
+                bCtx.beginPath();
+                bCtx.arc(x, y, rad, 0, Math.PI * 2);
+                bCtx.fill();
             }
         } else if (kind === 'hazard') {
             // 工業高爆桶：深色金屬底 + 中央黃黑斜紋警示帶
@@ -554,7 +886,7 @@
 
         /**
          * 取得快取的 PBR 材質（支援預設名稱或自訂參數）
-         * @param {string|Object} presetOrOptions - 預設鍵名（如 'concrete'、'metal_container'）或自訂設定物件
+         * @param {string|Object} presetOrOptions - 預設鍵名（如 'concrete'、'metal_container_instanced'）或自訂設定物件
          */
         getMaterial(presetOrOptions) {
             const THREE = global.THREE;
@@ -570,7 +902,8 @@
                     metalness: preset.metalness,
                     bumpScale: preset.bumpScale,
                     repeatX: preset.repeat.x,
-                    repeatY: preset.repeat.y
+                    repeatY: preset.repeat.y,
+                    side: THREE.FrontSide
                 };
             } else {
                 const raw = presetOrOptions || {};
