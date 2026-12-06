@@ -1916,7 +1916,10 @@
                                         String(muzzleMod).toLowerCase().indexOf('suppressor') !== -1 ||
                                         String(muzzleMod).toLowerCase().indexOf('silencer') !== -1
                                     );
-                                    aiMod._alertNearbyAgents(origin, isSuppressed ? 16.0 : 48.0, false, isSuppressed ? 1.8 : 0.9);
+                                    const aiCfg = aiMod.TACTICAL_AI_CONFIG || null;
+                                    const supRange = (aiCfg && typeof aiCfg.suppressedAudioRange === 'number') ? aiCfg.suppressedAudioRange : 14.0;
+                                    const loudRange = (aiCfg && typeof aiCfg.gunshotAudioRange === 'number') ? aiCfg.gunshotAudioRange : 38.0;
+                                    aiMod._alertNearbyAgents(origin, isSuppressed ? supRange : loudRange, false, isSuppressed ? 1.8 : 0.9);
                                     if (dir && typeof aiMod._applyBulletSuppression === 'function') {
                                         aiMod._applyBulletSuppression(origin, dir);
                                     }
@@ -1945,16 +1948,61 @@
                 );
             }
 
-            // 監聽敵軍小隊無線電戰術喊話事件（30 號模組發出 ai:radio_callout）
-            const radioEvt = Events.AI_RADIO_CALLOUT || 'ai:radio_callout';
-            this._unsubscribers.push(
-                EventBus.on(radioEvt, (payload) => {
-                    if (!payload || !payload.text) return;
-                    if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.showRadioCallout === 'function') {
-                        TacticalWarfare.UiCombatHud.showRadioCallout(payload);
-                    }
-                })
-            );
+            // 監聽敵軍小隊無線電戰術喊話事件（對齊 30 號模組 TACTICAL_RADIO_CALLOUT / enemy:radio_callout）
+            const radioEvents = Array.from(new Set([
+                Events.TACTICAL_RADIO_CALLOUT,
+                Events.ENEMY_RADIO,
+                'enemy:radio_callout',
+                Events.AI_RADIO_CALLOUT,
+                'ai:radio_callout'
+            ].filter(Boolean)));
+
+            for (let i = 0; i < radioEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(radioEvents[i], (payload) => {
+                        if (!payload) return;
+                        if (payload.enemyId && payload.gesture) {
+                            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                            const soldier = meshMgr && typeof meshMgr.getSoldier === 'function'
+                                ? meshMgr.getSoldier(payload.enemyId)
+                                : null;
+                            if (soldier) {
+                                soldier.handSignal = payload.gesture;
+                                soldier.handSignalTimer = 1.35;
+                            }
+                        }
+                        if (payload.text && TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.showRadioCallout === 'function') {
+                            TacticalWarfare.UiCombatHud.showRadioCallout(payload);
+                        }
+                    })
+                );
+            }
+
+            // 監聽敵軍戰術肢體手勢事件（對齊 30 號模組 TACTICAL_HAND_SIGNAL / enemy:hand_signal）
+            const handSignalEvents = Array.from(new Set([
+                Events.TACTICAL_HAND_SIGNAL,
+                'enemy:hand_signal'
+            ].filter(Boolean)));
+
+            for (let i = 0; i < handSignalEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(handSignalEvents[i], (payload) => {
+                        if (!payload || !payload.enemyId || !payload.gesture) return;
+                        const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                        const soldier = meshMgr && typeof meshMgr.getSoldier === 'function'
+                            ? meshMgr.getSoldier(payload.enemyId)
+                            : null;
+                        if (soldier) {
+                            soldier.handSignal = payload.gesture;
+                            soldier.handSignalTimer = typeof payload.duration === 'number' ? payload.duration : 1.35;
+                        }
+                        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+                        if (ikMod && typeof ikMod.triggerHandSignal === 'function') {
+                            ikMod.triggerHandSignal(payload.enemyId, payload.gesture, payload.duration || 1.35);
+                        }
+                    })
+                );
+            }
 
             // 備援：若 27 尚未初始化而錯過 ENEMY_HIT，確保受擊硬直仍可觸發
             if (Events.ENEMY_HIT) {
@@ -2332,8 +2380,13 @@
                 });
             }
 
-            if (TacticalWarfare.EnemyTacticalAI && !TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
-                TacticalWarfare.EnemyTacticalAI.upperLowerIK = TacticalWarfare.EnemyUpperLowerIK;
+            if (TacticalWarfare.EnemyTacticalAI) {
+                if (!TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
+                    TacticalWarfare.EnemyTacticalAI.upperLowerIK = TacticalWarfare.EnemyUpperLowerIK;
+                }
+                if (!TacticalWarfare.EnemyTacticalAI.physics && TacticalWarfare.PhysicsCollision) {
+                    TacticalWarfare.EnemyTacticalAI.physics = TacticalWarfare.PhysicsCollision;
+                }
             }
 
             if (isFiringRange) {
@@ -2694,7 +2747,7 @@
                     (atmosMod && (atmosMod.isNight || atmosMod.mode === 'night' || atmosMod.preset === 'night'))
                 );
 
-                // 完整傳遞玩家姿態、移動、衝刺聲學與光影隱蔽參數給新版 30 號戰術 AI
+                // 完整傳遞玩家姿態、移動、瞄準、致盲、衝刺聲學與光影隱蔽參數給新版 30 號戰術 AI
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
@@ -2705,6 +2758,9 @@
                     isProne: syncedMove.isProne,
                     isSliding: syncedMove.isSliding,
                     isDiving: syncedMove.isDiving,
+                    isAiming: isAiming,
+                    isAds: isAiming,
+                    isFlashed: this._flashbangTimer > 0,
                     inShadow: isLowLightEnv,
                     lowLight: isLowLightEnv,
                     alive: playerAlive
