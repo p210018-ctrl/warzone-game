@@ -10,7 +10,7 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-  // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 對齊（執行期亦會動態讀取 config）
+    // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 及 30_enemy_tactical_ai.js 完全對齊
     const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.16;
     const DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.14;
     const DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
@@ -41,7 +41,7 @@
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
     }
 
-  function resolveIkConfig() {
+    function resolveIkConfig() {
         const ikMod = TacticalWarfare.EnemyUpperLowerIK;
         if (ikMod && (ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG)) {
             return ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG;
@@ -77,7 +77,7 @@
     }
 
     function resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk) {
-        if (isCrouching) return 1.95;
+        if (isCrouching) return 1.75;
         const ikCfg = resolveIkConfig();
         const walkStart = (ikCfg && typeof ikCfg.walkToRunStartSpeed === 'number')
             ? ikCfg.walkToRunStartSpeed
@@ -93,6 +93,7 @@
         }
         return Math.max(1.65, walkStart - 0.25);
     }
+
     function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
         if (!Array.isArray(soldiers)) return;
         const activeIds = new Set();
@@ -109,7 +110,7 @@
             const lShin = s.leftShinGroup || s.leftKneePivot || null;
             const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
-      /// 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（走路／跑步分離步態＋Gather-First 純橫向戰術併步）
+            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊（走路／跑步分離步態＋Gather-First 純橫向戰術併步）
             if (lPivot && lPivot.rotation) {
                 lPivot.rotation.z = clamp(lPivot.rotation.z, -0.78, 0.78);
             }
@@ -191,6 +192,7 @@
             this.initialized = false;
             this.running = false;
             this.paused = false;
+            this.scene = null;
 
             this._rafId = null;
             this._lastTimeMs = 0;
@@ -202,17 +204,18 @@
             this._isAiming = false;
             this._baseFov = null;
             this._grenadeCooldown = 0;
-            this._grenadeSeq = 1;
             this._activeGrenades = [];
-            this._enemyGrenadeMeshes = new Map();
             this._grenadeGroup = null;
-            this._playerFiredThisFrame = false;
-            this._flashbangAlpha = 0;
-            this._flashbangOverlayEl = null;
             this._spearPhase = 0;
             this._smoothSpeedRatio = 0;
             this._lastPrimaryAmmo = null;
             this._legBaselineBySoldier = new Map();
+
+            // 敵軍閃光彈致盲覆蓋層與無線電播報狀態
+            this._flashbangOverlayEl = null;
+            this._flashbangTimer = 0;
+            this._flashbangDuration = 0;
+            this._flashbangPeakAlpha = 0;
         }
 
         _setLobby3dActive(active, syncWeaponId) {
@@ -274,6 +277,57 @@
                 } else if (typeof healthMod.setHealth === 'function') {
                     healthMod.setHealth(100);
                 }
+            }
+        }
+
+        _triggerFlashbangBlindEffect(intensity, duration) {
+            const clampedIntensity = clamp(typeof intensity === 'number' ? intensity : 0.85, 0.1, 1.0);
+            const dur = clamp(typeof duration === 'number' ? duration : 2.2, 0.5, 4.0);
+            this._flashbangPeakAlpha = clamp(clampedIntensity * 0.94, 0.2, 0.96);
+            this._flashbangDuration = dur;
+            this._flashbangTimer = dur;
+
+            if (typeof document !== 'undefined' && document.body) {
+                if (!this._flashbangOverlayEl) {
+                    const el = document.createElement('div');
+                    el.id = 'tw-flashbang-blind-overlay';
+                    el.style.position = 'fixed';
+                    el.style.inset = '0';
+                    el.style.pointerEvents = 'none';
+                    el.style.zIndex = '9998';
+                    el.style.backgroundColor = '#ffffff';
+                    el.style.opacity = '0';
+                    el.style.transition = 'opacity 0.04s linear';
+                    document.body.appendChild(el);
+                    this._flashbangOverlayEl = el;
+                }
+                this._flashbangOverlayEl.style.opacity = String(this._flashbangPeakAlpha.toFixed(3));
+            }
+        }
+
+        _updateFlashbangBlindEffect(dt) {
+            if (this._flashbangTimer <= 0) return;
+            this._flashbangTimer = Math.max(0, this._flashbangTimer - dt);
+            if (!this._flashbangOverlayEl) return;
+
+            if (this._flashbangTimer <= 0) {
+                this._flashbangOverlayEl.style.opacity = '0';
+                return;
+            }
+            const norm = clamp(this._flashbangTimer / Math.max(0.1, this._flashbangDuration), 0, 1);
+            // 前半段維持強致盲，後半段平滑消退
+            const alpha = norm > 0.55
+                ? this._flashbangPeakAlpha
+                : this._flashbangPeakAlpha * Math.pow(norm / 0.55, 1.45);
+            this._flashbangOverlayEl.style.opacity = String(clamp(alpha, 0, 0.96).toFixed(3));
+        }
+
+        _clearFlashbangBlindEffect() {
+            this._flashbangTimer = 0;
+            this._flashbangDuration = 0;
+            this._flashbangPeakAlpha = 0;
+            if (this._flashbangOverlayEl) {
+                this._flashbangOverlayEl.style.opacity = '0';
             }
         }
 
@@ -752,69 +806,61 @@
             const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
 
-            // 1. 先讓戰術 AI 依視野/聽覺感知更新決策、狀態、位移與橫向戰術拼步朝向
+            // 1. 先讓新版戰術 AI 依多層級視野/聲學感知更新小隊分工、掩體探頭/盲射、投擲物與位移
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
 
-            // 2. 若敵軍已由 30_enemy_tactical_ai 接管（含巡邏、掩體移動、包抄、併步、翻滾），保留 AI 的位移、速度分量與朝向；否則讓 Locomotion 輔助更新
+            // 2. 若敵軍正在執行 AI 戰術移動、掩體探頭、翻滾閃避或已鎖定目標，完整保留 AI 的位移、步態旗標與朝向
             if (locoMod && typeof locoMod.update === 'function') {
                 const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
                     ? meshMgr.getAllSoldiers().map((s) => {
                         const ag = aiMod && typeof aiMod.getAgent === 'function' ? aiMod.getAgent(s.id) : null;
                         const aiSt = aiMod && typeof aiMod.getEnemyState === 'function' ? aiMod.getEnemyState(s.id) : null;
-                        const aiManaged = Boolean(ag && ag.alive !== false);
-                        const keepAiStrafe = Boolean(
-                            aiManaged ||
-                            (ag && (ag.isStrafing || ag.isCrabStrafing || ag.crabGaitActive || ag.hasDirectSight || ag.hasLineOfSight || (ag.lastKnownPlayerPos && ag.memoryTimer > 0))) ||
-                            (aiSt && (aiSt.isStrafing || aiSt.isCrabStrafing || aiSt.hasDirectSight || aiSt.hasLineOfSight || aiSt.hasTarget))
+                        const activeAiState = (ag && ag.state) || (aiSt && aiSt.state) || 'patrol';
+                        const isTacticalState = activeAiState !== 'patrol';
+                        const keepAiControl = Boolean(
+                            isTacticalState ||
+                            (ag && (
+                                ag.isStrafing ||
+                                ag.isPeeking ||
+                                ag.isSliding ||
+                                ag.isEvading ||
+                                ag.isBlindFiring ||
+                                ag.isReloading ||
+                                ag.hasLineOfSight ||
+                                (ag.lastKnownPlayerPos && ag.memoryTimer > 0)
+                            )) ||
+                            (aiSt && (
+                                aiSt.isStrafing ||
+                                aiSt.isPeeking ||
+                                aiSt.isSliding ||
+                                aiSt.isBlindFiring ||
+                                aiSt.isReloading ||
+                                aiSt.hasLineOfSight ||
+                                aiSt.hasTarget
+                            ))
                         );
-                        const aiPos = ag && ag.position ? ag.position : (s && s.position ? s.position : null);
-                        const aiVel = ag && ag.velocity
-                            ? { x: ag.velocity.x || 0, y: ag.velocity.y || 0, z: ag.velocity.z || 0 }
-                            : (s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 });
-                        const aiSpeed = ag && typeof ag.horizontalSpeed === 'number'
-                            ? ag.horizontalSpeed
-                            : (typeof s.moveSpeed === 'number' ? s.moveSpeed : Math.hypot(aiVel.x, aiVel.z));
-                        const aiForward = ag && typeof ag.forwardSpeed === 'number'
-                            ? ag.forwardSpeed
-                            : (typeof s.forwardSpeed === 'number' ? s.forwardSpeed : undefined);
-                        const aiRight = ag && typeof ag.lateralSpeed === 'number'
-                            ? ag.lateralSpeed
-                            : (typeof s.rightSpeed === 'number' ? s.rightSpeed : 0);
-                        const aiStrafing = Boolean(
-                            (ag && (ag.crabGaitActive || ag.isCrabStrafing || ag.isStrafing)) ||
-                            (aiSt && (aiSt.isCrabStrafing || aiSt.isStrafing)) ||
-                            s.isStrafing
-                        );
-                        const aiSprinting = ag && typeof ag.isSprinting === 'boolean'
-                            ? ag.isSprinting
-                            : (typeof s.isSprinting === 'boolean' ? s.isSprinting : undefined);
-                        const aiCrouching = ag && typeof ag.isCrouching === 'boolean'
-                            ? ag.isCrouching
-                            : (typeof s.isCrouching === 'boolean' ? s.isCrouching : undefined);
-                        const aiRolling = ag && typeof ag.isRolling === 'boolean'
-                            ? ag.isRolling
-                            : (typeof s.isRolling === 'boolean' ? s.isRolling : undefined);
-                        const aiYaw = ag && typeof ag.yaw === 'number'
-                            ? ag.yaw
-                            : (s && typeof s.yaw === 'number' ? s.yaw : 0);
-
                         return {
                             soldier: s,
-                            keepAiStrafe: keepAiStrafe,
-                            pos: aiPos ? { x: aiPos.x, y: aiPos.y, z: aiPos.z } : null,
-                            vel: aiVel,
-                            speed: aiSpeed,
-                            forwardSpeed: aiForward,
-                            rightSpeed: aiRight,
-                            isStrafing: aiStrafing,
-                            isSprinting: aiSprinting,
-                            isRunning: typeof s.isRunning === 'boolean' ? s.isRunning : aiSprinting,
-                            isWalking: typeof s.isWalking === 'boolean' ? s.isWalking : (aiSpeed > 0.08 && !aiSprinting),
-                            isCrouching: aiCrouching,
-                            isRolling: aiRolling,
-                            yaw: aiYaw
+                            keepAiControl: keepAiControl,
+                            pos: s && s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
+                            vel: s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
+                            speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
+                            forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : undefined,
+                            rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
+                            isMoving: typeof s.isMoving === 'boolean' ? s.isMoving : undefined,
+                            isStrafing: Boolean(s.isStrafing),
+                            isSprinting: typeof s.isSprinting === 'boolean' ? s.isSprinting : undefined,
+                            isRunning: typeof s.isRunning === 'boolean' ? s.isRunning : undefined,
+                            isWalking: typeof s.isWalking === 'boolean' ? s.isWalking : undefined,
+                            isCrouching: typeof s.isCrouching === 'boolean' ? s.isCrouching : undefined,
+                            isSliding: typeof s.isSliding === 'boolean' ? s.isSliding : undefined,
+                            isPeeking: typeof s.isPeeking === 'boolean' ? s.isPeeking : undefined,
+                            peekSide: typeof s.peekSide === 'number' ? s.peekSide : undefined,
+                            isReloading: typeof s.isReloading === 'boolean' ? s.isReloading : undefined,
+                            handSignal: s.handSignal || null,
+                            yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
                         };
                     })
                     : [];
@@ -826,7 +872,7 @@
                     const s = item.soldier;
                     if (!s || s.alive === false) continue;
 
-                    if (item.keepAiStrafe && item.pos) {
+                    if (item.keepAiControl && item.pos) {
                         s.position.x = item.pos.x;
                         s.position.y = item.pos.y;
                         s.position.z = item.pos.z;
@@ -836,6 +882,9 @@
                             s.forwardSpeed = item.forwardSpeed;
                         }
                         s.rightSpeed = item.rightSpeed;
+                        if (typeof item.isMoving === 'boolean') {
+                            s.isMoving = item.isMoving;
+                        }
                         s.isStrafing = item.isStrafing;
                         if (typeof item.isSprinting === 'boolean') {
                             s.isSprinting = item.isSprinting;
@@ -849,9 +898,19 @@
                         if (typeof item.isCrouching === 'boolean') {
                             s.isCrouching = item.isCrouching;
                         }
-                        if (typeof item.isRolling === 'boolean') {
-                            s.isRolling = item.isRolling;
+                        if (typeof item.isSliding === 'boolean') {
+                            s.isSliding = item.isSliding;
                         }
+                        if (typeof item.isPeeking === 'boolean') {
+                            s.isPeeking = item.isPeeking;
+                        }
+                        if (typeof item.peekSide === 'number') {
+                            s.peekSide = item.peekSide;
+                        }
+                        if (typeof item.isReloading === 'boolean') {
+                            s.isReloading = item.isReloading;
+                        }
+                        s.handSignal = item.handSignal;
                         s.yaw = item.yaw;
                         if (s.rootGroup && s.rootGroup.position) {
                             s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
@@ -895,7 +954,7 @@
             const soldiers = meshMgr.getAllSoldiers();
             if (!Array.isArray(soldiers) || soldiers.length === 0) return;
 
-            const aimTarget = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
+            const fallbackPlayerAim = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
             const playerAlive = !playerCtx || playerCtx.alive !== false;
             const contextsById = new Map();
             const aiMod = TacticalWarfare.EnemyTacticalAI;
@@ -913,16 +972,14 @@
                     }
                     if (typeof aiMod.getAgent === 'function') {
                         aiAgent = aiMod.getAgent(s.id);
-                    }
-                    if (!aiState && aiAgent) {
-                        aiState = aiAgent;
-                    } else if (!aiState && aiMod.states && typeof aiMod.states.get === 'function') {
-                        aiState = aiMod.states.get(s.id);
-                    } else if (!aiState && aiMod.enemies && typeof aiMod.enemies.get === 'function') {
-                        aiState = aiMod.enemies.get(s.id);
+                    } else if (!aiState) {
+                        if (aiMod.states && typeof aiMod.states.get === 'function') {
+                            aiState = aiMod.states.get(s.id);
+                        } else if (aiMod.enemies && typeof aiMod.enemies.get === 'function') {
+                            aiState = aiMod.enemies.get(s.id);
+                        }
                     }
                 }
-                const tacticalPose = s.tacticalPose || (s.userData && s.userData.tacticalPose) || null;
 
                 let locoState = null;
                 if (locoMod) {
@@ -936,17 +993,17 @@
                 }
 
                 let rawVel = this._resolveEntityVel(s)
-                    || (aiAgent && aiAgent.velocity)
                     || (aiState && (aiState.velocity || aiState.vel))
+                    || (aiAgent && aiAgent.velocity)
                     || (locoState && (locoState.velocity || locoState.vel))
                     || null;
 
                 let moveSpeed = typeof s.moveSpeed === 'number' && !Number.isNaN(s.moveSpeed) ? s.moveSpeed : 0;
-                if (aiAgent && typeof aiAgent.horizontalSpeed === 'number' && !Number.isNaN(aiAgent.horizontalSpeed) && aiAgent.horizontalSpeed > moveSpeed) {
-                    moveSpeed = aiAgent.horizontalSpeed;
-                }
                 if (aiState && typeof aiState.speed === 'number' && !Number.isNaN(aiState.speed) && aiState.speed > moveSpeed) {
                     moveSpeed = aiState.speed;
+                }
+                if (aiAgent && typeof aiAgent.speed === 'number' && !Number.isNaN(aiAgent.speed) && aiAgent.speed > moveSpeed) {
+                    moveSpeed = aiAgent.speed;
                 }
                 if (locoState && typeof locoState.speed === 'number' && !Number.isNaN(locoState.speed) && locoState.speed > moveSpeed) {
                     moveSpeed = locoState.speed;
@@ -956,45 +1013,41 @@
                     if (horiz > moveSpeed) moveSpeed = horiz;
                 }
 
-                const isRolling = Boolean(
-                    s.isRolling ||
-                    (aiAgent && aiAgent.isRolling) ||
-                    (aiState && aiState.isRolling) ||
-                    (tacticalPose && tacticalPose.isRolling)
-                );
                 const isCrouching = Boolean(
                     s.isCrouching ||
-                    isRolling ||
-                    (aiAgent && aiAgent.isCrouching) ||
                     (aiState && aiState.isCrouching) ||
+                    (aiAgent && aiAgent.isCrouching) ||
                     (locoState && locoState.isCrouching)
                 );
                 const isSliding = Boolean(
                     s.isSliding ||
-                    isRolling ||
                     (aiState && aiState.isSliding) ||
+                    (aiAgent && (aiAgent.isSliding || aiAgent.isEvading)) ||
                     (locoState && locoState.isSliding)
                 );
 
                 const forcedStrafing = Boolean(
                     s.isStrafing ||
-                    (aiAgent && (aiAgent.crabGaitActive || aiAgent.isCrabStrafing)) ||
-                    (aiState && (aiState.isCrabStrafing || aiState.isStrafing))
+                    (aiState && aiState.isStrafing) ||
+                    (aiAgent && aiAgent.isStrafing)
                 );
                 const explicitSprinting = Boolean(
                     s.isSprinting ||
                     (aiState && (aiState.isSprinting || aiState.sprinting)) ||
+                    (aiAgent && aiAgent.isSprinting) ||
                     (locoState && (locoState.isSprinting || locoState.sprinting))
                 );
                 const explicitRunning = Boolean(
                     s.isRunning ||
                     (aiState && (aiState.isRunning || aiState.running)) ||
+                    (aiAgent && aiAgent.isRunning) ||
                     (locoState && (locoState.isRunning || locoState.running))
                 );
                 const explicitRun = explicitSprinting || explicitRunning;
                 const explicitWalk = Boolean(
                     s.isWalking ||
                     (aiState && (aiState.isWalking || aiState.walking)) ||
+                    (aiAgent && aiAgent.isWalking) ||
                     (locoState && (locoState.isWalking || locoState.walking))
                 );
                 const movingFlag = Boolean(
@@ -1003,6 +1056,7 @@
                     explicitRun ||
                     explicitWalk ||
                     (aiState && (aiState.isMoving || aiState.moving)) ||
+                    (aiAgent && aiAgent.isMoving) ||
                     (locoState && (locoState.isMoving || locoState.moving))
                 );
                 if (moveSpeed <= 0.05 && movingFlag) {
@@ -1024,18 +1078,12 @@
                 const fallbackStrafeDir = (ikState && typeof ikState.crabDir === 'number' && ikState.crabDir !== 0)
                     ? (ikState.crabDir >= 0 ? 1 : -1)
                     : 1;
-                const aiStrafeDir = (aiAgent && typeof aiAgent.strafeDir === 'number' && aiAgent.strafeDir !== 0)
-                    ? aiAgent.strafeDir
-                    : ((aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0) ? aiState.strafeDir : 0);
-                const aiLatSpeed = (aiAgent && typeof aiAgent.lateralSpeed === 'number')
-                    ? aiAgent.lateralSpeed
-                    : ((aiState && typeof aiState.rightSpeed === 'number') ? aiState.rightSpeed : 0);
-                const strafeDirSign = aiStrafeDir !== 0
-                    ? (aiStrafeDir >= 0 ? 1 : -1)
+                const strafeDirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
+                    ? (aiState.strafeDir >= 0 ? 1 : -1)
                     : (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05
                         ? (s.rightSpeed >= 0 ? 1 : -1)
-                        : (Math.abs(aiLatSpeed) > 0.05
-                            ? (aiLatSpeed >= 0 ? 1 : -1)
+                        : (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05
+                            ? (aiState.rightSpeed >= 0 ? 1 : -1)
                             : fallbackStrafeDir));
 
                 if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
@@ -1063,7 +1111,6 @@
                     } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
                         rightSpeed = aiState.rightSpeed;
                     } else if (forcedStrafing && moveSpeed > 0.08) {
-                        // 保留真實 moveSpeed 以確保 27 距離驅動步頻與地面位移同步（不強灌 2.0 造成滑步）
                         rightSpeed = strafeDirSign * moveSpeed;
                     }
                 }
@@ -1073,26 +1120,19 @@
                 const isForward = isMoving && !isCrab;
                 const isBackward = false;
 
-                const hasDirectLos = Boolean(
-                    (aiState && (aiState.hasDirectSight || aiState.hasLineOfSight)) ||
-                    (aiAgent && (aiAgent.hasDirectSight || aiAgent.hasLineOfSight))
-                );
-                const hasMemoryTarget = Boolean(
-                    (aiState && (aiState.predictedTargetPos || aiState.lastKnownPlayerPos)) ||
-                    (aiAgent && ((aiAgent.lastKnownPlayerPos && aiAgent.memoryTimer > 0) || aiAgent.predictedTargetPos))
-                );
-                const aiAlertLevel = (aiState && aiState.alertLevel) || (aiAgent && aiAgent.alertLevel) || null;
-                const aiAware = (aiState || aiAgent)
+                const aiAware = aiState
                     ? Boolean(
-                        hasDirectLos ||
-                        hasMemoryTarget ||
-                        (aiState && aiState.hasTarget === true) ||
-                        (aiAlertLevel && aiAlertLevel !== 'unaware')
+                        aiState.hasTarget === true ||
+                        aiState.hasLineOfSight === true ||
+                        (aiAgent && aiAgent.lastKnownPlayerPos && aiAgent.memoryTimer > 0) ||
+                        (aiState.hasTarget !== false && aiState.alerted !== false)
                     )
                     : true;
-                const resolvedAimTarget = hasDirectLos
-                    ? (s.aimTarget || (aiAgent && aiAgent.desiredLookPos) || aimTarget)
-                    : (s.aimTarget || (aiAgent && aiAgent.desiredLookPos) || (aiState && (aiState.predictedTargetPos || aiState.lastKnownPlayerPos)) || null);
+
+                // 優先使用 30 號模組計算出的精準瞄準點（直接視線瞄準玩家頭部，失視線時瞄準 LKP 壓制點）
+                const resolvedAimTarget = (aiState && aiState.aimTarget)
+                    || (aiAgent && aiAgent.aimTarget)
+                    || fallbackPlayerAim;
                 const hasTarget = Boolean(resolvedAimTarget && playerAlive && aiAware);
 
                 contextsById.set(s.id, {
@@ -1108,54 +1148,34 @@
                     isForward: isForward,
                     isBackward: isBackward,
                     isStrafing: forcedStrafing,
-                    // 僅於顯式橫移時傳遞強制 isCrab；一般斜向移動交由 27 透過 forwardSpeed/rightSpeed 計算連續 crabWeight
                     isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
-                    isRolling: isRolling,
-                    rollProgress: (tacticalPose && typeof tacticalPose.rollProgress === 'number')
-                        ? tacticalPose.rollProgress
-                        : ((aiAgent && typeof aiAgent.rollProgress === 'number') ? aiAgent.rollProgress : 0),
                     isSprinting: Boolean(isForward && !isCrouching && !isSliding && explicitSprinting && !explicitWalk),
                     isRunning: Boolean(isForward && !isCrouching && !isSliding && explicitRun && !explicitWalk),
                     isWalking: Boolean(isForward && !isCrouching && !isSliding && explicitWalk && !explicitRun),
                     isPeeking: Boolean(
                         s.isPeeking ||
-                        (tacticalPose && tacticalPose.peekWeight > 0.15) ||
-                        (aiState && (aiState.isPeeking || aiState.peek || (aiState.coverSubstate && aiState.coverSubstate.indexOf('peek_') === 0))) ||
+                        (aiState && (aiState.isPeeking || aiState.peek)) ||
+                        (aiAgent && aiAgent.isPeeking) ||
                         (locoState && (locoState.isPeeking || locoState.peek))
                     ),
-                    peekSide: typeof s.peekSide === 'number' && s.peekSide !== 0
+                    peekSide: typeof s.peekSide === 'number'
                         ? s.peekSide
-                        : ((tacticalPose && typeof tacticalPose.peekSide === 'number' && tacticalPose.peekSide !== 0)
-                            ? tacticalPose.peekSide
-                            : ((aiState && typeof aiState.peekSide === 'number') ? aiState.peekSide : 1)),
-                    peekWeight: (tacticalPose && typeof tacticalPose.peekWeight === 'number')
-                        ? tacticalPose.peekWeight
-                        : ((aiAgent && typeof aiAgent.peekWeight === 'number') ? aiAgent.peekWeight : 0),
-                    crouchWeight: (tacticalPose && typeof tacticalPose.crouchWeight === 'number')
-                        ? tacticalPose.crouchWeight
-                        : ((aiAgent && typeof aiAgent.crouchWeight === 'number') ? aiAgent.crouchWeight : (isCrouching ? 1 : 0)),
-                    aimWeight: (tacticalPose && typeof tacticalPose.aimWeight === 'number')
-                        ? tacticalPose.aimWeight
-                        : ((aiAgent && typeof aiAgent.aimWeight === 'number') ? aiAgent.aimWeight : (hasTarget ? 1 : 0)),
-                    aimPitch: (tacticalPose && typeof tacticalPose.aimPitch === 'number')
-                        ? tacticalPose.aimPitch
-                        : ((aiAgent && typeof aiAgent.aimPitch === 'number') ? aiAgent.aimPitch : 0),
+                        : ((aiState && typeof aiState.peekSide === 'number') ? aiState.peekSide : 1),
                     isBlindFiring: Boolean(
-                        s.isBlindFiring ||
-                        (tacticalPose && tacticalPose.isBlindFiring) ||
-                        (aiState && aiState.coverSubstate === 'blind_fire')
+                        (aiState && aiState.isBlindFiring) ||
+                        (aiAgent && aiAgent.isBlindFiring)
                     ),
                     isReloading: Boolean(
                         s.isReloading ||
                         (aiState && aiState.isReloading) ||
                         (aiAgent && aiAgent.isReloading)
                     ),
-                    activeGesture: s.activeGesture || (aiState && aiState.activeGesture) || (tacticalPose && tacticalPose.gesture) || 'none',
-                    suppressionLevel: typeof s.suppressionLevel === 'number'
-                        ? s.suppressionLevel
-                        : ((aiState && typeof aiState.suppressionLevel === 'number') ? aiState.suppressionLevel : 0),
+                    handSignal: s.handSignal || (aiState && aiState.handSignal) || (aiAgent && aiAgent.handSignal) || null,
+                    suppressionLevel: (aiState && typeof aiState.suppressionLevel === 'number')
+                        ? aiState.suppressionLevel
+                        : ((aiAgent && typeof aiAgent.suppressionLevel === 'number') ? aiAgent.suppressionLevel : 0),
                     nvgDeployed: Boolean(
                         s.nvgDeployed ||
                         (aiState && aiState.nvgDeployed) ||
@@ -1266,6 +1286,10 @@
             const weaponCamera = (rendererCore && typeof rendererCore.getWeaponCamera === 'function' ? rendererCore.getWeaponCamera() : null)
                 || (rendererCore && rendererCore.weaponCamera)
                 || null;
+
+            if (scene) {
+                this.scene = scene;
+            }
 
             return {
                 scene: scene,
@@ -1510,6 +1534,8 @@
             const scene = resolvedView.scene;
             const camera = resolvedView.camera;
             const weaponCamera = resolvedView.weaponCamera;
+            this.scene = scene;
+
             const rendererCore = TacticalWarfare.RendererCore || null;
             const renderer = (rendererCore && typeof rendererCore.getRenderer === 'function' ? rendererCore.getRenderer() : null)
                 || (rendererCore && rendererCore.renderer)
@@ -1688,11 +1714,7 @@
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     locomotion: TacticalWarfare.EnemyWarzoneLocomotion,
                     upperLowerIK: TacticalWarfare.EnemyUpperLowerIK,
-                    physics: TacticalWarfare.PhysicsCollision,
-                    mapPropsCovers: TacticalWarfare.MapPropsCovers,
-                    mapBuildings: TacticalWarfare.MapBuildings,
-                    terrain: TacticalWarfare.MapTerrainGround,
-                    scene: scene
+                    physics: TacticalWarfare.PhysicsCollision
                 });
             }
 
@@ -1839,7 +1861,6 @@
             this._clearEventSubscriptions();
             if (!EventBus || !Events) return;
 
-            const seenFireEvents = new Set();
             const fireEvents = [
                 Events.WEAPON_FIRE,
                 Events.WEAPON_SHOOT,
@@ -1847,134 +1868,93 @@
                 Events.BALLISTICS_FIRE,
                 Events.SHOT_FIRED,
                 Events.ENEMY_FIRE,
-                Events.ENEMY_FIRED,
                 'weapon:fire',
                 'weapon:shoot',
                 'fire:weapon',
-                'enemy:fire',
-                'enemy:fired'
-            ].filter((evt) => {
-                if (!evt || seenFireEvents.has(evt)) return false;
-                seenFireEvents.add(evt);
-                return true;
-            });
+                'enemy:fire'
+            ].filter(Boolean);
 
             for (let i = 0; i < fireEvents.length; i = i + 1) {
-                const evtName = fireEvents[i];
                 this._unsubscribers.push(
-                    EventBus.on(evtName, (payload) => {
-                        const enemyId = payload && (
-                            payload.enemyId ||
-                            payload.soldierId ||
-                            payload.shooterId ||
-                            (payload.enemy && payload.enemy.id)
-                        );
-                        if (enemyId) {
-                            if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick === 'function') {
-                                const kickIntensity = payload && typeof payload.intensity === 'number' ? payload.intensity : undefined;
-                                TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId, kickIntensity);
-                            }
-                            if (evtName === (Events.ENEMY_FIRED || 'enemy:fired') || evtName === 'enemy:fired') {
-                                this._handleEnemyFiredBallistics(payload);
-                            }
-                        } else {
-                            this._playerFiredThisFrame = true;
+                    EventBus.on(fireEvents[i], (payload) => {
+                        const enemyId = payload && (payload.enemyId || payload.shooterId || (payload.enemy && payload.enemy.id));
+                        if (enemyId && TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick === 'function') {
+                            const kickIntensity = payload && typeof payload.intensity === 'number'
+                                ? payload.intensity
+                                : (payload && payload.isBlindFire ? 1.25 : undefined);
+                            TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId, kickIntensity);
+                        }
+                        if (!enemyId) {
                             const optMod = TacticalWarfare.WeaponOpticsLaser;
                             if (optMod && typeof optMod._triggerFireRecoilPulse === 'function') {
                                 const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
                                 optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
                             }
+
+                            // 確保 30 號戰術 AI 必定收到玩家開火位置與方向以計算聲學感知與子彈壓制
+                            const aiMod = TacticalWarfare.EnemyTacticalAI;
+                            if (aiMod && !this._isFiringRangeMode()) {
+                                const resolvedView = this._resolveSceneAndCamera();
+                                const cam = resolvedView.camera;
+                                const playerMod = TacticalWarfare.PlayerMovement;
+                                const origin = (payload && (payload.origin || payload.position))
+                                    || (playerMod && (playerMod.eyePosition || playerMod.position))
+                                    || (cam && cam.position ? { x: cam.position.x, y: cam.position.y, z: cam.position.z } : null);
+
+                                let dir = payload && (payload.direction || payload.dir);
+                                if (!dir && cam && typeof cam.getWorldDirection === 'function' && global.THREE) {
+                                    const tmp = new global.THREE.Vector3();
+                                    cam.getWorldDirection(tmp);
+                                    dir = { x: tmp.x, y: tmp.y, z: tmp.z };
+                                }
+
+                                const hasExistingOrigin = Boolean(payload && (payload.origin || payload.position));
+                                if (!hasExistingOrigin && origin && typeof aiMod._alertNearbyAgents === 'function') {
+                                    const muzzleMod = GameState && typeof GameState.get === 'function' ? GameState.get('gunsmith.muzzle', '') : '';
+                                    const isSuppressed = Boolean(
+                                        (payload && (payload.suppressed || payload.isSuppressed)) ||
+                                        String(muzzleMod).toLowerCase().indexOf('suppressor') !== -1 ||
+                                        String(muzzleMod).toLowerCase().indexOf('silencer') !== -1
+                                    );
+                                    aiMod._alertNearbyAgents(origin, isSuppressed ? 16.0 : 48.0, false, isSuppressed ? 1.8 : 0.9);
+                                    if (dir && typeof aiMod._applyBulletSuppression === 'function') {
+                                        aiMod._applyBulletSuppression(origin, dir);
+                                    }
+                                }
+                            }
                         }
                     })
                 );
             }
 
-            // 30_enemy_tactical_ai 敵軍投擲物（破片手榴彈／閃光彈）視覺與爆破同步
-            const enemyNadeThrownEvt = Events.ENEMY_GRENADE_THROWN || 'enemy:grenade:thrown';
-            this._unsubscribers.push(
-                EventBus.on(enemyNadeThrownEvt, (payload) => {
-                    if (!payload || !payload.id || !payload.origin) return;
-                    this._upsertEnemyGrenadeVisual(payload.id, payload.type || 'frag', payload.origin);
-                })
-            );
-
-            const enemyNadeUpdateEvt = Events.ENEMY_GRENADE_UPDATE || 'enemy:grenade:update';
-            this._unsubscribers.push(
-                EventBus.on(enemyNadeUpdateEvt, (payload) => {
-                    if (!payload || !payload.id || !payload.position) return;
-                    this._upsertEnemyGrenadeVisual(payload.id, payload.type || 'frag', payload.position);
-                })
-            );
-
-            const enemyNadeDetonateEvt = Events.ENEMY_GRENADE_DETONATED || 'enemy:grenade:detonated';
-            this._unsubscribers.push(
-                EventBus.on(enemyNadeDetonateEvt, (payload) => {
-                    if (!payload) return;
-                    if (payload.id) {
-                        this._removeEnemyGrenadeVisual(payload.id);
-                    }
-                    const pos = payload.position || null;
-                    if (pos) {
-                        if (payload.type === 'flash') {
-                            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
-                                TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, 2.2);
-                            }
-                        } else {
-                            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
-                                TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, 7.5);
-                            } else if (EventBus && Events.EXPLOSION) {
-                                EventBus.emit(Events.EXPLOSION, { position: pos, radius: 7.5 });
-                            }
-                            if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.triggerActionShake === 'function') {
-                                TacticalWarfare.CameraRigShake.triggerActionShake('explosion', 0.65);
-                            }
-                        }
-                    }
-                })
-            );
-
-            // 橋接 30_enemy_tactical_ai 派發的 player:damaged 與 player:flashbanged
-            const playerDamagedEvt = Events.PLAYER_DAMAGED || 'player:damaged';
-            if (playerDamagedEvt && playerDamagedEvt !== Events.PLAYER_DAMAGE) {
-                this._unsubscribers.push(
-                    EventBus.on(playerDamagedEvt, (payload) => {
-                        if (!payload || this._isFiringRangeMode()) return;
-                        const dmg = Number.isFinite(payload.damage) ? payload.damage : (Number.isFinite(payload.amount) ? payload.amount : 0);
-                        if (dmg <= 0) return;
-                        if (Events.PLAYER_DAMAGE) {
-                            EventBus.emit(Events.PLAYER_DAMAGE, {
-                                damage: dmg,
-                                amount: dmg,
-                                sourceId: payload.sourceId,
-                                weaponType: payload.weaponType,
-                                origin: payload.origin,
-                                sourcePos: payload.origin
-                            });
-                        } else if (TacticalWarfare.PlayerHealthArmor && typeof TacticalWarfare.PlayerHealthArmor.takeDamage === 'function') {
-                            TacticalWarfare.PlayerHealthArmor.takeDamage(dmg, payload);
-                        }
-                    })
-                );
-            }
-
-            const playerFlashEvents = [
-                Events.PLAYER_FLASHBANGED,
+            // 監聽敵軍投擲震撼閃光彈致盲玩家（30 號模組發出 player:flashed）
+            const flashEvents = [
                 Events.PLAYER_FLASHED,
-                'player:flashbanged'
+                Events.FLASHBANG_DETONATED,
+                'player:flashed'
             ].filter(Boolean);
-            const seenFlashEvts = new Set();
-            for (let i = 0; i < playerFlashEvents.length; i = i + 1) {
-                const fEvt = playerFlashEvents[i];
-                if (seenFlashEvts.has(fEvt)) continue;
-                seenFlashEvts.add(fEvt);
+
+            for (let i = 0; i < flashEvents.length; i = i + 1) {
                 this._unsubscribers.push(
-                    EventBus.on(fEvt, (payload) => {
+                    EventBus.on(flashEvents[i], (payload) => {
                         if (this._isFiringRangeMode()) return;
                         const intensity = payload && typeof payload.intensity === 'number' ? payload.intensity : 0.85;
-                        this._triggerPlayerFlashbangEffect(intensity);
+                        const duration = payload && typeof payload.duration === 'number' ? payload.duration : 2.2;
+                        this._triggerFlashbangBlindEffect(intensity, duration);
                     })
                 );
             }
+
+            // 監聽敵軍小隊無線電戰術喊話事件（30 號模組發出 ai:radio_callout）
+            const radioEvt = Events.AI_RADIO_CALLOUT || 'ai:radio_callout';
+            this._unsubscribers.push(
+                EventBus.on(radioEvt, (payload) => {
+                    if (!payload || !payload.text) return;
+                    if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.showRadioCallout === 'function') {
+                        TacticalWarfare.UiCombatHud.showRadioCallout(payload);
+                    }
+                })
+            );
 
             // 備援：若 27 尚未初始化而錯過 ENEMY_HIT，確保受擊硬直仍可觸發
             if (Events.ENEMY_HIT) {
@@ -2122,49 +2102,31 @@
             mesh.castShadow = true;
             this._grenadeGroup.add(mesh);
 
-            const grenadeId = 'player_nade_' + (this._grenadeSeq++);
             this._grenadeCooldown = 1.2;
+            const fuseTime = 1.8;
             this._activeGrenades.push({
-                id: grenadeId,
                 mesh: mesh,
                 geo: geo,
                 mat: mat,
                 pos: spawnPos,
                 vel: velocity,
-                fuse: 1.8
+                fuse: fuseTime
             });
 
-            // 通報 30_enemy_tactical_ai 玩家已投擲手榴彈（觸發敵軍預警高喊、手勢與戰術翻滾閃避）
-            const predictedLand = {
-                x: spawnPos.x + velocity.x * 0.95,
-                y: Math.max(0, spawnPos.y - 1.2),
-                z: spawnPos.z + velocity.z * 0.95
-            };
-            const aiMod = TacticalWarfare.EnemyTacticalAI;
-            if (aiMod) {
-                if (typeof aiMod.notifyGrenadeThreat === 'function') {
-                    aiMod.notifyGrenadeThreat(predictedLand, 7.5, 1.8, 'frag', 'player');
-                }
-                if (aiMod._ordnance && typeof aiMod._ordnance.registerIncomingThreat === 'function') {
-                    aiMod._ordnance.registerIncomingThreat({
-                        id: grenadeId,
-                        type: 'frag',
-                        source: 'player',
-                        position: { x: spawnPos.x, y: spawnPos.y, z: spawnPos.z },
-                        dangerRadius: 7.5,
-                        fuseRemaining: 1.8
-                    });
-                }
-            }
+            // 通知 30 號戰術 AI 手榴彈已投出與預估落點，觸發敵軍戰術翻滾閃避與危險區迴避
             if (EventBus) {
-                const thrownEvt = Events.GRENADE_THROWN || Events.PLAYER_GRENADE || 'grenade:thrown';
-                EventBus.emit(thrownEvt, {
-                    id: grenadeId,
-                    type: 'frag',
+                const estFlight = 1.05;
+                const predictedLanding = {
+                    x: spawnPos.x + velocity.x * estFlight,
+                    y: 0.1,
+                    z: spawnPos.z + velocity.z * estFlight
+                };
+                const grenadeEvt = Events.GRENADE_THROWN || Events.EXPLOSION_WARNING || 'grenade:thrown';
+                EventBus.emit(grenadeEvt, {
                     origin: { x: spawnPos.x, y: spawnPos.y, z: spawnPos.z },
-                    targetPos: predictedLand,
-                    radius: 7.5,
-                    fuse: 1.8
+                    position: predictedLanding,
+                    targetPos: predictedLanding,
+                    isEnemyThrowable: false
                 });
             }
         }
@@ -2205,10 +2167,6 @@
                 }
 
                 if (g.fuse <= 0) {
-                    const aiMod = TacticalWarfare.EnemyTacticalAI;
-                    if (g.id && aiMod && aiMod._ordnance && typeof aiMod._ordnance.removeIncomingThreat === 'function') {
-                        aiMod._ordnance.removeIncomingThreat(g.id);
-                    }
                     this._detonateGrenade(g.pos);
                     if (this._grenadeGroup && g.mesh) {
                         this._grenadeGroup.remove(g.mesh);
@@ -2216,17 +2174,6 @@
                     if (g.geo && typeof g.geo.dispose === 'function') g.geo.dispose();
                     if (g.mat && typeof g.mat.dispose === 'function') g.mat.dispose();
                 } else {
-                    const aiMod = TacticalWarfare.EnemyTacticalAI;
-                    if (g.id && aiMod && aiMod._ordnance && typeof aiMod._ordnance.registerIncomingThreat === 'function') {
-                        aiMod._ordnance.registerIncomingThreat({
-                            id: g.id,
-                            type: 'frag',
-                            source: 'player',
-                            position: { x: g.pos.x, y: g.pos.y, z: g.pos.z },
-                            dangerRadius: 7.5,
-                            fuseRemaining: g.fuse
-                        });
-                    }
                     remaining.push(g);
                 }
             }
@@ -2240,8 +2187,16 @@
 
             if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
                 TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, blastRadius);
-            } else if (EventBus && Events.EXPLOSION) {
-                EventBus.emit(Events.EXPLOSION, { position: pos, radius: blastRadius });
+            }
+
+            // 必定廣播 EXPLOSION 事件，讓 30 號模組統一計算爆炸衰減傷害、聲學警戒與危險區（避免雙重扣血）
+            if (EventBus && Events.EXPLOSION) {
+                EventBus.emit(Events.EXPLOSION, {
+                    position: { x: pos.x, y: pos.y, z: pos.z },
+                    radius: blastRadius,
+                    damage: maxDamage,
+                    isEnemyThrowable: false
+                });
             }
 
             if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.triggerActionShake === 'function') {
@@ -2252,36 +2207,35 @@
 
             if (this._isFiringRangeMode()) return;
 
+            // 若 30 號 AI 模組未啟用，才使用後備迴圈直接結算士兵傷害
             const aiMod = TacticalWarfare.EnemyTacticalAI;
-            if (aiMod && typeof aiMod.notifySound === 'function') {
-                aiMod.notifySound(pos, 52.0, 'explosion');
-            }
-
-            const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
-                const soldiers = meshMgr.getAllSoldiers();
-                for (let i = 0; i < soldiers.length; i = i + 1) {
-                    const s = soldiers[i];
-                    if (!s || !s.alive || !s.position) continue;
-                    const dx = s.position.x - pos.x;
-                    const dy = (s.position.y + 0.85) - pos.y;
-                    const dz = s.position.z - pos.z;
-                    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                    if (dist <= blastRadius) {
-                        const falloff = Math.max(0.15, 1 - dist / blastRadius);
-                        const dmg = Math.round(maxDamage * falloff);
-                        const safeDist = Math.max(dist, 0.001);
-                        if (EventBus && Events.ENEMY_HIT) {
-                            EventBus.emit(Events.ENEMY_HIT, {
-                                enemy: s,
-                                enemyId: s.id,
-                                damage: dmg,
-                                isHeadshot: false,
-                                hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
-                                point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
-                                distance: dist,
-                                weaponId: 'GRENADE'
-                            });
+            if (!aiMod || !aiMod.initialized) {
+                const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
+                    const soldiers = meshMgr.getAllSoldiers();
+                    for (let i = 0; i < soldiers.length; i = i + 1) {
+                        const s = soldiers[i];
+                        if (!s || !s.alive || !s.position) continue;
+                        const dx = s.position.x - pos.x;
+                        const dy = (s.position.y + 0.85) - pos.y;
+                        const dz = s.position.z - pos.z;
+                        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        if (dist <= blastRadius) {
+                            const falloff = Math.max(0.15, 1 - dist / blastRadius);
+                            const dmg = Math.round(maxDamage * falloff);
+                            const safeDist = Math.max(dist, 0.001);
+                            if (EventBus && Events.ENEMY_HIT) {
+                                EventBus.emit(Events.ENEMY_HIT, {
+                                    enemy: s,
+                                    enemyId: s.id,
+                                    damage: dmg,
+                                    isHeadshot: false,
+                                    hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
+                                    point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
+                                    distance: dist,
+                                    weaponId: 'GRENADE'
+                                });
+                            }
                         }
                     }
                 }
@@ -2309,178 +2263,6 @@
             }
         }
 
-        _upsertEnemyGrenadeVisual(id, type, pos) {
-            const THREE = global.THREE;
-            if (!THREE || !pos) return;
-            if (!this._grenadeGroup) {
-                const resolvedView = this._resolveSceneAndCamera();
-                if (!resolvedView.scene) return;
-                this._grenadeGroup = new THREE.Group();
-                this._grenadeGroup.name = 'ThrownGrenadesGroup';
-                resolvedView.scene.add(this._grenadeGroup);
-            }
-            let entry = this._enemyGrenadeMeshes.get(id);
-            if (!entry) {
-                const geo = new THREE.SphereGeometry(0.08, 8, 8);
-                const mat = new THREE.MeshStandardMaterial({
-                    color: type === 'flash' ? 0xcfd6dc : 0x4b5320,
-                    emissive: type === 'flash' ? 0x223344 : 0x220800,
-                    emissiveIntensity: 0.45,
-                    roughness: 0.4,
-                    metalness: 0.6
-                });
-                const mesh = new THREE.Mesh(geo, mat);
-                mesh.castShadow = true;
-                this._grenadeGroup.add(mesh);
-                entry = { mesh: mesh, geo: geo, mat: mat };
-                this._enemyGrenadeMeshes.set(id, entry);
-            }
-            entry.mesh.position.set(pos.x, pos.y, pos.z);
-        }
-
-        _removeEnemyGrenadeVisual(id) {
-            const entry = this._enemyGrenadeMeshes.get(id);
-            if (!entry) return;
-            if (this._grenadeGroup && entry.mesh) {
-                this._grenadeGroup.remove(entry.mesh);
-            }
-            if (entry.geo && typeof entry.geo.dispose === 'function') entry.geo.dispose();
-            if (entry.mat && typeof entry.mat.dispose === 'function') entry.mat.dispose();
-            this._enemyGrenadeMeshes.delete(id);
-        }
-
-        _handleEnemyFiredBallistics(payload) {
-            if (!payload || !payload.muzzlePos || !payload.direction) return;
-            const muzzle = payload.muzzlePos;
-            const dir = payload.direction;
-            const targetPos = payload.targetPos || {
-                x: muzzle.x + dir.x * 40,
-                y: muzzle.y + dir.y * 40,
-                z: muzzle.z + dir.z * 40
-            };
-
-            if (EventBus && Events.ENEMY_FIRE && Events.ENEMY_FIRE !== (Events.ENEMY_FIRED || 'enemy:fired')) {
-                EventBus.emit(Events.ENEMY_FIRE, {
-                    enemyId: payload.soldierId,
-                    shooterId: payload.soldierId,
-                    soldierId: payload.soldierId,
-                    weaponId: payload.weaponType || 'M4A1',
-                    origin: muzzle,
-                    muzzlePos: muzzle,
-                    direction: dir,
-                    targetPos: targetPos,
-                    damage: payload.damage,
-                    isSuppressive: Boolean(payload.isSuppressive),
-                    isBlindFire: Boolean(payload.isBlindFire)
-                });
-            }
-
-            const vfx = TacticalWarfare.VfxParticleEngine;
-            if (vfx) {
-                if (typeof vfx.spawnMuzzleFlash === 'function') {
-                    vfx.spawnMuzzleFlash(muzzle, dir);
-                }
-                if (typeof vfx.spawnBulletTracer === 'function') {
-                    vfx.spawnBulletTracer(muzzle, targetPos);
-                } else if (typeof vfx.spawnTracer === 'function') {
-                    vfx.spawnTracer(muzzle, targetPos);
-                }
-            }
-
-            if (this._isFiringRangeMode() || this._getCurrentPhase() !== 'combat') return;
-
-            const playerAlive = GameState && typeof GameState.get === 'function'
-                ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
-                : true;
-            if (!playerAlive) return;
-
-            const playerMod = TacticalWarfare.PlayerMovement;
-            const pPos = (playerMod && playerMod.position)
-                || (GameState && typeof GameState.get === 'function' ? GameState.get('player.position', null) : null);
-            if (!pPos || typeof pPos.x !== 'number' || typeof pPos.z !== 'number') return;
-
-            const isProne = Boolean(GameState && typeof GameState.get === 'function' && GameState.get('player.isProne', false));
-            const isCrouching = Boolean(GameState && typeof GameState.get === 'function' && GameState.get('player.isCrouching', false));
-            const bodyBottomY = (pPos.y || 0) + 0.05;
-            const bodyTopY = (pPos.y || 0) + (isProne ? 0.55 : (isCrouching ? 1.15 : 1.72));
-            const centerY = (bodyBottomY + bodyTopY) * 0.5;
-            const hitRadius = isProne ? 0.42 : 0.36;
-
-            const dx = pPos.x - muzzle.x;
-            const dy = centerY - muzzle.y;
-            const dz = pPos.z - muzzle.z;
-            const dirLen = Math.hypot(dir.x || 0, dir.y || 0, dir.z || 0) || 1;
-            const ndx = (dir.x || 0) / dirLen;
-            const ndy = (dir.y || 0) / dirLen;
-            const ndz = (dir.z || 0) / dirLen;
-
-            const proj = dx * ndx + dy * ndy + dz * ndz;
-            if (proj <= 0.3 || proj > 85.0) return;
-
-            const closestX = muzzle.x + ndx * proj;
-            const closestY = muzzle.y + ndy * proj;
-            const closestZ = muzzle.z + ndz * proj;
-            const perpXZ = Math.hypot(pPos.x - closestX, pPos.z - closestZ);
-            const withinY = closestY >= bodyBottomY - 0.12 && closestY <= bodyTopY + 0.12;
-
-            if (perpXZ <= hitRadius && withinY) {
-                const aiMod = TacticalWarfare.EnemyTacticalAI;
-                const envAdapter = aiMod && aiMod._envAdapter ? aiMod._envAdapter : null;
-                const blockedByCover = envAdapter && typeof envAdapter.hasLineOfSight === 'function'
-                    ? !envAdapter.hasLineOfSight(muzzle, { x: pPos.x, y: centerY, z: pPos.z })
-                    : false;
-                if (blockedByCover) return;
-
-                const dmg = Math.max(4, Math.round(typeof payload.damage === 'number' ? payload.damage : 14));
-                if (EventBus && Events.PLAYER_DAMAGE) {
-                    EventBus.emit(Events.PLAYER_DAMAGE, {
-                        damage: dmg,
-                        amount: dmg,
-                        sourceId: payload.soldierId,
-                        weaponId: payload.weaponType || 'M4A1',
-                        sourcePos: muzzle,
-                        origin: muzzle,
-                        targetPos: { x: closestX, y: closestY, z: closestZ }
-                    });
-                } else if (TacticalWarfare.PlayerHealthArmor && typeof TacticalWarfare.PlayerHealthArmor.takeDamage === 'function') {
-                    TacticalWarfare.PlayerHealthArmor.takeDamage(dmg, {
-                        sourceId: payload.soldierId,
-                        origin: muzzle
-                    });
-                }
-            }
-        }
-
-        _triggerPlayerFlashbangEffect(intensity) {
-            const clamped = clamp(typeof intensity === 'number' ? intensity : 0.85, 0.15, 1.0);
-            this._flashbangAlpha = Math.max(this._flashbangAlpha, clamped);
-            if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.triggerFlashbang === 'function') {
-                TacticalWarfare.UiCombatHud.triggerFlashbang(clamped);
-                return;
-            }
-            if (typeof global.document === 'undefined' || !global.document.body) return;
-            if (!this._flashbangOverlayEl) {
-                const el = global.document.createElement('div');
-                el.style.position = 'fixed';
-                el.style.inset = '0';
-                el.style.background = '#ffffff';
-                el.style.pointerEvents = 'none';
-                el.style.zIndex = '9998';
-                el.style.opacity = '0';
-                global.document.body.appendChild(el);
-                this._flashbangOverlayEl = el;
-            }
-            this._flashbangOverlayEl.style.opacity = String(this._flashbangAlpha.toFixed(3));
-        }
-
-        _updateFlashbangOverlay(dt) {
-            if (this._flashbangAlpha <= 0) return;
-            this._flashbangAlpha = Math.max(0, this._flashbangAlpha - dt * 0.42);
-            if (this._flashbangOverlayEl) {
-                this._flashbangOverlayEl.style.opacity = String(this._flashbangAlpha.toFixed(3));
-            }
-        }
-
         _clearGrenades() {
             for (let i = 0; i < this._activeGrenades.length; i = i + 1) {
                 const g = this._activeGrenades[i];
@@ -2492,21 +2274,6 @@
             }
             this._activeGrenades = [];
             this._grenadeCooldown = 0;
-
-            if (this._enemyGrenadeMeshes && this._enemyGrenadeMeshes.size > 0) {
-                this._enemyGrenadeMeshes.forEach((entry) => {
-                    if (this._grenadeGroup && entry.mesh) {
-                        this._grenadeGroup.remove(entry.mesh);
-                    }
-                    if (entry.geo && typeof entry.geo.dispose === 'function') entry.geo.dispose();
-                    if (entry.mat && typeof entry.mat.dispose === 'function') entry.mat.dispose();
-                });
-                this._enemyGrenadeMeshes.clear();
-            }
-            this._flashbangAlpha = 0;
-            if (this._flashbangOverlayEl) {
-                this._flashbangOverlayEl.style.opacity = '0';
-            }
         }
 
         startCombat(waveNumber, opts) {
@@ -2525,6 +2292,7 @@
             this._setLobby3dActive(false);
             this.paused = false;
             this._clearGrenades();
+            this._clearFlashbangBlindEffect();
 
             if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil._resetRuntimeFlags === 'function') {
                 TacticalWarfare.BallisticsRecoil._resetRuntimeFlags();
@@ -2564,16 +2332,8 @@
                 });
             }
 
-            if (TacticalWarfare.EnemyTacticalAI) {
-                if (!TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
-                    TacticalWarfare.EnemyTacticalAI.upperLowerIK = TacticalWarfare.EnemyUpperLowerIK;
-                }
-                if (TacticalWarfare.EnemyTacticalAI._ikBridge && typeof TacticalWarfare.EnemyTacticalAI._ikBridge.setUpperLowerIK === 'function' && TacticalWarfare.EnemyUpperLowerIK) {
-                    TacticalWarfare.EnemyTacticalAI._ikBridge.setUpperLowerIK(TacticalWarfare.EnemyUpperLowerIK);
-                }
-                if (typeof TacticalWarfare.EnemyTacticalAI._refreshEnvironmentCache === 'function') {
-                    TacticalWarfare.EnemyTacticalAI._refreshEnvironmentCache();
-                }
+            if (TacticalWarfare.EnemyTacticalAI && !TacticalWarfare.EnemyTacticalAI.upperLowerIK && TacticalWarfare.EnemyUpperLowerIK) {
+                TacticalWarfare.EnemyTacticalAI.upperLowerIK = TacticalWarfare.EnemyUpperLowerIK;
             }
 
             if (isFiringRange) {
@@ -2614,6 +2374,7 @@
             this._isAiming = false;
             this._setGamePhase('lobby');
             this._clearGrenades();
+            this._clearFlashbangBlindEffect();
             this._setHandsVisible(false);
 
             clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
@@ -2729,6 +2490,8 @@
             const dt = clamp(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
             const phase = this._getCurrentPhase();
             const isFiringRange = this._isFiringRangeMode();
+
+            this._updateFlashbangBlindEffect(dt);
 
             if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.applyElementLayouts === 'function') {
                 TacticalWarfare.UiHudCustomizer.applyElementLayouts();
@@ -2920,38 +2683,32 @@
                 }
 
                 this._updateGrenades(dt);
-                this._updateFlashbangOverlay(dt);
 
                 const playerAlive = GameState && typeof GameState.get === 'function'
                     ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
                     : true;
 
-                let playerYaw = 0;
-                if (camera && camera.rotation && typeof camera.rotation.y === 'number') {
-                    playerYaw = camera.rotation.y;
-                } else if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.yaw === 'number') {
-                    playerYaw = TacticalWarfare.PlayerMovement.yaw;
-                }
+                const atmosMod = TacticalWarfare.AtmosphereLighting;
+                const isLowLightEnv = Boolean(
+                    (GameState && typeof GameState.get === 'function' && (GameState.get('player.inShadow', false) || GameState.get('world.isNight', false))) ||
+                    (atmosMod && (atmosMod.isNight || atmosMod.mode === 'night' || atmosMod.preset === 'night'))
+                );
 
-                const lightLevel = (TacticalWarfare.AtmosphereLighting && typeof TacticalWarfare.AtmosphereLighting.getAmbientFactor === 'function')
-                    ? TacticalWarfare.AtmosphereLighting.getAmbientFactor()
-                    : 1.0;
-
+                // 完整傳遞玩家姿態、移動、衝刺聲學與光影隱蔽參數給新版 30 號戰術 AI
                 const playerCtx = {
                     position: moveRes ? moveRes.position : { x: 0, y: 0, z: 10 },
                     eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
                     velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
-                    yaw: playerYaw,
-                    isCrouching: syncedMove.isCrouching,
-                    isProne: syncedMove.isProne,
+                    isMoving: syncedMove.isMoving,
                     isSprinting: syncedMove.isSprinting,
+                    isCrouching: syncedMove.isCrouching || syncedMove.isProne,
+                    isProne: syncedMove.isProne,
                     isSliding: syncedMove.isSliding,
                     isDiving: syncedMove.isDiving,
-                    lightLevel: lightLevel,
-                    isFiring: this._playerFiredThisFrame,
+                    inShadow: isLowLightEnv,
+                    lowLight: isLowLightEnv,
                     alive: playerAlive
                 };
-                this._playerFiredThisFrame = false;
 
                 if (!isFiringRange) {
                     this._updateEnemySimulation(dt, playerCtx, moveRes);
@@ -3009,6 +2766,7 @@
         dispose() {
             this.stopLoop();
             this._clearGrenades();
+            this._clearFlashbangBlindEffect();
             if (this._flashbangOverlayEl && this._flashbangOverlayEl.parentNode) {
                 this._flashbangOverlayEl.parentNode.removeChild(this._flashbangOverlayEl);
             }
@@ -3017,6 +2775,7 @@
                 TacticalWarfare.disposeTacticalHandsController();
             }
             this._clearEventSubscriptions();
+            this.scene = null;
             this.initialized = false;
         }
     }
