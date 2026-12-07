@@ -4,10 +4,10 @@
  * 主啟動引導與全系統幀循環協調器（Main Bootstrap & Runtime Coordinator）
  * ============================================================================
  * 職責：
- * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞、09 地形與 10 程式化戰場建築系統
- * 2. 完整保留靶場（firing_range）獨立模式與經典街道（warzone_ruined_street_legacy），預設支援 2000×2000 三大幾何區塊戰場
- * 3. 對接 09 高度圖與 10 模組化貨櫃樞紐／高架龍門吊／東側階梯式建築群／西側丘陵與對稱地下混凝土隧道網，實現多層立體高度與空間雜湊碰撞查詢
- * 4. 提供全圖三區（含龍門吊狙擊高台與地下掩體隧道）隨機敵軍點位採樣與 AABB 避障驗證，協調 AI、IK 與主循環
+ * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞與 09 地形系統
+ * 2. 完整保留靶場（firing_range）獨立模式，並支援 2000x2000 三大幾何區塊戰區大地圖
+ * 3. 對接 09 高度圖丘陵與西側對稱地下混凝土隧道網，實現地表／地下雙層高度與隱蔽判定
+ * 4. 提供全圖三區與地下隧道隨機敵軍點位採樣與 AABB 避障驗證，協調 AI、IK 與主循環
  */
 (function (global) {
     'use strict';
@@ -21,9 +21,8 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // 與 09_map_terrain_ground.js 及 10_map_buildings.js 完全對齊的 2000×2000 固定座標系常數
+    // 與 09_map_terrain_ground.js TERRAIN_CONFIG 完全對齊的 2000x2000 固定座標系常數
     const DEFAULT_WARZONE_MAP_ID = 'warzone_industrial_2000';
-    const PROCEDURAL_BATTLEFIELD_MAP_ID = 'procedural_industrial_battlefield';
     const LEGACY_WARZONE_MAP_ID = 'warzone_ruined_street_legacy';
     const WARZONE_WORLD_SIZE = 2000;
     const WARZONE_HALF_SIZE = WARZONE_WORLD_SIZE * 0.5;
@@ -59,12 +58,6 @@
         const s = Math.sin(phase);
         const sign = s >= 0 ? 1 : -1;
         return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
-    }
-
-    function isMainBattlefieldMapId(mapId) {
-        return mapId === DEFAULT_WARZONE_MAP_ID
-            || mapId === PROCEDURAL_BATTLEFIELD_MAP_ID
-            || mapId === 'warzone_ruined_street';
     }
 
     function resolveIkConfig() {
@@ -249,7 +242,7 @@
         }
 
         /**
-         * 統一地圖 ID 正規化（完整保留 firing_range 與 legacy 街道，預設對齊 2000×2000 戰場）
+         * 統一地圖 ID 正規化（完整保留 firing_range 與 legacy 街道，預設對齊 2000x2000 戰場）
          */
         _normalizeMapId(rawMapId) {
             if (this._isFiringRangeMode() || rawMapId === 'firing_range') {
@@ -258,15 +251,10 @@
             if (rawMapId === LEGACY_WARZONE_MAP_ID) {
                 return LEGACY_WARZONE_MAP_ID;
             }
-            if (!rawMapId || isMainBattlefieldMapId(rawMapId)) {
+            if (!rawMapId || rawMapId === 'warzone_ruined_street') {
                 return DEFAULT_WARZONE_MAP_ID;
             }
             return String(rawMapId);
-        }
-
-        _isSameMapGroup(currentId, targetId) {
-            if (currentId === targetId) return true;
-            return isMainBattlefieldMapId(currentId) && isMainBattlefieldMapId(targetId);
         }
 
         _setLobby3dActive(active, syncWeaponId) {
@@ -418,134 +406,57 @@
         _isEntityInTunnel(x, y, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
             if (groundMod && typeof groundMod.isInsideTunnel === 'function') {
-                if (groundMod.isInsideTunnel(x, y, z)) {
-                    return true;
-                }
+                return Boolean(groundMod.isInsideTunnel(x, y, z));
             }
-
-            // 對接 10_map_buildings.js WestHillHeightmap 對稱地下混凝土隧道網（3 條東西向隧道 ＋ 1 條南北主幹隧道）
-            const bldgMod = TacticalWarfare.MapBuildings;
-            const wh = bldgMod && bldgMod.westHeightmap;
-            if (wh && typeof y === 'number') {
-                const floorY = typeof wh.tunnelFloorY === 'number' ? wh.tunnelFloorY : -5.6;
-                const ceilY = typeof wh.tunnelCeilingY === 'number' ? wh.tunnelCeilingY : -1.2;
-                if (y >= floorY - 0.6 && y <= ceilY + 0.35) {
-                    const eastX = typeof wh.portalEastX === 'number' ? wh.portalEastX : -286;
-                    const westX = typeof wh.portalWestX === 'number' ? wh.portalWestX : -754;
-                    const zLines = Array.isArray(wh.tunnelZLines) ? wh.tunnelZLines : [-480, 0, 480];
-                    if (x >= westX - 8 && x <= eastX + 8) {
-                        for (let i = 0; i < zLines.length; i = i + 1) {
-                            if (Math.abs(z - zLines[i]) <= 6.5) {
-                                return true;
-                            }
-                        }
-                    }
-                    const spineX = typeof wh.tunnelSpineX === 'number' ? wh.tunnelSpineX : -520;
-                    if (Math.abs(x - spineX) <= 6.5 && Math.abs(z) <= 545) {
-                        return true;
-                    }
-                }
-            }
-
             return false;
         }
 
         /**
-         * 多層立體高度查詢（對接 09_map_terrain_ground.js 與 10_map_buildings.js）：
+         * 雙層立體高度查詢：
          * 1. 優先向 09_map_terrain_ground.js 查詢地表高度圖與西側地下混凝土隧道／斜坡入口高度
-         * 2. 向 10_map_buildings.js 查詢 WestHillHeightmap 丘陵、貨櫃頂、階梯式建築樓層、懸空天橋、龍門吊狙擊高台（y = 13.65）與階梯斜坡
+         * 2. 若位於建築樓板／天橋／高架龍門吊上方（非地下隧道），再疊加建築可站立樓層高度
          */
         _resolveWalkableGroundY(x, currentY, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
-            const bldgMod = TacticalWarfare.MapBuildings;
             let terrainY = 0;
-            let hasTerrainSample = false;
-            let inTunnel = this._isEntityInTunnel(x, currentY, z);
+            let inTunnel = false;
 
             if (groundMod) {
-                if (typeof groundMod.isInsideTunnel === 'function' && groundMod.isInsideTunnel(x, currentY, z)) {
-                    inTunnel = true;
+                if (typeof groundMod.isInsideTunnel === 'function') {
+                    inTunnel = Boolean(groundMod.isInsideTunnel(x, currentY, z));
                 }
                 if (typeof groundMod.getSurfaceHeightAt === 'function') {
                     const sH = groundMod.getSurfaceHeightAt(x, currentY, z);
                     if (typeof sH === 'number' && !Number.isNaN(sH)) {
                         terrainY = clamp(sH, WORLD_MIN_Y, WORLD_MAX_Y);
-                        hasTerrainSample = true;
                     }
                 } else if (typeof groundMod.getHeightAt === 'function') {
                     const h = groundMod.getHeightAt(x, z);
                     if (typeof h === 'number' && !Number.isNaN(h)) {
                         terrainY = clamp(h, WORLD_MIN_Y, WORLD_MAX_Y);
-                        hasTerrainSample = true;
                     }
                 }
             }
 
-            // 地下隧道與斜坡壕溝直接採用地下地板高度，不被上方山脊或建築樓板覆蓋
-            if (inTunnel || (hasTerrainSample && terrainY < -0.15)) {
-                if (inTunnel && (!hasTerrainSample || terrainY >= -0.15)) {
-                    const whFloor = bldgMod && bldgMod.westHeightmap && typeof bldgMod.westHeightmap.tunnelFloorY === 'number'
-                        ? bldgMod.westHeightmap.tunnelFloorY
-                        : -5.6;
-                    return clamp(whFloor, WORLD_MIN_Y, WORLD_MAX_Y);
-                }
+            // 地下隧道與斜坡壕溝（terrainY < -0.15）直接採用地形雙層高度，不被建築樓板覆蓋
+            if (inTunnel || terrainY < -0.15) {
                 return terrainY;
             }
 
+            const bldgMod = TacticalWarfare.MapBuildings;
             if (bldgMod) {
-                // 10_map_buildings.js 最新多層可行走表面查詢（涵蓋 WestHillHeightmap、貨櫃頂、建築樓層、天橋、龍門吊、階梯斜坡）
-                if (typeof bldgMod.getWalkableSurfaceHeightAt === 'function') {
-                    const surfH = bldgMod.getWalkableSurfaceHeightAt(x, z, currentY);
-                    if (typeof surfH === 'number' && !Number.isNaN(surfH)) {
-                        const baseCombined = hasTerrainSample ? Math.max(terrainY, surfH) : surfH;
-                        return clamp(baseCombined, WORLD_MIN_Y, WORLD_MAX_Y);
-                    }
-                }
-
-                // 向後相容備援介面
                 let bH = null;
                 if (typeof bldgMod.getWalkableHeightAt === 'function') {
                     bH = bldgMod.getWalkableHeightAt(x, currentY, z);
                 } else if (typeof bldgMod.getFloorHeightAt === 'function') {
                     bH = bldgMod.getFloorHeightAt(x, currentY, z);
-                } else if (typeof bldgMod.getHeightAt === 'function') {
-                    bH = bldgMod.getHeightAt(x, z);
                 }
-                if (typeof bH === 'number' && !Number.isNaN(bH)) {
-                    const combined = hasTerrainSample ? Math.max(terrainY, bH) : bH;
-                    return clamp(combined, WORLD_MIN_Y, WORLD_MAX_Y);
+                if (typeof bH === 'number' && !Number.isNaN(bH) && bH > 0.05) {
+                    return clamp(Math.max(terrainY, bH), WORLD_MIN_Y, WORLD_MAX_Y);
                 }
             }
 
             return terrainY;
-        }
-
-        /**
-         * 純 JS 世界射線檢測（結合 PhysicsCollision 與 10_map_buildings.js 2D 空間雜湊網格射線檢測）
-         */
-        raycastWorld(origin, direction, maxDistance) {
-            if (!origin || !direction) return null;
-            const maxDist = maxDistance > 0 ? maxDistance : 1000;
-            let bestHit = null;
-
-            const phys = TacticalWarfare.PhysicsCollision;
-            if (phys && typeof phys.raycast === 'function') {
-                const pHit = phys.raycast(origin, direction, maxDist);
-                if (pHit && pHit.hit && typeof pHit.distance === 'number' && pHit.distance < maxDist) {
-                    bestHit = pHit;
-                }
-            }
-
-            const bldgMod = TacticalWarfare.MapBuildings;
-            if (bldgMod && typeof bldgMod.raycast === 'function') {
-                const limitDist = bestHit ? bestHit.distance : maxDist;
-                const bHit = bldgMod.raycast(origin, direction, limitDist);
-                if (bHit && bHit.hit && typeof bHit.distance === 'number' && (!bestHit || bHit.distance < bestHit.distance)) {
-                    bestHit = bHit;
-                }
-            }
-
-            return bestHit;
         }
 
         _syncEnemyMeshPosition(soldier, pos) {
@@ -627,7 +538,7 @@
             }
         }
 
-        _collectCollisionBoxes(phys, spatialFilter) {
+        _collectCollisionBoxes(phys) {
             const boxes = [];
             const seen = new Set();
 
@@ -635,13 +546,7 @@
                 if (!item || seen.has(item)) return;
                 seen.add(item);
 
-                if (item.active === false || item.enabled === false || item.isObstacle === false || item.blocksMovement === false) {
-                    return;
-                }
-                // 10_map_buildings.js 可行走階梯／斜坡由 getWalkableSurfaceHeightAt 處理高程抬升，不作為水平阻擋牆推開角色
-                if (item.ramp) {
-                    return;
-                }
+                if (item.active === false || item.enabled === false || item.isObstacle === false) return;
 
                 const b = item.box || item.aabb || item.bounds || item;
                 if (typeof b.minX === 'number' && typeof b.maxX === 'number' && typeof b.minZ === 'number' && typeof b.maxZ === 'number') {
@@ -716,17 +621,12 @@
 
             const bldgMod = TacticalWarfare.MapBuildings;
             if (bldgMod) {
-                // 若提供區域查詢座標，優先透過 10_map_buildings.js 2D 空間雜湊網格做 O(1) 局部檢索
-                if (spatialFilter && typeof bldgMod.queryCollidersNear === 'function') {
-                    addCollection(bldgMod.queryCollidersNear(spatialFilter.x, spatialFilter.z, spatialFilter.radius || 14));
-                } else {
-                    if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
-                    if (typeof bldgMod.getObstacles === 'function') addCollection(bldgMod.getObstacles());
-                    if (typeof bldgMod.getBuildings === 'function') addCollection(bldgMod.getBuildings());
-                    addCollection(bldgMod.colliders);
-                    addCollection(bldgMod.obstacles);
-                    addCollection(bldgMod.buildings);
-                }
+                if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
+                if (typeof bldgMod.getObstacles === 'function') addCollection(bldgMod.getObstacles());
+                if (typeof bldgMod.getBuildings === 'function') addCollection(bldgMod.getBuildings());
+                addCollection(bldgMod.colliders);
+                addCollection(bldgMod.obstacles);
+                addCollection(bldgMod.buildings);
             }
 
             const propsMod = TacticalWarfare.MapPropsCovers;
@@ -814,16 +714,12 @@
             let adjusted = false;
             const charHeight = height || 1.72;
 
-            // 限制在 2000×2000 戰場安全邊界內（靶場與舊版街道由各自邊界牆約束）
-            if (!this._isFiringRangeMode() && isMainBattlefieldMapId(this._normalizeMapId(null))) {
+            // 限制在 2000x2000 戰場安全邊界內（靶場與舊版街道由各自邊界牆約束）
+            if (!this._isFiringRangeMode() && this._normalizeMapId(null) === DEFAULT_WARZONE_MAP_ID) {
                 const groundMod = TacticalWarfare.MapTerrainGround;
-                const bldgMod = TacticalWarfare.MapBuildings;
-                const bBounds = bldgMod && bldgMod.BATTLEFIELD_BOUNDS ? bldgMod.BATTLEFIELD_BOUNDS : null;
                 const bounds = groundMod && typeof groundMod.getPlayBounds === 'function'
                     ? groundMod.getPlayBounds()
-                    : (bBounds
-                        ? { minX: bBounds.minX + 4, maxX: bBounds.maxX - 4, minZ: bBounds.minZ + 4, maxZ: bBounds.maxZ - 4 }
-                        : { minX: -WARZONE_HALF_SIZE + 4, maxX: WARZONE_HALF_SIZE - 4, minZ: -WARZONE_HALF_SIZE + 4, maxZ: WARZONE_HALF_SIZE - 4 });
+                    : { minX: -WARZONE_HALF_SIZE + 4, maxX: WARZONE_HALF_SIZE - 4, minZ: -WARZONE_HALF_SIZE + 4, maxZ: WARZONE_HALF_SIZE - 4 };
                 const clampedX = clamp(pos.x, bounds.minX, bounds.maxX);
                 const clampedZ = clamp(pos.z, bounds.minZ, bounds.maxZ);
                 if (clampedX !== pos.x || clampedZ !== pos.z) {
@@ -862,11 +758,7 @@
                 }
             }
 
-            const localBoxes = (Array.isArray(boxes) && boxes.length > 0)
-                ? boxes
-                : this._collectCollisionBoxes(phys, { x: pos.x, z: pos.z, radius: 12 });
-
-            if (Array.isArray(localBoxes) && localBoxes.length > 0 && this._pushCircleOutOfAabb(pos, vel, radius, charHeight, localBoxes)) {
+            if (Array.isArray(boxes) && boxes.length > 0 && this._pushCircleOutOfAabb(pos, vel, radius, charHeight, boxes)) {
                 adjusted = true;
             }
 
@@ -881,16 +773,16 @@
         }
 
         /**
-         * 全圖三區、高架龍門吊與地下掩體隧道隨機敵軍出生點採樣器：
-         * 1. 優先讀取 09_map_terrain_ground.js 與 10_map_buildings.js（getEnemySpawnCandidates）註冊的三大區塊、龍門吊高台與地下隧道錨點
-         * 2. 不足時在 2000×2000 三大幾何分區進行隨機空間拒絕採樣並透過空間雜湊網格驗證 AABB 淨空
+         * 全圖三區與地下掩體隧道隨機敵軍出生點採樣器：
+         * 1. 優先讀取 09_map_terrain_ground.js 註冊的三大區塊與地下隧道錨點（保留 y = -4.8 地下高度）
+         * 2. 不足時在 2000x2000 三大幾何分區進行隨機空間拒絕採樣並驗證 AABB 淨空
          */
         _sampleRandomWarzoneSpawns(count, playerPos) {
             const targetCount = Math.max(1, Math.floor(count || 12));
             const out = [];
             const phys = TacticalWarfare.PhysicsCollision;
+            const boxes = this._collectCollisionBoxes(phys);
             const groundMod = TacticalWarfare.MapTerrainGround;
-            const bldgMod = TacticalWarfare.MapBuildings;
             const pX = playerPos && typeof playerPos.x === 'number' ? playerPos.x : 0;
             const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : 0;
 
@@ -899,15 +791,16 @@
                 for (let k = 0; k < out.length; k = k + 1) {
                     if (Math.hypot(x - out[k].x, z - out[k].z) < 6.5) return false;
                 }
-                if (isTunnelAnchor && !this._isEntityInTunnel(x, y + 0.5, z)) {
-                    return false;
+                if (isTunnelAnchor && groundMod && typeof groundMod.isInsideTunnel === 'function') {
+                    if (!groundMod.isInsideTunnel(x, y + 0.5, z)) {
+                        return false;
+                    }
                 }
-                const nearbyBoxes = this._collectCollisionBoxes(phys, { x: x, z: z, radius: 6.0 });
                 const feetY = y + 0.12;
                 const headY = y + 1.75;
                 const rad = 0.65;
-                for (let i = 0; i < nearbyBoxes.length; i = i + 1) {
-                    const b = nearbyBoxes[i];
+                for (let i = 0; i < boxes.length; i = i + 1) {
+                    const b = boxes[i];
                     if (headY <= b.minY || feetY >= b.maxY) continue;
                     if (x + rad > b.minX && x - rad < b.maxX && z + rad > b.minZ && z - rad < b.maxZ) {
                         return false;
@@ -916,20 +809,18 @@
                 return true;
             };
 
-            // 1. 收集 09 / 10 / 11 地圖模組註冊的隨機與戰術錨點候選位置並打亂順序
+            // 1. 收集 09 / 10 / 11 地圖模組註冊的隨機候選點位並打亂順序
             const candidatePool = [];
             const mapModules = [
                 groundMod,
-                bldgMod,
+                TacticalWarfare.MapBuildings,
                 TacticalWarfare.MapPropsCovers
             ];
             for (let m = 0; m < mapModules.length; m = m + 1) {
                 const mod = mapModules[m];
                 if (!mod) continue;
                 let pts = null;
-                if (typeof mod.getEnemySpawnCandidates === 'function') {
-                    pts = mod.getEnemySpawnCandidates();
-                } else if (typeof mod.getRandomSpawnPoints === 'function') {
+                if (typeof mod.getRandomSpawnPoints === 'function') {
                     pts = mod.getRandomSpawnPoints(targetCount * 2, playerPos);
                 } else if (typeof mod.getSpawnPoints === 'function') {
                     pts = mod.getSpawnPoints();
@@ -941,14 +832,12 @@
                         const rawPt = pts[p];
                         if (rawPt && typeof rawPt.x === 'number' && typeof rawPt.z === 'number') {
                             const hintY = typeof rawPt.y === 'number' ? rawPt.y : 0;
-                            const resolvedY = typeof rawPt.y === 'number' && rawPt.y > 1.0
-                                ? rawPt.y
-                                : this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z);
+                            const resolvedY = this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z);
                             candidatePool.push({
                                 x: rawPt.x,
                                 y: resolvedY,
                                 z: rawPt.z,
-                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : (resolvedY > 8.0 ? 'gantry_sniper_deck' : 'map_anchor'))
+                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : 'map_anchor')
                             });
                         }
                     }
@@ -971,18 +860,14 @@
                 }
             }
 
-            // 2. 不足數量時，依據 10 BATTLEFIELD_BOUNDS / 09 TERRAIN_CONFIG 三大分區 X 軸邊界進行隨機空間拒絕採樣
-            const bBounds = (bldgMod && bldgMod.BATTLEFIELD_BOUNDS) || null;
+            // 2. 不足數量時，依據 09 TERRAIN_CONFIG 三大分區 X 軸邊界進行隨機空間拒絕採樣
             const tCfg = (groundMod && groundMod.TERRAIN_CONFIG) || null;
-            const westMaxX = bBounds && bBounds.westZone ? bBounds.westZone.maxX : (tCfg ? tCfg.westHillMaxX : -240.0);
-            const eastMinX = bBounds && bBounds.eastZone ? bBounds.eastZone.minX : (tCfg ? tCfg.eastUrbanMinX : 240.0);
-            const centralMinX = bBounds && bBounds.centralZone ? bBounds.centralZone.minX : (westMaxX + 20);
-            const centralMaxX = bBounds && bBounds.centralZone ? bBounds.centralZone.maxX : (eastMinX - 20);
-
+            const westMaxX = tCfg ? tCfg.westHillMaxX : -260.0;
+            const eastMinX = tCfg ? tCfg.eastUrbanMinX : 260.0;
             const sectors = [
-                { id: 'central_container_hub', minX: centralMinX + 10, maxX: centralMaxX - 10, minZ: -880, maxZ: 880 },
-                { id: 'east_stepped_buildings', minX: eastMinX + 15, maxX: 920, minZ: -860, maxZ: 860 },
-                { id: 'west_hills_bunkers', minX: -920, maxX: westMaxX - 15, minZ: -860, maxZ: 860 }
+                { id: 'central_container_hub', minX: westMaxX + 20, maxX: eastMinX - 20, minZ: -880, maxZ: 880 },
+                { id: 'east_stepped_buildings', minX: eastMinX + 20, maxX: 900, minZ: -860, maxZ: 860 },
+                { id: 'west_hills_bunkers', minX: -900, maxX: westMaxX - 20, minZ: -860, maxZ: 860 }
             ];
 
             let attempts = 0;
@@ -1019,6 +904,7 @@
             const allSoldiers = meshMgr.getAllSoldiers();
             if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return false;
 
+            const boxes = this._collectCollisionBoxes(phys);
             const aliveSoldiers = [];
             for (let i = 0; i < allSoldiers.length; i = i + 1) {
                 const s = allSoldiers[i];
@@ -1096,7 +982,7 @@
                         }
                     }
 
-                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.72, null);
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.72, boxes);
                     const curBY = typeof posB.y === 'number' ? posB.y : 0;
                     if (obsB || posB.x !== prevBX || posB.z !== prevBZ || curBY !== prevBY) {
                         anyEnemyMoved = true;
@@ -1105,7 +991,7 @@
                     }
                 }
 
-                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.72, null);
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.72, boxes);
                 const curAY = typeof posA.y === 'number' ? posA.y : 0;
                 if (obsA || posA.x !== prevAX || posA.z !== prevAZ || curAY !== prevAY) {
                     anyEnemyMoved = true;
@@ -1552,16 +1438,16 @@
                 : DEFAULT_WARZONE_MAP_ID;
             const targetMapId = this._normalizeMapId(rawMapId);
 
-            const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && !this._isSameMapGroup(bldgMod.currentMapId, targetMapId));
-            const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && !this._isSameMapGroup(terrainMod.currentMapId, targetMapId));
-            const propsMismatch = Boolean(propsMod && propsMod.initialized && !this._isSameMapGroup(propsMod.currentMapId, targetMapId));
+            const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && bldgMod.currentMapId !== targetMapId);
+            const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && terrainMod.currentMapId !== targetMapId);
+            const propsMismatch = Boolean(propsMod && propsMod.initialized && propsMod.currentMapId !== targetMapId);
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
                     terrainMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId, { pbrFactory: pbrFactory, textureFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    bldgMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
                     propsMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
@@ -1943,14 +1829,12 @@
                 });
             }
 
-            // 5. 初始化 10 程式化幾何陣列戰場與建築系統（中央貨櫃物流樞紐＋高架龍門吊＋東側階梯式建築群＋西側丘陵與地下掩體隧道＋2D空間雜湊網格）
             if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
                 TacticalWarfare.MapBuildings.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     pbrFactory: pbrFactory,
-                    textureFactory: pbrFactory,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
@@ -2772,19 +2656,8 @@
                 || this._getSelectedWeaponId('M4A1');
             this._applyActiveWeaponVisibility(activeId);
 
-            const bldgMod = TacticalWarfare.MapBuildings;
-            const preferredSpawn = (bldgMod && typeof bldgMod.getPlayerSpawnPoint === 'function')
-                ? bldgMod.getPlayerSpawnPoint()
-                : null;
-
-            if (TacticalWarfare.PlayerMovement) {
-                if (typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
-                    TacticalWarfare.PlayerMovement.resetToSpawn(preferredSpawn);
-                } else if (preferredSpawn && TacticalWarfare.PlayerMovement.position) {
-                    TacticalWarfare.PlayerMovement.position.x = preferredSpawn.x;
-                    TacticalWarfare.PlayerMovement.position.y = preferredSpawn.y;
-                    TacticalWarfare.PlayerMovement.position.z = preferredSpawn.z;
-                }
+            if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
+                TacticalWarfare.PlayerMovement.resetToSpawn();
             }
 
             if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function' && !TacticalWarfare.EnemySoldierMesh.initialized) {
@@ -2817,7 +2690,7 @@
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 clearEnemyIKStates();
                 this._legBaselineBySoldier.clear();
-                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || preferredSpawn || { x: 0, y: 0, z: 36 };
+                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || { x: 0, y: 0, z: 0 };
                 const randomSpawns = this._sampleRandomWarzoneSpawns(24, playerPos);
                 if (typeof TacticalWarfare.GameModeManager.setSpawnPoints === 'function') {
                     TacticalWarfare.GameModeManager.setSpawnPoints(randomSpawns);
@@ -3166,7 +3039,7 @@
                     ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
                     : true;
 
-                const pPos = moveRes ? moveRes.position : { x: 0, y: 0, z: 36 };
+                const pPos = moveRes ? moveRes.position : { x: 0, y: 0, z: 10 };
                 const playerInTunnel = !isFiringRange && pPos
                     ? this._isEntityInTunnel(pPos.x, pPos.y, pPos.z)
                     : false;
@@ -3184,7 +3057,7 @@
 
                 const playerCtx = {
                     position: pPos,
-                    eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 36 },
+                    eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 10 },
                     velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
                     isMoving: syncedMove.isMoving,
                     isSprinting: syncedMove.isSprinting,
@@ -3278,7 +3151,6 @@
         MainBootstrapClass: MainBootstrap,
         instance: mainBootstrapInstance,
         DEFAULT_WARZONE_MAP_ID: DEFAULT_WARZONE_MAP_ID,
-        PROCEDURAL_BATTLEFIELD_MAP_ID: PROCEDURAL_BATTLEFIELD_MAP_ID,
         LEGACY_WARZONE_MAP_ID: LEGACY_WARZONE_MAP_ID,
         WARZONE_WORLD_SIZE: WARZONE_WORLD_SIZE
     };
