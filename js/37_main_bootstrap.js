@@ -1,3 +1,4 @@
+
 /**
  * ============================================================================
  * 37_main_bootstrap.js
@@ -936,7 +937,8 @@
 
             return out;
         }
-        _resolveCharacterEntityCollisions(moveRes) {
+
+_resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
             if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return false;
@@ -1902,7 +1904,8 @@
                     mapSize: WARZONE_WORLD_SIZE
                 });
             }
-            if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
+
+if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
                 TacticalWarfare.DecalsBulletHoles.init({
                     scene: scene,
                     pbrFactory: pbrFactory
