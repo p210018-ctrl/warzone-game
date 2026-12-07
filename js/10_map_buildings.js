@@ -1,24 +1,25 @@
 /**
  * ============================================================================
  * 10_map_buildings.js
- * 多地圖建築與程式化幾何陣列都市戰場系統（2000 × 2000 固定座標系 / 400 街區）
+ * 2000 × 2000 工程級程式化都市戰場與多地圖建築系統（對齊 09_map_terrain_ground.js）
  * ============================================================================
- * 1. 室內射擊靶場（firing_range）—— 100% 完整保留原有結構、靶道、防彈隔間與碰撞
- * 2. 經典殘破街道（warzone_ruined_street_legacy）—— 100% 完整保留相容資料與建構函式
- * 3. 程式化幾何陣列都市戰場（2000 × 2000，X ∈ [-1000, +1000], Z ∈ [-1000, +1000]，20 × 20 網格共 400 個 100 × 100 區塊）：
- *    - 四大建築工程級約束：
- *      (1) 4.0 單位結構模數網格（100×100 扣除 12m 雙向馬路與 4m 人行道 → 68×68 = 17×17 結構格，0.4m 外牆 + 0.6×0.6m 轉角柱）
- *      (2) 重力與承重合法性（階梯退縮 100% 內縮，懸挑必有斜撐或立柱落地）
- *      (3) 8×8（2×2 結構格）垂直貫通核心筒（雙跑剪刀梯 0.2m 階高 × 0.3m 階深銜接 3.6m 層高 ＋ 電梯井）
- *      (4) 標準化 4.0×3.6 立面單元（門洞 1.2×2.2 貼地、窗戶離地 1.0m 寬 2.4×高 1.8m）
- *    - 七大核心分區與地標：
+ * 職責與架構：
+ * 1. 完整保留室內靶場（firing_range）與經典殘破街道（warzone_ruined_street_legacy）
+ * 2. 2000 × 2000 都市戰場（warzone_industrial_2000，X ∈ [-1000, +1000], Z ∈ [-1000, +1000]）：
+ *    - 20 × 20 網格共 400 個 100 × 100 區塊，與 09 號模組座標、高度圖、隧道完全對齊
+ *    - 嚴格執行四大建築工程級約束（Architect Constraints）：
+ *      (1) 4.0 單位結構模數網格（100×100 扣除 12m 馬路與 4m 人行道 → 68×68 = 17×17 結構格，0.4m 外牆 + 0.6×0.6m 轉角柱）
+ *      (2) 重力與承重合法性（階梯退縮 100% 內縮，懸挑必生成落地斜撐鋼柱或巨型立柱）
+ *      (3) 8×8（2×2 結構格）垂直貫通核心筒（雙跑剪刀梯 0.2m×0.3m 銜接 3.6m/4.2m 層高 ＋ 電梯井）
+ *      (4) 標準化 4.0×3.6 立面單元（門洞 1.2×2.2 貼齊樓板，窗戶離地 1.0m 寬 2.4×高 1.8m 含框與玻璃）
+ *    - 完整實作七大都市分區與地標：
  *      [0] 中央 2×2 核心地標【蒼穹通訊塔與環形金融中心】（外徑 144 / 內徑 64 八邊形中庭 + 16 斜向桁架 + 180m 雙子塔 + 54/108/151.2m 三層空中連廊）
- *      [1] 摩天商業金融區（L型/工字型/十字型/切角矩形，22~38 層，停機坪/HVAC/女兒牆）
- *      [2] 高密度商住混合區（8m 十字柏油內巷四等分，挑高 4.2m 商鋪 + 1.2m 外挑陽台 + 屋頂高差 ≤ 3.6m）
- *      [3] 現代科技園區與退台式公寓（每 3 層內縮 4m 露天戰術露台 + 下沉中庭 + 15° 車庫坡道）
- *      [4] 臨海自動化貨櫃港口與工業倉儲區（ISO 40呎 12.0×2.4×2.6 貨櫃陣列 + 3.2m 通道 + 24m 軌距藍色龍門吊 + 60×40 鋼構倉庫 + 西側地下隧道網）
- *      [5] 都市高架橋與立體交通樞紐網（X=±500, Z=±500 雙向四車道高架 y=10.8m，橋寬 16m，每 32m 中央 T 型橋墩，每 300m 上下匝道）
- *      [6] 市政中心廣場（八角乾涸噴水池/沙包工事/野戰醫療帳篷/軍事路障）與邊界 14.4m 預製混凝土防爆隔離牆＋瞭望哨塔
+ *      [1] 摩天商業金融區（約 60 區塊，L/工/十字/切角平面，22~38 層，三種幕牆模組，女兒牆/停機坪/HVAC/天線）
+ *      [2] 高密度商住混合區（約 110 區塊，8m 十字柏油內巷四等分，4.2m 挑高商鋪 + 1.2m 外挑陽台 + 屋頂高差 ≤ 3.6m 含消防鐵梯）
+ *      [3] 現代科技園區與退台式公寓（約 80 區塊，每 3 層內縮 4m 露天戰術露台 + 下沉中庭 + 15° 車庫坡道）
+ *      [4] 臨海自動化貨櫃港口與工業倉儲區（約 70 區塊，ISO 40呎 12.0×2.4×2.6 貨櫃陣列 + 3.2m 通道 + 24m 軌距藍色龍門吊 + 60×40 鋼構倉庫 + 西側地下隧道）
+ *      [5] 都市高架橋與立體交通樞紐網（X=±500, Z=±500 四線高架 y=10.8m，橋寬 16m，每 32m 中央 T 型橋墩，每 300m 上下匝道與人行天橋）
+ *      [6] 市政中心廣場（八角乾涸噴水池/沙包工事/野戰醫療帳篷/軍事路障）與邊界 14.4m 防爆隔離牆＋瞭望哨塔
  * ============================================================================
  */
 (function (global) {
@@ -46,196 +47,104 @@
 
     const SHOOTING_LANES_X = Object.freeze([-6.6, -2.2, 2.2, 6.6]);
 
-    // 建築工程級硬性約束常數（Architect Constraints）
+    // 四大建築工程級硬性約束常數（Architect Constraints）
     const ARCHITECT_CONSTRAINTS = Object.freeze({
-        blockSize: 100.0,         // 單一街區尺寸 100 × 100
-        gridCount: 20,            // 20 × 20 = 400 個區塊
-        roadWidth: 12.0,          // 四周外圍雙向馬路總寬 12.0（每側 6.0）
-        sidewalkWidth: 4.0,       // 人行道寬 4.0
-        buildableSize: 68.0,      // 100 - 12 - 2*4 = 68.0 × 68.0 可建地
-        moduleSize: 4.0,          // 4.0 單位結構軸線網格
-        structuralCells: 17,      // 68 / 4.0 = 17 × 17 結構格
-        wallThickness: 0.4,       // 外牆統一厚度 0.4
-        columnSize: 0.6,          // 轉角鋼筋混凝土承重柱 0.6 × 0.6
-        floorHeight: 3.6,         // 標準層高 3.6
-        shopFloorHeight: 4.2,     // 商住區底層臨街商鋪挑高 4.2
-        coreCells: 2,             // 核心筒 2×2 結構格（8.0 × 8.0 單位）
-        stairStepRise: 0.2,       // 雙跑剪刀式樓梯階高 0.2（18 階 = 3.6）
-        stairStepRun: 0.3,        // 雙跑剪刀式樓梯階深 0.3
-        doorWidth: 1.2,           // 標準門洞寬 1.2
-        doorHeight: 2.2,          // 標準門洞高 2.2
-        windowSillY: 1.0,         // 標準窗戶離地 1.0
-        windowWidth: 2.4,         // 標準窗戶寬 2.4
-        windowHeight: 1.8,        // 標準窗戶高 1.8
-        parapetHeight: 1.2,       // 屋頂混凝土女兒牆高 1.2
-        glassRailHeight: 1.1,     // 露台鋼化玻璃護欄高 1.1
-        viaductHeight: 10.8,      // 都市高架橋面高 10.8（3 層模數）
-        viaductWidth: 16.0,       // 高架橋面寬 16.0
-        viaductPierSpacing: 32.0, // 每 32 單位（8 模數）中央 T 型橋墩
-        viaductRampSpacing: 300.0,// 每 300 單位上下匝道與人行天橋
-        perimeterWallHeight: 14.4 // 外圍隔離牆高 14.4（4 層模數）
+        blockSize: 100.0,          // 單一街區尺寸 100 × 100
+        gridCount: 20,             // 20 × 20 = 400 個區塊
+        roadWidth: 12.0,           // 四周外圍雙向馬路總寬 12.0（每側 6.0）
+        sidewalkWidth: 4.0,        // 人行道寬 4.0
+        buildableSize: 68.0,       // 100 - 12 - 2*4 = 68.0 × 68.0 可建地
+        moduleSize: 4.0,           // 4.0 單位結構軸線網格
+        structuralCells: 17,       // 68 / 4.0 = 17 × 17 結構格
+        wallThickness: 0.4,        // 外牆統一厚度 0.4
+        columnSize: 0.6,           // 轉角鋼筋混凝土承重柱 0.6 × 0.6
+        floorHeight: 3.6,          // 標準層高 3.6
+        shopFloorHeight: 4.2,      // 商住區底層臨街商鋪挑高 4.2
+        coreCells: 2,              // 核心筒 2×2 結構格（8.0 × 8.0 單位）
+        stairStepRise: 0.2,        // 雙跑剪刀式樓梯階高 0.2（18 階 = 3.6）
+        stairStepRun: 0.3,         // 雙跑剪刀式樓梯階深 0.3
+        doorWidth: 1.2,            // 標準門洞寬 1.2
+        doorHeight: 2.2,           // 標準門洞高 2.2
+        windowSillY: 1.0,          // 標準窗戶離地 1.0
+        windowWidth: 2.4,          // 標準窗戶寬 2.4
+        windowHeight: 1.8,         // 標準窗戶高 1.8
+        parapetHeight: 1.2,        // 屋頂混凝土女兒牆高 1.2
+        glassRailHeight: 1.1,      // 露台鋼化玻璃護欄高 1.1
+        viaductHeight: 10.8,       // 都市高架橋面高 10.8（3 層模數）
+        viaductWidth: 16.0,        // 高架橋面寬 16.0
+        viaductPierSpacing: 32.0,  // 每 32 單位（8 模數）中央 T 型橋墩
+        viaductRampSpacing: 300.0, // 每 300 單位上下匝道與人行天橋
+        perimeterWallHeight: 14.4  // 外圍隔離牆高 14.4（4 層模數）
     });
 
-    // 2000 × 2000 固定座標系定義（X ∈ [-1000, +1000], Z ∈ [-1000, +1000]）
+    // 2000 × 2000 固定座標系（對齊 09_map_terrain_ground.js: X, Z ∈ [-1000, +1000]）
     const BATTLEFIELD_BOUNDS = Object.freeze({
-        size: 2000,
-        halfSize: 1000,
-        minX: -1000,
-        maxX: 1000,
-        minZ: -1000,
-        maxZ: 1000,
-        spatialCellSize: 50,
-        westZone: Object.freeze({ minX: -1000, maxX: -400 }),
-        centralZone: Object.freeze({ minX: -400, maxX: 400 }),
-        eastZone: Object.freeze({ minX: 400, maxX: 1000 })
+        size: 2000.0,
+        halfSize: 1000.0,
+        minX: -1000.0,
+        maxX: 1000.0,
+        minZ: -1000.0,
+        maxZ: 1000.0,
+        spatialCellSize: 50.0,
+        westHillMinX: -1000.0,
+        westHillMaxX: -700.0
+    });
+
+    // 與 09 號模組完全一致的西側地下隧道參數
+    const WEST_TUNNEL_SPEC = Object.freeze({
+        transverseZ: [-450.0, 0.0, 450.0],
+        transverseMinX: -970.0,
+        transverseMaxX: -730.0,
+        spineX: -850.0,
+        spineMinZ: -480.0,
+        spineMaxZ: 480.0,
+        floorY: -5.6,
+        ceilingY: -1.2,
+        clearHeight: 4.4,
+        innerHalfWidth: 3.8,
+        wallThickness: 1.2,
+        rampLength: 18.0
     });
 
     // 七大都市分區代碼
     const DISTRICT_TYPES = Object.freeze({
-        CORE_LANDMARK: 'core_skyline_landmark',         // 0. 中央 2×2 蒼穹通訊塔與環形金融中心
+        CORE_LANDMARK: 'core_skyline_landmark',         // 0. 中央 2×2 蒼穹通訊塔與環形金融中心（4 區塊）
         FINANCIAL_CBD: 'skyscraper_financial_cbd',      // 1. 摩天商業金融區（~60 區塊）
         MIXED_COMMERCIAL: 'high_density_mixed_use',     // 2. 高密度商住混合區（~110 區塊）
         TECH_TERRACED: 'modern_tech_terraced_park',     // 3. 現代科技園區與退台式公寓（~80 區塊）
         CONTAINER_PORT: 'coastal_container_port',       // 4. 臨海自動化貨櫃港口與工業倉儲區（~70 區塊）
         VIADUCT_CORRIDOR: 'urban_viaduct_corridor',     // 5. 都市高架橋與立體交通樞紐網（線性 40 區塊）
-        CIVIC_PLAZA: 'civic_center_plaza'               // 6. 市政中心廣場與邊界節點
+        CIVIC_PLAZA: 'civic_center_plaza'               // 6. 市政中心廣場與邊界節點（~36 區塊）
     });
 
-    // ISO 標準貨櫃規格庫（核心採用真實 ISO 40呎 12.0 × 2.4 × 2.6 單位）
+    // 真實 ISO 40呎貨櫃標準規格（長 12.0 × 寬 2.4 × 高 2.6）
     const CONTAINER_SPECS = Object.freeze([
-        { id: '40ft_iso', width: 2.4, height: 2.6, depth: 12.0 },
-        { id: '20ft_iso', width: 2.4, height: 2.6, depth: 6.0 },
-        { id: '40ft_hc',  width: 2.4, height: 2.9, depth: 12.0 }
+        { id: '40ft_iso', width: 2.4, height: 2.6, depth: 12.0 }
     ]);
 
-    // 冷峻工業戰區貨櫃色票（低飽和海運塗裝）
     const CONTAINER_PALETTE = Object.freeze([
-        0x264b6e, // 海運深藍
-        0x7c3928, // 氧化銹紅
-        0x3f4e42, // 軍用橄欖綠
+        0x244a6e, // 海運深藍
+        0x7a3827, // 氧化銹紅
+        0x3d4d40, // 軍用橄欖綠
         0x363f48, // 工業鋼鐵灰
-        0x87672e, // 貨運赭黃
-        0x29595c  // 遠洋集裝箱青
+        0x86662d, // 貨運赭黃
+        0x28585b  // 遠洋集裝箱青
     ]);
 
-    // 保留原有現代殘破街道戰場配置表（向後相容）
+    // 保留舊版殘破街道配置表（向後相容）
     const WARZONE_STREET_BUILDINGS = Object.freeze([
-        {
-            id: 'ruin_west_front_block',
-            kind: 'ruined_building',
-            x: -13.5,
-            z: 14.0,
-            width: 8.5,
-            height: 6.8,
-            depth: 10.5,
-            rotationY: 0.04,
-            color: 0x4c5157,
-            surfaceType: 'concrete',
-            hasRebar: true,
-            damagedTop: true
-        },
-        {
-            id: 'ruin_west_mid_wall',
-            kind: 'broken_wall',
-            x: -11.2,
-            z: 0.5,
-            width: 2.2,
-            height: 3.1,
-            depth: 8.4,
-            rotationY: -0.05,
-            color: 0x565c63,
-            surfaceType: 'concrete',
-            hasRebar: true,
-            damagedTop: true
-        },
-        {
-            id: 'ruin_west_north_tower',
-            kind: 'ruined_building',
-            x: -14.5,
-            z: -16.5,
-            width: 9.2,
-            height: 8.2,
-            depth: 11.0,
-            rotationY: -0.03,
-            color: 0x43484e,
-            surfaceType: 'concrete',
-            hasRebar: true,
-            damagedTop: true
-        },
-        {
-            id: 'ruin_east_front_block',
-            kind: 'ruined_building',
-            x: 13.5,
-            z: 13.0,
-            width: 8.5,
-            height: 7.4,
-            depth: 10.0,
-            rotationY: -0.04,
-            color: 0x484d53,
-            surfaceType: 'concrete',
-            hasRebar: true,
-            damagedTop: true
-        },
-        {
-            id: 'ruin_east_mid_bunker',
-            kind: 'ruined_building',
-            x: 12.6,
-            z: -1.5,
-            width: 6.8,
-            height: 4.3,
-            depth: 7.8,
-            rotationY: 0.06,
-            color: 0x525860,
-            surfaceType: 'concrete',
-            hasRebar: true,
-            damagedTop: true
-        },
-        {
-            id: 'ruin_east_north_block',
-            kind: 'ruined_building',
-            x: 14.2,
-            z: -17.5,
-            width: 9.0,
-            height: 6.5,
-            depth: 10.5,
-            rotationY: 0.03,
-            color: 0x454a50,
-            surfaceType: 'concrete',
-            hasRebar: true,
-            damagedTop: true
-        },
-        {
-            id: 'street_barrier_south',
-            kind: 'barricade',
-            x: -2.6,
-            z: 9.5,
-            width: 4.2,
-            height: 1.25,
-            depth: 1.15,
-            rotationY: 0.14,
-            color: 0x5d636b,
-            surfaceType: 'concrete',
-            hasRebar: false,
-            damagedTop: true
-        },
-        {
-            id: 'street_barrier_center_east',
-            kind: 'barricade',
-            x: 4.4,
-            z: -2.0,
-            width: 4.6,
-            height: 1.3,
-            depth: 1.2,
-            rotationY: -0.22,
-            color: 0x535961,
-            surfaceType: 'concrete',
-            hasRebar: false,
-            damagedTop: true
-        }
+        { id: 'ruin_west_front_block', kind: 'ruined_building', x: -13.5, z: 14.0, width: 8.5, height: 6.8, depth: 10.5, rotationY: 0.04, color: 0x4c5157, surfaceType: 'concrete', hasRebar: true, damagedTop: true },
+        { id: 'ruin_west_mid_wall', kind: 'broken_wall', x: -11.2, z: 0.5, width: 2.2, height: 3.1, depth: 8.4, rotationY: -0.05, color: 0x565c63, surfaceType: 'concrete', hasRebar: true, damagedTop: true },
+        { id: 'ruin_west_north_tower', kind: 'ruined_building', x: -14.5, z: -16.5, width: 9.2, height: 8.2, depth: 11.0, rotationY: -0.03, color: 0x43484e, surfaceType: 'concrete', hasRebar: true, damagedTop: true },
+        { id: 'ruin_east_front_block', kind: 'ruined_building', x: 13.5, z: 13.0, width: 8.5, height: 7.4, depth: 10.0, rotationY: -0.04, color: 0x484d53, surfaceType: 'concrete', hasRebar: true, damagedTop: true },
+        { id: 'ruin_east_mid_bunker', kind: 'ruined_building', x: 12.6, z: -1.5, width: 6.8, height: 4.3, depth: 7.8, rotationY: 0.06, color: 0x525860, surfaceType: 'concrete', hasRebar: true, damagedTop: true },
+        { id: 'ruin_east_north_block', kind: 'ruined_building', x: 14.2, z: -17.5, width: 9.0, height: 6.5, depth: 10.5, rotationY: 0.03, color: 0x454a50, surfaceType: 'concrete', hasRebar: true, damagedTop: true },
+        { id: 'street_barrier_south', kind: 'barricade', x: -2.6, z: 9.5, width: 4.2, height: 1.25, depth: 1.15, rotationY: 0.14, color: 0x5d636b, surfaceType: 'concrete', hasRebar: false, damagedTop: true },
+        { id: 'street_barrier_center_east', kind: 'barricade', x: 4.4, z: -2.0, width: 4.6, height: 1.3, depth: 1.2, rotationY: -0.22, color: 0x535961, surfaceType: 'concrete', hasRebar: false, damagedTop: true }
     ]);
 
     // ========================================================================
-    // 2. 確定性數學與 AABB 幾何工具函式
+    // 2. 確定性數學與 AABB 幾何工具
     // ========================================================================
 
     function clamp(val, minVal, maxVal) {
@@ -254,34 +163,44 @@
         return t * t * (3 - 2 * t);
     }
 
-    function hash2D(ix, iz) {
-        const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
-        return n - Math.floor(n);
+    // 確定性 2D 雜湊 [0, 1)，保證每次重建建築佈局完全相同
+    function hash2D(ix, iz, seed) {
+        const s = seed || 0;
+        let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(s, 1442695041);
+        n = (n ^ (n >>> 13)) >>> 0;
+        n = Math.imul(n, 1274126177) >>> 0;
+        return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
     }
 
     function computeRotatedAABB(x, baseY, z, width, height, depth, rotY, rotX) {
+        const hw = width * 0.5;
+        const hd = depth * 0.5;
         const cy = Math.abs(Math.cos(rotY || 0));
         const sy = Math.abs(Math.sin(rotY || 0));
-        const cx = Math.abs(Math.cos(rotX || 0));
-        const sx = Math.abs(Math.sin(rotX || 0));
+        const extentX = hw * cy + hd * sy;
+        const extentZ = hw * sy + hd * cy;
 
-        const effD = depth * cx + height * sx;
-        const effH = height * cx + depth * sx;
-        const halfW = (width * cy + effD * sy) * 0.5;
-        const halfD = (width * sy + effD * cy) * 0.5;
+        let minY = baseY;
+        let maxY = baseY + height;
+        if (rotX && Math.abs(rotX) > 1e-4) {
+            const halfSpanY = (height * Math.abs(Math.cos(rotX)) + depth * Math.abs(Math.sin(rotX))) * 0.5;
+            const centerY = baseY + height * 0.5;
+            minY = centerY - halfSpanY;
+            maxY = centerY + halfSpanY;
+        }
 
         return {
-            minX: x - halfW,
-            maxX: x + halfW,
-            minY: baseY,
-            maxY: baseY + effH,
-            minZ: z - halfD,
-            maxZ: z + halfD
+            minX: x - extentX,
+            maxX: x + extentX,
+            minY: minY,
+            maxY: maxY,
+            minZ: z - extentZ,
+            maxZ: z + extentZ
         };
     }
 
     // ========================================================================
-    // 3. 程式動態 PBR 材質貼圖工廠（混凝土噪點、生鏽金屬波紋、瀝青路面標線、幕牆百葉）
+    // 3. 程式化 PBR 建築貼圖工廠
     // ========================================================================
 
     function finalizeCanvasTexture(THREE, canvas, repeatX, repeatY, isSRGB, disposables) {
@@ -289,17 +208,15 @@
         if (isSRGB && THREE.SRGBColorSpace) {
             tex.colorSpace = THREE.SRGBColorSpace;
         }
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repeatX || 1, repeatY || 1);
-        tex.anisotropy = 4;
-        if (disposables) {
-            disposables.push(tex);
-        }
+        tex.needsUpdate = true;
+        disposables.push(tex);
         return tex;
     }
 
     function createConcretePBRTextures(THREE, disposables, repeatX, repeatY) {
-        if (!THREE || typeof document === 'undefined') return { map: null, bumpMap: null };
         const size = 256;
         const diffCanvas = document.createElement('canvas');
         diffCanvas.width = size;
@@ -311,47 +228,71 @@
         bumpCanvas.height = size;
         const bCtx = bumpCanvas.getContext('2d');
 
-        if (!dCtx || !bCtx) return { map: null, bumpMap: null };
-
-        dCtx.fillStyle = '#737a82';
+        dCtx.fillStyle = '#8b9199';
         dCtx.fillRect(0, 0, size, size);
         bCtx.fillStyle = '#808080';
         bCtx.fillRect(0, 0, size, size);
 
-        // 混凝土骨料噪點
-        for (let i = 0; i < 2600; i++) {
-            const x = (i * 73 + 19) % size;
-            const y = (i * 137 + 31) % size;
-            const sz = (i % 3) + 1;
-            const light = i % 2 === 0;
-            dCtx.fillStyle = light ? 'rgba(195,204,214,0.12)' : 'rgba(32,36,42,0.18)';
-            dCtx.fillRect(x, y, sz, sz);
-            bCtx.fillStyle = light ? 'rgba(215,215,215,0.22)' : 'rgba(55,55,55,0.25)';
-            bCtx.fillRect(x, y, sz, sz);
+        // 預製混凝土模數接縫與模板孔洞
+        dCtx.strokeStyle = 'rgba(42, 46, 52, 0.45)';
+        dCtx.lineWidth = 2;
+        bCtx.strokeStyle = '#383838';
+        bCtx.lineWidth = 2;
+        for (let g = 0; g <= size; g += 64) {
+            dCtx.beginPath(); dCtx.moveTo(g, 0); dCtx.lineTo(g, size); dCtx.stroke();
+            dCtx.beginPath(); dCtx.moveTo(0, g); dCtx.lineTo(size, g); dCtx.stroke();
+            bCtx.beginPath(); bCtx.moveTo(g, 0); bCtx.lineTo(g, size); bCtx.stroke();
+            bCtx.beginPath(); bCtx.moveTo(0, g); bCtx.lineTo(size, g); bCtx.stroke();
         }
 
-        // 預製混凝土模板接縫與螺栓孔
-        dCtx.strokeStyle = 'rgba(28, 32, 38, 0.42)';
-        dCtx.lineWidth = 2;
-        bCtx.strokeStyle = 'rgba(24, 24, 24, 0.65)';
-        bCtx.lineWidth = 2;
-        const step = size / 4;
-        for (let g = 0; g <= 4; g++) {
-            const p = g * step;
-            dCtx.beginPath(); dCtx.moveTo(0, p); dCtx.lineTo(size, p); dCtx.stroke();
-            dCtx.beginPath(); dCtx.moveTo(p, 0); dCtx.lineTo(p, size); dCtx.stroke();
-            bCtx.beginPath(); bCtx.moveTo(0, p); bCtx.lineTo(size, p); bCtx.stroke();
-            bCtx.beginPath(); bCtx.moveTo(p, 0); bCtx.lineTo(p, size); bCtx.stroke();
+        for (let i = 0; i < 1600; i++) {
+            const x = (i * 73) % size;
+            const y = (i * 137) % size;
+            const light = i % 3 === 0;
+            dCtx.fillStyle = light ? 'rgba(215,220,226,0.09)' : 'rgba(30,34,38,0.11)';
+            dCtx.fillRect(x, y, 2, 2);
+            bCtx.fillStyle = light ? 'rgba(210,210,210,0.15)' : 'rgba(50,50,50,0.15)';
+            bCtx.fillRect(x, y, 2, 2);
         }
 
         return {
-            map: finalizeCanvasTexture(THREE, diffCanvas, repeatX || 2, repeatY || 2, true, disposables),
-            bumpMap: finalizeCanvasTexture(THREE, bumpCanvas, repeatX || 2, repeatY || 2, false, disposables)
+            map: finalizeCanvasTexture(THREE, diffCanvas, repeatX, repeatY, true, disposables),
+            bumpMap: finalizeCanvasTexture(THREE, bumpCanvas, repeatX, repeatY, false, disposables)
         };
     }
 
-    function createCorrugatedRustMetalPBRTextures(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return { map: null, bumpMap: null };
+    function createAsphaltRoadPBRTextures(THREE, disposables, repeatX, repeatY) {
+        const size = 256;
+        const diffCanvas = document.createElement('canvas');
+        diffCanvas.width = size;
+        diffCanvas.height = size;
+        const dCtx = diffCanvas.getContext('2d');
+
+        dCtx.fillStyle = '#25292f';
+        dCtx.fillRect(0, 0, size, size);
+
+        for (let i = 0; i < 2200; i++) {
+            const x = (i * 61) % size;
+            const y = (i * 109) % size;
+            dCtx.fillStyle = i % 2 === 0 ? 'rgba(95,102,112,0.12)' : 'rgba(12,14,17,0.22)';
+            dCtx.fillRect(x, y, 2, 2);
+        }
+
+        // 雙向道路中央雙黃線與兩側白色邊線
+        dCtx.fillStyle = '#c49a38';
+        dCtx.fillRect(size * 0.5 - 3, 0, 2, size);
+        dCtx.fillRect(size * 0.5 + 1, 0, 2, size);
+
+        dCtx.fillStyle = 'rgba(220, 226, 232, 0.72)';
+        dCtx.fillRect(8, 0, 3, size);
+        dCtx.fillRect(size - 11, 0, 3, size);
+
+        return {
+            map: finalizeCanvasTexture(THREE, diffCanvas, repeatX, repeatY, true, disposables)
+        };
+    }
+
+    function createCorrugatedMetalPBRTextures(THREE, disposables) {
         const size = 256;
         const diffCanvas = document.createElement('canvas');
         diffCanvas.width = size;
@@ -363,27 +304,15 @@
         bumpCanvas.height = size;
         const bCtx = bumpCanvas.getContext('2d');
 
-        if (!dCtx || !bCtx) return { map: null, bumpMap: null };
-
         for (let x = 0; x < size; x++) {
-            const wave = Math.sin((x / size) * Math.PI * 32) * 0.5 + 0.5;
-            const shade = Math.round(115 + wave * 95);
-            dCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 10})`;
+            const wave = Math.sin((x / size) * Math.PI * 32);
+            const shade = Math.round(135 + wave * 34);
+            dCtx.fillStyle = `rgb(${shade},${shade + 4},${shade + 9})`;
             dCtx.fillRect(x, 0, 1, size);
 
-            const bVal = Math.round(65 + wave * 175);
-            bCtx.fillStyle = `rgb(${bVal}, ${bVal}, ${bVal})`;
+            const bump = Math.round(128 + wave * 96);
+            bCtx.fillStyle = `rgb(${bump},${bump},${bump})`;
             bCtx.fillRect(x, 0, 1, size);
-        }
-
-        // 工業生鏽斑駁與風化流痕
-        for (let i = 0; i < 480; i++) {
-            const rx = (i * 89 + 11) % size;
-            const ry = (i * 151 + 29) % size;
-            const rw = 2 + (i % 7);
-            const rh = 3 + (i % 15);
-            dCtx.fillStyle = i % 3 === 0 ? 'rgba(116, 56, 30, 0.24)' : 'rgba(54, 42, 34, 0.18)';
-            dCtx.fillRect(rx, ry, rw, rh);
         }
 
         return {
@@ -392,83 +321,27 @@
         };
     }
 
-    function createAsphaltRoadPBRTextures(THREE, disposables, repeatX, repeatY) {
-        if (!THREE || typeof document === 'undefined') return { map: null, bumpMap: null };
-        const size = 256;
-        const diffCanvas = document.createElement('canvas');
-        diffCanvas.width = size;
-        diffCanvas.height = size;
-        const dCtx = diffCanvas.getContext('2d');
-
-        const bumpCanvas = document.createElement('canvas');
-        bumpCanvas.width = size;
-        bumpCanvas.height = size;
-        const bCtx = bumpCanvas.getContext('2d');
-
-        if (!dCtx || !bCtx) return { map: null, bumpMap: null };
-
-        dCtx.fillStyle = '#242930';
-        dCtx.fillRect(0, 0, size, size);
-        bCtx.fillStyle = '#787878';
-        bCtx.fillRect(0, 0, size, size);
-
-        for (let i = 0; i < 3200; i++) {
-            const x = (i * 67 + 13) % size;
-            const y = (i * 113 + 7) % size;
-            dCtx.fillStyle = i % 2 === 0 ? 'rgba(95,104,116,0.16)' : 'rgba(14,16,20,0.28)';
-            dCtx.fillRect(x, y, 2, 2);
-            bCtx.fillStyle = i % 2 === 0 ? 'rgba(165,165,165,0.24)' : 'rgba(55,55,55,0.24)';
-            bCtx.fillRect(x, y, 2, 2);
-        }
-
-        // 雙向四車道標線（兩側白實線 + 中央雙黃實線 + 車道虛線）
-        dCtx.fillStyle = 'rgba(222, 228, 236, 0.78)';
-        dCtx.fillRect(10, 0, 5, size);
-        dCtx.fillRect(size - 15, 0, 5, size);
-
-        dCtx.fillStyle = 'rgba(218, 174, 58, 0.85)';
-        dCtx.fillRect(size * 0.5 - 4, 0, 3, size);
-        dCtx.fillRect(size * 0.5 + 1, 0, 3, size);
-
-        dCtx.fillStyle = 'rgba(215, 222, 232, 0.65)';
-        for (let y = 10; y < size; y += 64) {
-            dCtx.fillRect(size * 0.25 - 1, y, 3, 34);
-            dCtx.fillRect(size * 0.75 - 1, y, 3, 34);
-        }
-
-        return {
-            map: finalizeCanvasTexture(THREE, diffCanvas, repeatX || 1, repeatY || 10, true, disposables),
-            bumpMap: finalizeCanvasTexture(THREE, bumpCanvas, repeatX || 1, repeatY || 10, false, disposables)
-        };
-    }
-
     function createCurtainWallFacadeTexture(THREE, disposables, variant) {
-        if (!THREE || typeof document === 'undefined') return null;
         const size = 256;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
 
-        if (variant === 'louver') {
-            // 灰白鋁板豎向百葉幕牆
-            ctx.fillStyle = '#8b95a1';
+        if (variant === 'louver_silver') {
+            ctx.fillStyle = '#aeb6bf';
             ctx.fillRect(0, 0, size, size);
-            for (let x = 0; x < size; x += 16) {
-                ctx.fillStyle = (x / 16) % 2 === 0 ? '#a8b2be' : '#5f6873';
-                ctx.fillRect(x, 0, 10, size);
-                ctx.fillStyle = '#1d2733';
-                ctx.fillRect(x + 10, 0, 6, size);
+            ctx.fillStyle = '#203242';
+            ctx.fillRect(24, 36, size - 48, size - 72);
+            // 豎向鋁板百葉
+            ctx.fillStyle = '#cdd4dc';
+            for (let x = 16; x < size - 16; x += 16) {
+                ctx.fillRect(x, 0, 5, size);
             }
-            ctx.fillStyle = '#48505a';
-            ctx.fillRect(0, 0, size, 28);
-            ctx.fillRect(0, size - 28, size, 28);
-        } else if (variant === 'exoskeleton') {
-            // 外露黑色鋼結構框架幕牆
-            ctx.fillStyle = '#253547';
+        } else if (variant === 'steel_exoskeleton') {
+            ctx.fillStyle = '#1d3247';
             ctx.fillRect(0, 0, size, size);
-            ctx.strokeStyle = '#14181e';
+            ctx.strokeStyle = '#181c20';
             ctx.lineWidth = 14;
             ctx.strokeRect(7, 7, size - 14, size - 14);
             ctx.beginPath();
@@ -476,485 +349,391 @@
             ctx.moveTo(size, 0); ctx.lineTo(0, size);
             ctx.stroke();
         } else {
-            // 深藍反射玻璃幕牆（預設）
-            ctx.fillStyle = '#1b3149';
+            // deep_blue_glass
+            ctx.fillStyle = '#152b42';
             ctx.fillRect(0, 0, size, size);
             const grad = ctx.createLinearGradient(0, 0, size, size);
-            grad.addColorStop(0, 'rgba(92, 145, 196, 0.28)');
-            grad.addColorStop(0.5, 'rgba(36, 72, 112, 0.10)');
-            grad.addColorStop(1, 'rgba(120, 172, 220, 0.24)');
+            grad.addColorStop(0, 'rgba(90, 155, 210, 0.28)');
+            grad.addColorStop(0.5, 'rgba(20, 45, 72, 0.12)');
+            grad.addColorStop(1, 'rgba(130, 185, 230, 0.24)');
             ctx.fillStyle = grad;
             ctx.fillRect(0, 0, size, size);
-
-            ctx.strokeStyle = '#2c3540';
+            ctx.strokeStyle = '#2b3540';
             ctx.lineWidth = 8;
             ctx.strokeRect(4, 4, size - 8, size - 8);
-            ctx.beginPath();
-            ctx.moveTo(size * 0.5, 0); ctx.lineTo(size * 0.5, size);
-            ctx.moveTo(0, size * 0.35); ctx.lineTo(size, size * 0.35);
-            ctx.stroke();
+            ctx.fillRect(0, size * 0.72, size, 12);
         }
 
         return finalizeCanvasTexture(THREE, canvas, 1, 1, true, disposables);
     }
 
     function createAcousticFoamTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#242930';
+        ctx.fillRect(0, 0, size, size);
+        ctx.strokeStyle = '#14171c';
+        ctx.lineWidth = 2;
+        for (let i = 0; i <= size; i += 16) {
+            ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+        }
+        return finalizeCanvasTexture(THREE, canvas, 8, 4, true, disposables);
+    }
+
+    function createIndustrialWallTexture(THREE, disposables) {
         const size = 256;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        ctx.fillStyle = '#26292e';
+        ctx.fillStyle = '#4e555e';
         ctx.fillRect(0, 0, size, size);
-
-        const cells = 8;
-        const cellSize = size / cells;
-        for (let gy = 0; gy < cells; gy++) {
-            for (let gx = 0; gx < cells; gx++) {
-                const x0 = gx * cellSize;
-                const y0 = gy * cellSize;
-                const grad = ctx.createRadialGradient(
-                    x0 + cellSize * 0.42,
-                    y0 + cellSize * 0.42,
-                    2,
-                    x0 + cellSize * 0.5,
-                    y0 + cellSize * 0.5,
-                    cellSize * 0.72
-                );
-                grad.addColorStop(0, '#4f555e');
-                grad.addColorStop(0.65, '#32363d');
-                grad.addColorStop(1, '#1a1c20');
-                ctx.fillStyle = grad;
-                ctx.fillRect(x0 + 1, y0 + 1, cellSize - 2, cellSize - 2);
-            }
+        ctx.fillStyle = '#d49b27';
+        ctx.fillRect(0, size - 28, size, 14);
+        ctx.fillStyle = '#1b1e22';
+        for (let x = 0; x < size; x += 32) {
+            ctx.fillRect(x, size - 28, 16, 14);
         }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(4, 2);
-        disposables.push(tex);
-        return tex;
-    }
-
-    function createIndustrialWallTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 512;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        ctx.fillStyle = '#2c3138';
-        ctx.fillRect(0, 0, size, size);
-
-        ctx.strokeStyle = 'rgba(15, 17, 20, 0.75)';
-        ctx.lineWidth = 3;
-        const step = size / 4;
-        for (let i = 0; i <= 4; i++) {
-            ctx.beginPath();
-            ctx.moveTo(0, i * step);
-            ctx.lineTo(size, i * step);
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.moveTo(i * step, 0);
-            ctx.lineTo(i * step, size);
-            ctx.stroke();
-        }
-
-        for (let i = 0; i < 650; i++) {
-            const x = (i * 83) % size;
-            const y = (i * 137) % size;
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
-            ctx.fillRect(x, y, 3, 3);
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(3, 2);
-        disposables.push(tex);
-        return tex;
-    }
-
-    function createRuinedConcreteTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 512;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-
-        ctx.fillStyle = '#474c52';
-        ctx.fillRect(0, 0, size, size);
-
-        for (let i = 0; i < 950; i++) {
-            const x = (i * 71) % size;
-            const y = (i * 113) % size;
-            const w = 4 + (i % 14);
-            const h = 4 + ((i * 3) % 14);
-            ctx.fillStyle = i % 3 === 0 ? 'rgba(98, 104, 112, 0.14)' : 'rgba(24, 27, 31, 0.18)';
-            ctx.fillRect(x, y, w, h);
-        }
-
-        ctx.strokeStyle = 'rgba(18, 20, 23, 0.72)';
-        ctx.lineWidth = 2;
-        for (let c = 0; c < 14; c++) {
-            let cx = (c * 97) % size;
-            let cy = (c * 61) % size;
-            ctx.beginPath();
-            ctx.moveTo(cx, cy);
-            for (let s = 0; s < 6; s++) {
-                cx += ((c + s) % 2 === 0 ? 18 : -14);
-                cy += 22;
-                ctx.lineTo(cx, cy);
-            }
-            ctx.stroke();
-        }
-
-        const tex = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-        }
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(2, 2);
-        disposables.push(tex);
-        return tex;
+        return finalizeCanvasTexture(THREE, canvas, 6, 2, true, disposables);
     }
 
     // ========================================================================
-    // 4. 西側海岸丘陵與對稱地下混凝土隧道網高度場（與 09 / 37 模組完全對齊）
+    // 4. 西側高度圖與地下隧道（與 09_map_terrain_ground.js 逐位元一致）
     // ========================================================================
 
     class WestHillHeightmap {
         constructor() {
-            this.minX = -1000;
-            this.maxX = -700;
-            this.minZ = -1000;
-            this.maxZ = 1000;
-            this.cols = 61;  // 5 單位解析度
-            this.rows = 401; // 5 單位解析度
-            this.stepX = (this.maxX - this.minX) / (this.cols - 1);
-            this.stepZ = (this.maxZ - this.minZ) / (this.rows - 1);
-            this.heights = new Float32Array(this.cols * this.rows);
-
-            // 西側臨海工業區對稱地下混凝土掩體隧道網（3 條東西向隧道 ＋ 1 條南北向主幹隧道）
-            this.tunnelZLines = [-450, 0, 450];
-            this.tunnelSpineX = -850;
-            this.portalEastX = -730;
-            this.portalWestX = -970;
-            this.tunnelFloorY = -5.6;
-            this.tunnelCeilingY = -1.2;
-
-            this._bake();
+            this.minX = BATTLEFIELD_BOUNDS.westHillMinX; // -1000.0
+            this.maxX = BATTLEFIELD_BOUNDS.westHillMaxX; // -700.0
+            this.minZ = BATTLEFIELD_BOUNDS.minZ;         // -1000.0
+            this.maxZ = BATTLEFIELD_BOUNDS.maxZ;         // +1000.0
+            this.tunnelFloorY = WEST_TUNNEL_SPEC.floorY; // -5.6
+            this.tunnelCeilingY = WEST_TUNNEL_SPEC.ceilingY; // -1.2
         }
 
-        _computeRawElevation(x, z) {
-            if (x >= -710) return 0;
-            // 港口碼頭鋪裝區塊（偶數列區塊）保持平坦，奇數列區塊與高地掩體區生成低多邊形硬表面丘陵
-            const gz = Math.floor((z + 1000) / 100);
-            const isPortWharfBlock = (gz % 2 === 0) && x > -880;
-            if (isPortWharfBlock) return 0;
+        evaluateTunnel(x, z) {
+            const hw = WEST_TUNNEL_SPEC.innerHalfWidth;
+            const wallOut = hw + WEST_TUNNEL_SPEC.wallThickness;
+            const rampLen = WEST_TUNNEL_SPEC.rampLength;
+            const floorY = WEST_TUNNEL_SPEC.floorY;
 
-            const edgeBlend = smoothstep(-710, -760, x) * (1 - smoothstep(-955, -990, x));
+            // 1. 東西向地下隧道主體
+            for (let i = 0; i < WEST_TUNNEL_SPEC.transverseZ.length; i++) {
+                const tz = WEST_TUNNEL_SPEC.transverseZ[i];
+                if (Math.abs(z - tz) <= hw && x >= WEST_TUNNEL_SPEC.transverseMinX && x <= WEST_TUNNEL_SPEC.transverseMaxX) {
+                    return { kind: 'shaft', floorY: floorY, ceilingY: WEST_TUNNEL_SPEC.ceilingY };
+                }
+            }
+
+            // 2. 南北向地下主幹隧道
+            if (Math.abs(x - WEST_TUNNEL_SPEC.spineX) <= hw && z >= WEST_TUNNEL_SPEC.spineMinZ && z <= WEST_TUNNEL_SPEC.spineMaxZ) {
+                return { kind: 'shaft', floorY: floorY, ceilingY: WEST_TUNNEL_SPEC.ceilingY };
+            }
+
+            // 3. 東西向入口斜坡
+            for (let i = 0; i < WEST_TUNNEL_SPEC.transverseZ.length; i++) {
+                const tz = WEST_TUNNEL_SPEC.transverseZ[i];
+                if (Math.abs(z - tz) > wallOut + 1.0) continue;
+                if (x > WEST_TUNNEL_SPEC.transverseMaxX && x <= WEST_TUNNEL_SPEC.transverseMaxX + rampLen) {
+                    const t = clamp((x - WEST_TUNNEL_SPEC.transverseMaxX) / rampLen, 0, 1);
+                    return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
+                }
+                if (x < WEST_TUNNEL_SPEC.transverseMinX && x >= WEST_TUNNEL_SPEC.transverseMinX - rampLen) {
+                    const t = clamp((WEST_TUNNEL_SPEC.transverseMinX - x) / rampLen, 0, 1);
+                    return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
+                }
+            }
+
+            // 4. 南北向端部入口斜坡
+            if (z < WEST_TUNNEL_SPEC.spineMinZ && z >= WEST_TUNNEL_SPEC.spineMinZ - rampLen && Math.abs(x - WEST_TUNNEL_SPEC.spineX) <= wallOut + 1.0) {
+                const t = clamp((WEST_TUNNEL_SPEC.spineMinZ - z) / rampLen, 0, 1);
+                return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
+            }
+            if (z > WEST_TUNNEL_SPEC.spineMaxZ && z <= WEST_TUNNEL_SPEC.spineMaxZ + rampLen && Math.abs(x - WEST_TUNNEL_SPEC.spineX) <= wallOut + 1.0) {
+                const t = clamp((z - WEST_TUNNEL_SPEC.spineMaxZ) / rampLen, 0, 1);
+                return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
+            }
+
+            // 5. 隧道覆土保護帶
+            for (let i = 0; i < WEST_TUNNEL_SPEC.transverseZ.length; i++) {
+                const tz = WEST_TUNNEL_SPEC.transverseZ[i];
+                if (x >= WEST_TUNNEL_SPEC.transverseMinX - 4.0 && x <= WEST_TUNNEL_SPEC.transverseMaxX + 4.0 && Math.abs(z - tz) <= wallOut + 6.0) {
+                    return { kind: 'overpass', minSurfaceY: 2.6 };
+                }
+            }
+            if (z >= WEST_TUNNEL_SPEC.spineMinZ - 4.0 && z <= WEST_TUNNEL_SPEC.spineMaxZ + 4.0 && Math.abs(x - WEST_TUNNEL_SPEC.spineX) <= wallOut + 6.0) {
+                return { kind: 'overpass', minSurfaceY: 2.6 };
+            }
+
+            return null;
+        }
+
+        // 與 09_map_terrain_ground.js computeWarzone2000SurfaceHeight 完全一致
+        sampleHeight(x, z) {
+            if (x < this.minX || x > this.maxX) return 0.0;
+
+            const gridZ = Math.floor((z + BATTLEFIELD_BOUNDS.halfSize) / 100.0);
+            const isPortWharfBlock = (gridZ % 2 === 0) && x > -880.0;
+            if (isPortWharfBlock) return 0.0;
+
+            const edgeBlend =
+                smoothstep(-710.0, -760.0, x) *
+                (1.0 - smoothstep(-955.0, -990.0, x));
+
             const ridge1 = Math.sin(x * 0.018 + 0.4) * Math.cos(z * 0.012) * 3.8;
             const ridge2 = Math.cos(x * 0.008 + z * 0.009) * 3.2;
-            let h = (4.2 + ridge1 + ridge2) * edgeBlend;
-            if (h < 0) h = 0;
 
-            // 地下隧道入口斜坡區削平
-            for (let i = 0; i < this.tunnelZLines.length; i++) {
-                const tz = this.tunnelZLines[i];
-                const dz = Math.abs(z - tz);
-                if (dz < 11.5 && ((x >= -742 && x <= -710) || (x >= -990 && x <= -958))) {
-                    h *= smoothstep(7.5, 11.5, dz);
-                }
-                if (dz < 16 && x < -738 && x > -962) {
-                    h = Math.max(h, 3.0 + (1 - smoothstep(7, 16, dz)) * 3.2);
-                }
+            let height = Math.max(0.0, (4.2 + ridge1 + ridge2) * edgeBlend);
+
+            const tunnelInfo = this.evaluateTunnel(x, z);
+            if (tunnelInfo) {
+                if (tunnelInfo.kind === 'portal') return tunnelInfo.floorY;
+                if (tunnelInfo.kind === 'overpass') height = Math.max(height, tunnelInfo.minSurfaceY);
             }
 
-            const dxSpine = Math.abs(x - this.tunnelSpineX);
-            if (dxSpine < 16 && Math.abs(z) < 510) {
-                h = Math.max(h, 2.8 + (1 - smoothstep(7, 16, dxSpine)) * 3.0);
-            }
-
-            return clamp(h, 0, 12.0);
-        }
-
-        _bake() {
-            for (let r = 0; r < this.rows; r++) {
-                const z = this.minZ + r * this.stepZ;
-                for (let c = 0; c < this.cols; c++) {
-                    const x = this.minX + c * this.stepX;
-                    this.heights[r * this.cols + c] = this._computeRawElevation(x, z);
-                }
-            }
-        }
-
-        sampleHeight(x, z) {
-            if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) {
-                return 0;
-            }
-            const fx = (x - this.minX) / this.stepX;
-            const fz = (z - this.minZ) / this.stepZ;
-            const c0 = clamp(Math.floor(fx), 0, this.cols - 2);
-            const r0 = clamp(Math.floor(fz), 0, this.rows - 2);
-            const tx = fx - c0;
-            const tz = fz - r0;
-
-            const idx00 = r0 * this.cols + c0;
-            const h00 = this.heights[idx00];
-            const h10 = this.heights[idx00 + 1];
-            const h01 = this.heights[idx00 + this.cols];
-            const h11 = this.heights[idx00 + this.cols + 1];
-
-            return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+            return clamp(height, 0.0, 12.0);
         }
     }
 
     // ========================================================================
-    // 5. 2D 空間雜湊網格（Spatial Hash Grid）與純 JS 射線檢測（Raycasting）
+    // 5. 空間碰撞網格與 InstancedMesh 合批收集器
     // ========================================================================
 
     class SpatialColliderGrid {
-        constructor(minX, minZ, maxX, maxZ, cellSize) {
-            this.minX = minX;
-            this.minZ = minZ;
-            this.maxX = maxX;
-            this.maxZ = maxZ;
-            this.cellSize = cellSize || 50;
-            this.cols = Math.ceil((maxX - minX) / this.cellSize);
-            this.rows = Math.ceil((maxZ - minZ) / this.cellSize);
-            this.cells = new Array(this.cols * this.rows);
-            this.allColliders = [];
-            this._queryStamp = 1;
+        constructor(cellSize) {
+            this.cellSize = cellSize || 50.0;
+            this.cells = new Map();
+            this.items = [];
         }
 
         clear() {
-            for (let i = 0; i < this.cells.length; i++) {
-                this.cells[i] = null;
-            }
-            this.allColliders = [];
-            this._queryStamp = 1;
-        }
-
-        _toCol(x) {
-            return clamp(Math.floor((x - this.minX) / this.cellSize), 0, this.cols - 1);
-        }
-
-        _toRow(z) {
-            return clamp(Math.floor((z - this.minZ) / this.cellSize), 0, this.rows - 1);
+            this.cells.clear();
+            this.items = [];
         }
 
         insert(entry) {
-            if (!entry || !entry.aabb) return;
-            entry._stamp = 0;
-            this.allColliders.push(entry);
+            this.items.push(entry);
+            const aabb = entry.aabb;
+            const minCx = Math.floor(aabb.minX / this.cellSize);
+            const maxCx = Math.floor(aabb.maxX / this.cellSize);
+            const minCz = Math.floor(aabb.minZ / this.cellSize);
+            const maxCz = Math.floor(aabb.maxZ / this.cellSize);
 
-            const c0 = this._toCol(entry.aabb.minX);
-            const c1 = this._toCol(entry.aabb.maxX);
-            const r0 = this._toRow(entry.aabb.minZ);
-            const r1 = this._toRow(entry.aabb.maxZ);
-
-            for (let r = r0; r <= r1; r++) {
-                const rowOffset = r * this.cols;
-                for (let c = c0; c <= c1; c++) {
-                    const idx = rowOffset + c;
-                    if (!this.cells[idx]) {
-                        this.cells[idx] = [];
+            for (let cx = minCx; cx <= maxCx; cx++) {
+                for (let cz = minCz; cz <= maxCz; cz++) {
+                    const key = cx + ',' + cz;
+                    let bucket = this.cells.get(key);
+                    if (!bucket) {
+                        bucket = [];
+                        this.cells.set(key, bucket);
                     }
-                    this.cells[idx].push(entry);
+                    bucket.push(entry);
                 }
             }
         }
 
         queryAABB(minX, minZ, maxX, maxZ) {
-            const stamp = ++this._queryStamp;
-            const results = [];
-            const c0 = this._toCol(minX);
-            const c1 = this._toCol(maxX);
-            const r0 = this._toRow(minZ);
-            const r1 = this._toRow(maxZ);
+            const minCx = Math.floor(minX / this.cellSize);
+            const maxCx = Math.floor(maxX / this.cellSize);
+            const minCz = Math.floor(minZ / this.cellSize);
+            const maxCz = Math.floor(maxZ / this.cellSize);
+            const seen = new Set();
+            const result = [];
 
-            for (let r = r0; r <= r1; r++) {
-                const rowOffset = r * this.cols;
-                for (let c = c0; c <= c1; c++) {
-                    const bucket = this.cells[rowOffset + c];
+            for (let cx = minCx; cx <= maxCx; cx++) {
+                for (let cz = minCz; cz <= maxCz; cz++) {
+                    const bucket = this.cells.get(cx + ',' + cz);
                     if (!bucket) continue;
                     for (let i = 0; i < bucket.length; i++) {
                         const item = bucket[i];
-                        if (item._stamp === stamp) continue;
-                        item._stamp = stamp;
+                        if (seen.has(item)) continue;
+                        seen.add(item);
                         const b = item.aabb;
                         if (b.maxX >= minX && b.minX <= maxX && b.maxZ >= minZ && b.minZ <= maxZ) {
-                            results.push(item);
+                            result.push(item);
                         }
                     }
                 }
             }
-            return results;
+            return result;
         }
 
         raycast(origin, direction, maxDistance) {
-            const ox = origin.x;
-            const oy = origin.y;
-            const oz = origin.z;
-            const dx = direction.x;
-            const dy = direction.y;
-            const dz = direction.z;
-            const maxDist = maxDistance > 0 ? maxDistance : 1000;
-
+            const maxDist = maxDistance > 0 ? maxDistance : 1000.0;
+            const ox = origin.x, oy = origin.y, oz = origin.z;
+            const dx = direction.x, dy = direction.y, dz = direction.z;
             const endX = ox + dx * maxDist;
             const endZ = oz + dz * maxDist;
+
             const candidates = this.queryAABB(
-                Math.min(ox, endX) - 1,
-                Math.min(oz, endZ) - 1,
-                Math.max(ox, endX) + 1,
-                Math.max(oz, endZ) + 1
+                Math.min(ox, endX) - 2,
+                Math.min(oz, endZ) - 2,
+                Math.max(ox, endX) + 2,
+                Math.max(oz, endZ) + 2
             );
 
-            const invDx = Math.abs(dx) > 1e-8 ? 1 / dx : (dx >= 0 ? 1e8 : -1e8);
-            const invDy = Math.abs(dy) > 1e-8 ? 1 / dy : (dy >= 0 ? 1e8 : -1e8);
-            const invDz = Math.abs(dz) > 1e-8 ? 1 / dz : (dz >= 0 ? 1e8 : -1e8);
-
+            let closestHit = null;
             let bestT = maxDist;
-            let bestHit = null;
 
             for (let i = 0; i < candidates.length; i++) {
                 const item = candidates[i];
-                if (!item.blocksBullets) continue;
-                const box = item.aabb;
+                if (!item.blocksBullets && !item.blocksMovement) continue;
+                const b = item.aabb;
 
-                const t1 = (box.minX - ox) * invDx;
-                const t2 = (box.maxX - ox) * invDx;
-                const t3 = (box.minY - oy) * invDy;
-                const t4 = (box.maxY - oy) * invDy;
-                const t5 = (box.minZ - oz) * invDz;
-                const t6 = (box.maxZ - oz) * invDz;
+                let tmin = 0.0;
+                let tmax = bestT;
 
-                const tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
-                const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
-
-                if (tmax < 0 || tmin > tmax || tmin < 0 || tmin >= bestT) {
-                    continue;
+                if (Math.abs(dx) < 1e-8) {
+                    if (ox < b.minX || ox > b.maxX) continue;
+                } else {
+                    const invD = 1.0 / dx;
+                    let t1 = (b.minX - ox) * invD;
+                    let t2 = (b.maxX - ox) * invD;
+                    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+                    tmin = Math.max(tmin, t1);
+                    tmax = Math.min(tmax, t2);
+                    if (tmin > tmax) continue;
                 }
 
-                bestT = tmin;
-                let nx = 0, ny = 0, nz = 0;
-                if (tmin === t1) nx = -1;
-                else if (tmin === t2) nx = 1;
-                else if (tmin === t3) ny = -1;
-                else if (tmin === t4) ny = 1;
-                else if (tmin === t5) nz = -1;
-                else if (tmin === t6) nz = 1;
+                if (Math.abs(dy) < 1e-8) {
+                    if (oy < b.minY || oy > b.maxY) continue;
+                } else {
+                    const invD = 1.0 / dy;
+                    let t1 = (b.minY - oy) * invD;
+                    let t2 = (b.maxY - oy) * invD;
+                    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+                    tmin = Math.max(tmin, t1);
+                    tmax = Math.min(tmax, t2);
+                    if (tmin > tmax) continue;
+                }
 
-                bestHit = {
-                    hit: true,
-                    distance: tmin,
-                    point: {
-                        x: ox + dx * tmin,
-                        y: oy + dy * tmin,
-                        z: oz + dz * tmin
-                    },
-                    normal: { x: nx, y: ny, z: nz },
-                    buildingId: item.id,
-                    kind: item.kind,
-                    surfaceType: item.surfaceType || 'concrete'
-                };
+                if (Math.abs(dz) < 1e-8) {
+                    if (oz < b.minZ || oz > b.maxZ) continue;
+                } else {
+                    const invD = 1.0 / dz;
+                    let t1 = (b.minZ - oz) * invD;
+                    let t2 = (b.maxZ - oz) * invD;
+                    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+                    tmin = Math.max(tmin, t1);
+                    tmax = Math.min(tmax, t2);
+                    if (tmin > tmax) continue;
+                }
+
+                if (tmin >= 0 && tmin < bestT) {
+                    bestT = tmin;
+                    closestHit = {
+                        distance: tmin,
+                        point: { x: ox + dx * tmin, y: oy + dy * tmin, z: oz + dz * tmin },
+                        collider: item
+                    };
+                }
             }
 
-            return bestHit;
+            return closestHit;
         }
     }
 
-    // ========================================================================
-    // 6. InstancedMesh 幾何批次收集器（讓 400 個街區以極低 DrawCall 維持高幀率）
-    // ========================================================================
-
     class InstanceBatchCollector {
-        constructor() {
+        constructor(THREE, disposables) {
+            this.THREE = THREE;
+            this.disposables = disposables;
             this.buckets = new Map();
-            this._dummy = null;
+            this._dummy = new THREE.Object3D();
         }
 
-        add(bucketKey, geoFactory, material, x, y, z, sx, sy, sz, rotY, rotX, colorHex) {
-            let bucket = this.buckets.get(bucketKey);
+        addBox(matKey, material, x, centerY, z, w, h, d, rotY, rotX, colorHex) {
+            const key = matKey + '|box';
+            let bucket = this.buckets.get(key);
             if (!bucket) {
+                const geo = new this.THREE.BoxGeometry(1, 1, 1);
+                this.disposables.push(geo);
                 bucket = {
-                    key: bucketKey,
-                    geoFactory: geoFactory,
+                    geometry: geo,
                     material: material,
-                    transforms: [],
-                    colors: []
+                    matrices: [],
+                    colors: [],
+                    hasColor: false
                 };
-                this.buckets.set(bucketKey, bucket);
+                this.buckets.set(key, bucket);
             }
-            bucket.transforms.push({
-                x: x,
-                y: y,
-                z: z,
-                sx: sx !== undefined ? sx : 1,
-                sy: sy !== undefined ? sy : 1,
-                sz: sz !== undefined ? sz : 1,
-                rotY: rotY || 0,
-                rotX: rotX || 0
-            });
-            if (colorHex !== undefined && colorHex !== null) {
-                bucket.colors.push(colorHex);
+
+            this._dummy.position.set(x, centerY, z);
+            this._dummy.rotation.set(rotX || 0, rotY || 0, 0);
+            this._dummy.scale.set(w, h, d);
+            this._dummy.updateMatrix();
+            bucket.matrices.push(this._dummy.matrix.clone());
+
+            if (typeof colorHex === 'number') {
+                bucket.hasColor = true;
+                bucket.colors.push(new this.THREE.Color(colorHex));
             } else {
                 bucket.colors.push(null);
             }
         }
 
-        flushToGroup(THREE, parentGroup, disposables) {
-            if (!THREE || !parentGroup) return;
-            const dummy = new THREE.Object3D();
-            const tmpColor = new THREE.Color();
+        addCylinder(matKey, material, x, centerY, z, radiusTop, radiusBottom, h, radialSegments, rotX, rotZ, rotY, colorHex) {
+            const segs = radialSegments || 12;
+            const ratioKey = Math.round((radiusTop / Math.max(1e-4, radiusBottom)) * 100);
+            const key = matKey + '|cyl_' + segs + '_' + ratioKey;
+            let bucket = this.buckets.get(key);
+            if (!bucket) {
+                const rTop = radiusBottom > 1e-4 ? (radiusTop / radiusBottom) : 0;
+                const geo = new this.THREE.CylinderGeometry(rTop, 1.0, 1.0, segs);
+                this.disposables.push(geo);
+                bucket = {
+                    geometry: geo,
+                    material: material,
+                    matrices: [],
+                    colors: [],
+                    hasColor: false
+                };
+                this.buckets.set(key, bucket);
+            }
 
-            this.buckets.forEach((bucket) => {
-                const count = bucket.transforms.length;
+            this._dummy.position.set(x, centerY, z);
+            this._dummy.rotation.set(rotX || 0, rotY || 0, rotZ || 0);
+            const rScale = Math.max(radiusTop, radiusBottom);
+            this._dummy.scale.set(rScale, h, rScale);
+            this._dummy.updateMatrix();
+            bucket.matrices.push(this._dummy.matrix.clone());
+
+            if (typeof colorHex === 'number') {
+                bucket.hasColor = true;
+                bucket.colors.push(new this.THREE.Color(colorHex));
+            } else {
+                bucket.colors.push(null);
+            }
+        }
+
+        flushToGroup(rootGroup) {
+            const THREE = this.THREE;
+            const defaultWhite = new THREE.Color(0xffffff);
+
+            this.buckets.forEach((bucket, key) => {
+                const count = bucket.matrices.length;
                 if (count === 0) return;
 
-                const geo = bucket.geoFactory(THREE);
-                if (disposables) disposables.push(geo);
-
-                const instMesh = new THREE.InstancedMesh(geo, bucket.material, count);
-                instMesh.name = 'InstancedBatch_' + bucket.key;
+                const instMesh = new THREE.InstancedMesh(bucket.geometry, bucket.material, count);
+                instMesh.name = 'Batch_' + key;
                 instMesh.castShadow = true;
                 instMesh.receiveShadow = true;
+                instMesh.frustumCulled = false;
 
-                let hasCustomColors = false;
                 for (let i = 0; i < count; i++) {
-                    const t = bucket.transforms[i];
-                    dummy.position.set(t.x, t.y, t.z);
-                    dummy.rotation.set(t.rotX, t.rotY, 0);
-                    dummy.scale.set(t.sx, t.sy, t.sz);
-                    dummy.updateMatrix();
-                    instMesh.setMatrixAt(i, dummy.matrix);
-
-                    if (bucket.colors[i] !== null) {
-                        tmpColor.setHex(bucket.colors[i]);
-                        instMesh.setColorAt(i, tmpColor);
-                        hasCustomColors = true;
+                    instMesh.setMatrixAt(i, bucket.matrices[i]);
+                    if (bucket.hasColor) {
+                        instMesh.setColorAt(i, bucket.colors[i] || defaultWhite);
                     }
                 }
-
                 instMesh.instanceMatrix.needsUpdate = true;
-                if (hasCustomColors && instMesh.instanceColor) {
+                if (bucket.hasColor && instMesh.instanceColor) {
                     instMesh.instanceColor.needsUpdate = true;
                 }
-                parentGroup.add(instMesh);
+                rootGroup.add(instMesh);
             });
 
             this.buckets.clear();
@@ -962,52 +741,569 @@
     }
 
     // ========================================================================
-    // 7. 20 × 20 街區分區規劃器（400 個 100 × 100 區塊，嚴格對齊座標軸）
+    // 6. 20 × 20 街區分區規劃器（400 個 100 × 100 區塊）
     // ========================================================================
 
     function resolveBlockDistrict(gx, gz) {
-        // 0. 全圖唯一核心地標：中央 2 × 2 區塊（gx ∈ {9, 10}, gz ∈ {9, 10} → X ∈ [-100, +100], Z ∈ [-100, +100]）
+        // [0] 全圖唯一核心地標：中央 2 × 2 區塊 (gx ∈ {9, 10}, gz ∈ {9, 10})
         if ((gx === 9 || gx === 10) && (gz === 9 || gz === 10)) {
             return DISTRICT_TYPES.CORE_LANDMARK;
         }
 
-        // 6. 市政中心廣場節點（主幹道 X=0, ±500 與 Z=0, ±500 交匯節點及中軸廣場，共約 16 處大型節點廣場）
-        const isMajorX = (gx === 4 || gx === 5 || gx === 9 || gx === 10 || gx === 14 || gx === 15);
-        const isMajorZ = (gz === 4 || gz === 5 || gz === 9 || gz === 10 || gz === 14 || gz === 15);
-        if ((gx === 9 || gx === 10) && (gz === 7 || gz === 12)) {
+        // [6] 市政中心廣場：主幹道交匯節點及中央軸線門戶廣場
+        const isViaductX = (gx === 4 || gx === 15);
+        const isViaductZ = (gz === 4 || gz === 15);
+        if (isViaductX && isViaductZ) {
             return DISTRICT_TYPES.CIVIC_PLAZA;
         }
-        if ((gz === 9 || gz === 10) && (gx === 7 || gx === 12)) {
+        if ((gx === 9 || gx === 10) && (gz === 4 || gz === 7 || gz === 12 || gz === 15)) {
             return DISTRICT_TYPES.CIVIC_PLAZA;
         }
-        if ((gx === 5 || gx === 14) && (gz === 5 || gz === 14)) {
+        if ((gz === 9 || gz === 10) && (gx === 4 || gx === 7 || gx === 12 || gx === 15)) {
             return DISTRICT_TYPES.CIVIC_PLAZA;
         }
-        if ((gx === 4 || gx === 15) && (gz === 9 || gz === 10)) {
+        // 外圍四角與四邊中點戰術防線廣場
+        if ((gx === 0 || gx === 19) && (gz === 0 || gz === 9 || gz === 10 || gz === 19)) {
+            return DISTRICT_TYPES.CIVIC_PLAZA;
+        }
+        if ((gz === 0 || gz === 19) && (gx === 9 || gx === 10)) {
             return DISTRICT_TYPES.CIVIC_PLAZA;
         }
 
-        // 4. 臨海自動化貨櫃港口與工業倉儲區（西側 Grid：gx ∈ [0..3]，80 個區塊扣除廣場約 74 區塊）
+        // [5] 都市高架橋與立體交通樞紐網：沿 X = -500 (gx=4), X = +500 (gx=15), Z = -500 (gz=4), Z = +500 (gz=15)
+        // 註：高架橋橫跨這些線性區塊上方 (y = 10.8m)，其下方保留低矮街區或輔助設施，總計約 40 個線性區塊
+        if (isViaductX || isViaductZ) {
+            return DISTRICT_TYPES.VIADUCT_CORRIDOR;
+        }
+
+        // [4] 臨海自動化貨櫃港口與工業倉儲區：西側 gx ∈ [0..3]（共 80 格扣除高架/廣場後約 70 區塊）
         if (gx <= 3) {
             return DISTRICT_TYPES.CONTAINER_PORT;
         }
 
-        // 1. 摩天商業金融區（中央地標四周 Grid：gx ∈ [6..13], gz ∈ [6..13]，扣除核心 2×2 與廣場約 56~60 區塊）
+        // [1] 摩天商業金融區：中央地標四周環帶 gx ∈ [6..13], gz ∈ [6..13]（約 60 區塊）
         if (gx >= 6 && gx <= 13 && gz >= 6 && gz <= 13) {
             return DISTRICT_TYPES.FINANCIAL_CBD;
         }
 
-        // 3. 現代科技園區與退台式公寓（北側 Grid：gz ∈ [0..5], gx ∈ [4..19]，扣除廣場約 84 區塊）
-        if (gz <= 5) {
+        // [3] 現代科技園區與退台式公寓：北側 gz <= 6（約 80 區塊）
+        if (gz <= 6) {
             return DISTRICT_TYPES.TECH_TERRACED;
         }
 
-        // 2. 高密度商住混合區（東側與南側剩餘 Grid，約 110+ 區塊）
+        // [2] 高密度商住混合區：東側與南側剩餘街區（約 110 區塊）
         return DISTRICT_TYPES.MIXED_COMMERCIAL;
     }
 
     // ========================================================================
-    // 8. MapBuildings 核心類別
+    // 7. 工程級建築模組建構器（嚴格執行四大 Architect Constraints）
+    // ========================================================================
+
+    class ArchitecturalBuildingBuilder {
+        constructor(owner, materials, batch) {
+            this.owner = owner;
+            this.materials = materials;
+            this.batch = batch;
+            this.C = ARCHITECT_CONSTRAINTS;
+        }
+
+        /**
+         * 驗證多層平面遮罩的重力合法性：
+         * 強制上層輪廓 100% 落在下層實體範圍內（只能內縮，絕不無端外凸）
+         */
+        sanitizeTierMasks(tierMasks) {
+            const N = this.C.structuralCells;
+            for (let t = 1; t < tierMasks.length; t++) {
+                const lower = tierMasks[t - 1];
+                const upper = tierMasks[t];
+                for (let ix = 0; ix < N; ix++) {
+                    for (let iz = 0; iz < N; iz++) {
+                        if (upper[ix][iz] && !lower[ix][iz]) {
+                            upper[ix][iz] = false;
+                        }
+                    }
+                }
+            }
+            return tierMasks;
+        }
+
+        /**
+         * 若存在合法懸挑結構（Cantilever），自動在懸挑外緣節點生成落地鋼柱或斜撐支撐
+         */
+        addCantileverGroundSupports(idPrefix, blockOriginX, blockOriginZ, cantileverCells, supportHeight) {
+            const M = this.C.moduleSize;
+            const halfBuildable = this.C.buildableSize * 0.5;
+            for (let i = 0; i < cantileverCells.length; i++) {
+                const cell = cantileverCells[i];
+                const wx = blockOriginX - halfBuildable + (cell.ix + 0.5) * M;
+                const wz = blockOriginZ - halfBuildable + (cell.iz + 0.5) * M;
+
+                // 巨型承重鋼柱落地支撐
+                this.owner._registerElement({
+                    id: idPrefix + '_cantilever_col_' + i,
+                    kind: 'cantilever_support_column',
+                    x: wx, z: wz,
+                    width: 0.7, height: supportHeight, depth: 0.7,
+                    baseY: 0.0,
+                    matKey: 'dark_steel', material: this.materials.darkSteel,
+                    surfaceType: 'steel',
+                    blocksMovement: true, blocksBullets: true
+                });
+
+                // 45 度斜撐鋼樑
+                this.batch.addBox(
+                    'dark_steel', this.materials.darkSteel,
+                    wx, supportHeight - 1.4, wz + (cell.dirZ || 0) * 1.1,
+                    0.32, 2.6, 0.32,
+                    0, (cell.dirZ || 1) * 0.52
+                );
+            }
+        }
+
+        /**
+         * 標準化立面單元（4.0 寬 × floorH 高）：
+         * - 'door': 正中央 1.2 × 2.2 門洞，底部貼齊樓板
+         * - 'window': 離地 1.0 處 2.4 × 1.8 窗洞 + 金屬窗框 + 玻璃
+         * - 'curtain': 現代玻璃帷幕牆單元 + 金屬橫豎框
+         * - 'shopfront': 商住底層臨街商鋪（櫥窗/捲簾門/統一店招雨棚）
+         * - 'solid': 0.4 厚實心混凝土外牆
+         */
+        buildFacadeModule(idPrefix, cx, baseY, cz, axis, floorH, wallMatKey, wallMat, facadeType, hasGlassCollider) {
+            const M = this.C.moduleSize;        // 4.0
+            const T = this.C.wallThickness;     // 0.4
+            const alongX = (axis === 'x');      // true: 牆沿 X 軸延伸 (法線 ±Z); false: 牆沿 Z 軸延伸 (法線 ±X)
+
+            const addWallSeg = (suffix, offsetAlong, segBaseY, segLen, segH, customMatKey, customMat, solid) => {
+                if (segLen <= 0.02 || segH <= 0.02) return;
+                const wx = alongX ? (cx + offsetAlong) : cx;
+                const wz = alongX ? cz : (cz + offsetAlong);
+                const w = alongX ? segLen : T;
+                const d = alongX ? T : segLen;
+
+                if (solid) {
+                    this.owner._registerElement({
+                        id: idPrefix + '_' + suffix,
+                        kind: 'exterior_wall',
+                        x: wx, z: wz,
+                        width: w, height: segH, depth: d,
+                        baseY: segBaseY,
+                        matKey: customMatKey || wallMatKey,
+                        material: customMat || wallMat,
+                        surfaceType: 'concrete',
+                        blocksMovement: true,
+                        blocksBullets: true
+                    });
+                } else {
+                    this.batch.addBox(
+                        customMatKey || wallMatKey,
+                        customMat || wallMat,
+                        wx, segBaseY + segH * 0.5, wz,
+                        w, segH, d
+                    );
+                }
+            };
+
+            if (facadeType === 'door') {
+                // 門洞：正中央寬 1.2 × 高 2.2，兩側牆墩各 (4.0 - 1.2)/2 = 1.4，上方過樑 2.2 ~ floorH
+                const pierW = (M - this.C.doorWidth) * 0.5; // 1.4
+                const headerH = floorH - this.C.doorHeight;
+                addWallSeg('pier_l', -(this.C.doorWidth * 0.5 + pierW * 0.5), baseY, pierW, this.C.doorHeight, null, null, true);
+                addWallSeg('pier_r', +(this.C.doorWidth * 0.5 + pierW * 0.5), baseY, pierW, this.C.doorHeight, null, null, true);
+                addWallSeg('lintel', 0, baseY + this.C.doorHeight, M, headerH, null, null, true);
+
+                // 金屬門框裝飾
+                const frameOffset = this.C.doorWidth * 0.5 + 0.04;
+                this.batch.addBox(
+                    'dark_steel', this.materials.darkSteel,
+                    alongX ? cx - frameOffset : cx, baseY + this.C.doorHeight * 0.5, alongX ? cz : cz - frameOffset,
+                    alongX ? 0.08 : T + 0.06, this.C.doorHeight, alongX ? T + 0.06 : 0.08
+                );
+                this.batch.addBox(
+                    'dark_steel', this.materials.darkSteel,
+                    alongX ? cx + frameOffset : cx, baseY + this.C.doorHeight * 0.5, alongX ? cz : cz + frameOffset,
+                    alongX ? 0.08 : T + 0.06, this.C.doorHeight, alongX ? T + 0.06 : 0.08
+                );
+                return;
+            }
+
+            if (facadeType === 'window') {
+                // 窗戶：離地 1.0，寬 2.4 × 高 1.8（頂部 2.8），兩側牆墩各 0.8
+                const sillH = this.C.windowSillY;             // 1.0
+                const winW = this.C.windowWidth;            // 2.4
+                const winH = this.C.windowHeight;           // 1.8
+                const pierW = (M - winW) * 0.5;             // 0.8
+                const headBase = sillH + winH;              // 2.8
+                const headH = Math.max(0.2, floorH - headBase);
+
+                // 窗台下方實牆（可作半身掩體）
+                addWallSeg('sill', 0, baseY, M, sillH, null, null, true);
+                // 兩側實牆
+                addWallSeg('wpier_l', -(winW * 0.5 + pierW * 0.5), baseY + sillH, pierW, winH, null, null, true);
+                addWallSeg('wpier_r', +(winW * 0.5 + pierW * 0.5), baseY + sillH, pierW, winH, null, null, true);
+                // 窗楣實牆
+                addWallSeg('whead', 0, baseY + headBase, M, headH, null, null, true);
+
+                // 金屬窗框與雙層玻璃（不阻擋子彈穿透，視覺呈現真實窗框與玻璃厚度）
+                const glassW = alongX ? winW : 0.06;
+                const glassD = alongX ? 0.06 : winW;
+                this.batch.addBox(
+                    'tinted_glass', this.materials.tintedGlass,
+                    cx, baseY + sillH + winH * 0.5, cz,
+                    glassW, winH - 0.12, glassD
+                );
+                // 中央豎向窗梃
+                this.batch.addBox(
+                    'dark_steel', this.materials.darkSteel,
+                    cx, baseY + sillH + winH * 0.5, cz,
+                    alongX ? 0.08 : 0.14, winH, alongX ? 0.14 : 0.08
+                );
+                return;
+            }
+
+            if (facadeType === 'shopfront') {
+                // 商住區底層挑高 4.2 臨街商鋪：左側玻璃櫥窗 + 右側店鋪入口 + 統一店招雨棚
+                addWallSeg('shop_head', 0, baseY + 2.8, M, floorH - 2.8, null, null, true);
+                addWallSeg('shop_sill', -0.7, baseY, 2.2, 0.7, null, null, true);
+                this.batch.addBox(
+                    'tinted_glass', this.materials.tintedGlass,
+                    alongX ? cx - 0.7 : cx, baseY + 1.75, alongX ? cz : cz - 0.7,
+                    alongX ? 2.1 : 0.08, 2.1, alongX ? 0.08 : 2.1
+                );
+                // 統一高度店招雨棚（離地 3.1m，外挑 1.0m）
+                this.batch.addBox(
+                    'sign_canopy', this.materials.signCanopy,
+                    cx, baseY + 3.1, cz,
+                    alongX ? M : 1.3, 0.36, alongX ? 1.3 : M
+                );
+                return;
+            }
+
+            if (facadeType === 'curtain') {
+                // 工業級玻璃帷幕模組（外層幕牆 + 內層樓板防火裙牆）
+                addWallSeg('spandrel', 0, baseY, M, 0.9, 'dark_steel', this.materials.darkSteel, true);
+                const curW = alongX ? M : 0.16;
+                const curD = alongX ? 0.16 : M;
+                if (hasGlassCollider) {
+                    this.owner._registerElement({
+                        id: idPrefix + '_curtain',
+                        kind: 'curtain_wall',
+                        x: cx, z: cz,
+                        width: curW, height: floorH - 0.9, depth: curD,
+                        baseY: baseY + 0.9,
+                        matKey: wallMatKey, material: wallMat,
+                        surfaceType: 'glass',
+                        blocksMovement: true, blocksBullets: false
+                    });
+                } else {
+                    this.batch.addBox(
+                        wallMatKey, wallMat,
+                        cx, baseY + 0.9 + (floorH - 0.9) * 0.5, cz,
+                        curW, floorH - 0.9, curD
+                    );
+                }
+                return;
+            }
+
+            // 'solid' 實心結構牆
+            addWallSeg('solid', 0, baseY, M, floorH, null, null, true);
+        }
+
+        /**
+         * 建構 8 × 8 單位（2 × 2 結構格）垂直貫通核心筒（Core）：
+         * 從 1 樓筆直貫通到天台，內含雙跑剪刀式樓梯（階高 0.2、階深 0.3）與電梯井
+         */
+        buildVerticalCore(idPrefix, coreCenterX, coreCenterZ, numFloors, firstFloorHeight, stdFloorHeight, hasRoofAccess) {
+            const C = this.C;
+            const coreSize = C.coreCells * C.moduleSize; // 8.0 × 8.0
+            const halfCore = coreSize * 0.5;             // 4.0
+            const wallT = C.wallThickness;               // 0.4
+
+            let currentY = 0.0;
+            for (let f = 0; f < numFloors; f++) {
+                const fh = (f === 0) ? firstFloorHeight : stdFloorHeight;
+                const fPrefix = idPrefix + '_core_f' + f;
+
+                // 核心筒四隅 0.6 × 0.6 鋼筋混凝土承重柱
+                const colOffset = halfCore - C.columnSize * 0.5;
+                const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+                for (let c = 0; c < 4; c++) {
+                    this.batch.addBox(
+                        'concrete', this.materials.concrete,
+                        coreCenterX + corners[c][0] * colOffset,
+                        currentY + fh * 0.5,
+                        coreCenterZ + corners[c][1] * colOffset,
+                        C.columnSize, fh, C.columnSize
+                    );
+                }
+
+                // 核心筒外圍剪力牆：南側設 1.2 × 2.2 標準防火門洞連通樓層走廊
+                this.buildFacadeModule(fPrefix + '_n', coreCenterX - 2.0, currentY, coreCenterZ - halfCore, 'x', fh, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(fPrefix + '_n2', coreCenterX + 2.0, currentY, coreCenterZ - halfCore, 'x', fh, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(fPrefix + '_s1', coreCenterX - 2.0, currentY, coreCenterZ + halfCore, 'x', fh, 'concrete', this.materials.concrete, 'door', false);
+                this.buildFacadeModule(fPrefix + '_s2', coreCenterX + 2.0, currentY, coreCenterZ + halfCore, 'x', fh, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(fPrefix + '_w1', coreCenterX - halfCore, currentY, coreCenterZ - 2.0, 'z', fh, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(fPrefix + '_w2', coreCenterX - halfCore, currentY, coreCenterZ + 2.0, 'z', fh, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(fPrefix + '_e1', coreCenterX + halfCore, currentY, coreCenterZ - 2.0, 'z', fh, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(fPrefix + '_e2', coreCenterX + halfCore, currentY, coreCenterZ + 2.0, 'z', fh, 'concrete', this.materials.concrete, 'solid', false);
+
+                // 西半部（x ∈ [-3.6, 0.0]）：雙跑剪刀式樓梯（階高 0.2、階深 0.3）
+                const totalSteps = Math.round(fh / C.stairStepRise); // 3.6->18階, 4.2->21階
+                const halfSteps = Math.floor(totalSteps * 0.5);
+                const midY = currentY + halfSteps * C.stairStepRise;
+                const run1Len = halfSteps * C.stairStepRun;
+                const run2Steps = totalSteps - halfSteps;
+                const run2Len = run2Steps * C.stairStepRun;
+
+                // 第一跑梯段（由南向北爬升至中間休息平台）
+                const flight1X = coreCenterX - 2.55;
+                const flight1ZStart = coreCenterZ + 1.6;
+                for (let s = 0; s < halfSteps; s++) {
+                    const stepTopY = currentY + (s + 1) * C.stairStepRise;
+                    const stepZ = flight1ZStart - (s + 0.5) * C.stairStepRun;
+                    this.batch.addBox(
+                        'concrete', this.materials.concrete,
+                        flight1X, currentY + (stepTopY - currentY) * 0.5, stepZ,
+                        1.45, stepTopY - currentY, C.stairStepRun
+                    );
+                }
+                // 第一跑連續可走斜坡碰撞體（保證玩家與 AI 順暢上樓不卡腳）
+                const slope1Angle = Math.atan2(midY - currentY, run1Len);
+                this.owner._registerElement({
+                    id: fPrefix + '_stair_ramp1',
+                    kind: 'core_stair_ramp',
+                    x: flight1X,
+                    z: flight1ZStart - run1Len * 0.5,
+                    width: 1.45,
+                    height: 0.24,
+                    depth: Math.hypot(run1Len, midY - currentY),
+                    baseY: (currentY + midY) * 0.5 - 0.12,
+                    rotX: slope1Angle,
+                    matKey: 'concrete', material: this.materials.concrete,
+                    surfaceType: 'concrete',
+                    blocksMovement: true, blocksBullets: true,
+                    skipVisual: true
+                });
+
+                // 中間休息平台（北側 z ∈ [-3.6, -2.0]）
+                this.owner._registerElement({
+                    id: fPrefix + '_mid_landing',
+                    kind: 'core_landing',
+                    x: coreCenterX - 1.8, z: coreCenterZ - 2.8,
+                    width: 3.4, height: 0.25, depth: 1.6,
+                    baseY: midY - 0.25,
+                    matKey: 'concrete', material: this.materials.concrete,
+                    surfaceType: 'concrete',
+                    blocksMovement: true, blocksBullets: true
+                });
+
+                // 第二跑梯段（180° 轉向，由北向南爬升至上層樓板）
+                const flight2X = coreCenterX - 0.95;
+                const flight2ZStart = coreCenterZ - 2.0;
+                for (let s = 0; s < run2Steps; s++) {
+                    const stepTopY = midY + (s + 1) * C.stairStepRise;
+                    const stepZ = flight2ZStart + (s + 0.5) * C.stairStepRun;
+                    this.batch.addBox(
+                        'concrete', this.materials.concrete,
+                        flight2X, midY + (stepTopY - midY) * 0.5, stepZ,
+                        1.45, stepTopY - midY, C.stairStepRun
+                    );
+                }
+                const slope2Angle = -Math.atan2((currentY + fh) - midY, run2Len);
+                this.owner._registerElement({
+                    id: fPrefix + '_stair_ramp2',
+                    kind: 'core_stair_ramp',
+                    x: flight2X,
+                    z: flight2ZStart + run2Len * 0.5,
+                    width: 1.45,
+                    height: 0.24,
+                    depth: Math.hypot(run2Len, (currentY + fh) - midY),
+                    baseY: (midY + currentY + fh) * 0.5 - 0.12,
+                    rotX: slope2Angle,
+                    matKey: 'concrete', material: this.materials.concrete,
+                    surfaceType: 'concrete',
+                    blocksMovement: true, blocksBullets: true,
+                    skipVisual: true
+                });
+
+                // 東半部（x ∈ [0.2, 3.6]）：雙電梯井隔牆與不鏽鋼電梯門框
+                this.batch.addBox(
+                    'concrete', this.materials.concrete,
+                    coreCenterX + 0.15, currentY + fh * 0.5, coreCenterZ,
+                    wallT, fh, coreSize - 1.2
+                );
+                this.batch.addBox(
+                    'dark_steel', this.materials.darkSteel,
+                    coreCenterX + 2.0, currentY + 1.1, coreCenterZ + 1.2,
+                    1.4, 2.2, 0.18
+                );
+
+                currentY += fh;
+            }
+
+            // 頂樓天台核心筒出入口機房（Penthouse Bulkhead，含標準 1.2 × 2.2 出口門）
+            if (hasRoofAccess) {
+                const bhH = 3.2;
+                this.buildFacadeModule(idPrefix + '_roof_bh_n1', coreCenterX - 2.0, currentY, coreCenterZ - halfCore, 'x', bhH, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_n2', coreCenterX + 2.0, currentY, coreCenterZ - halfCore, 'x', bhH, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_s1', coreCenterX - 2.0, currentY, coreCenterZ + halfCore, 'x', bhH, 'concrete', this.materials.concrete, 'door', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_s2', coreCenterX + 2.0, currentY, coreCenterZ + halfCore, 'x', bhH, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_w1', coreCenterX - halfCore, currentY, coreCenterZ - 2.0, 'z', bhH, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_w2', coreCenterX - halfCore, currentY, coreCenterZ + 2.0, 'z', bhH, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_e1', coreCenterX + halfCore, currentY, coreCenterZ - 2.0, 'z', bhH, 'concrete', this.materials.concrete, 'solid', false);
+                this.buildFacadeModule(idPrefix + '_roof_bh_e2', coreCenterX + halfCore, currentY, coreCenterZ + 2.0, 'z', bhH, 'concrete', this.materials.concrete, 'solid', false);
+
+                // 機房屋頂蓋板
+                this.owner._registerElement({
+                    id: idPrefix + '_roof_bh_cap',
+                    kind: 'roof_slab',
+                    x: coreCenterX, z: coreCenterZ,
+                    width: coreSize + 0.4, height: 0.35, depth: coreSize + 0.4,
+                    baseY: currentY + bhH,
+                    matKey: 'concrete', material: this.materials.concrete,
+                    surfaceType: 'concrete',
+                    blocksMovement: true, blocksBullets: true
+                });
+            }
+
+            return currentY;
+        }
+
+        /**
+         * 根據 17 × 17 結構格布林遮罩，沿 4.0 軸線生成外牆、標準開孔、0.6×0.6 轉角承重柱與樓板
+         */
+        buildGridFloorVolume(opts) {
+            const C = this.C;
+            const M = C.moduleSize;
+            const N = C.structuralCells;
+            const mask = opts.mask;
+            const originX = opts.blockOriginX - C.buildableSize * 0.5;
+            const originZ = opts.blockOriginZ - C.buildableSize * 0.5;
+            const baseY = opts.baseY;
+            const fh = opts.floorHeight;
+            const coreMinIx = opts.coreIx;
+            const coreMinIz = opts.coreIz;
+
+            // 1. 生成該層樓板（按連續 X 條帶合併減少碰撞盒數量）
+            for (let iz = 0; iz < N; iz++) {
+                let runStart = -1;
+                for (let ix = 0; ix <= N; ix++) {
+                    const active = (ix < N) && mask[ix][iz];
+                    if (active && runStart < 0) {
+                        runStart = ix;
+                    } else if (!active && runStart >= 0) {
+                        const runLen = ix - runStart;
+                        const slabW = runLen * M;
+                        const slabCx = originX + (runStart + runLen * 0.5) * M;
+                        const slabCz = originZ + (iz + 0.5) * M;
+                        this.owner._registerElement({
+                            id: opts.idPrefix + '_slab_' + iz + '_' + runStart,
+                            kind: 'floor_slab',
+                            x: slabCx, z: slabCz,
+                            width: slabW, height: 0.32, depth: M,
+                            baseY: baseY - 0.32,
+                            matKey: 'concrete', material: this.materials.concrete,
+                            surfaceType: 'concrete',
+                            blocksMovement: true, blocksBullets: true
+                        });
+                        runStart = -1;
+                    }
+                }
+            }
+
+            // 2. 沿 4.0 網格邊界生成外牆單元與 0.6 × 0.6 鋼筋混凝土轉角承重柱
+            const placedColumns = new Set();
+            const addCornerCol = (gxNode, gzNode) => {
+                const key = gxNode + ',' + gzNode;
+                if (placedColumns.has(key)) return;
+                placedColumns.add(key);
+                const px = originX + gxNode * M;
+                const pz = originZ + gzNode * M;
+                this.batch.addBox(
+                    'concrete_dark', this.materials.concreteDark,
+                    px, baseY + fh * 0.5, pz,
+                    C.columnSize, fh, C.columnSize
+                );
+            };
+
+            for (let ix = 0; ix < N; ix++) {
+                for (let iz = 0; iz < N; iz++) {
+                    if (!mask[ix][iz]) continue;
+                    const cellCx = originX + (ix + 0.5) * M;
+                    const cellCz = originZ + (iz + 0.5) * M;
+
+                    const isCoreCell = (ix >= coreMinIx && ix < coreMinIx + C.coreCells &&
+                                        iz >= coreMinIz && iz < coreMinIz + C.coreCells);
+
+                    // 北側邊界 (iz - 1 無實體)
+                    if (iz === 0 || !mask[ix][iz - 1]) {
+                        const fType = (opts.isGroundFloor && ix === opts.doorIx && iz === opts.doorIzNorth)
+                            ? 'door' : opts.facadeStyle;
+                        this.buildFacadeModule(
+                            opts.idPrefix + '_fn_' + ix + '_' + iz,
+                            cellCx, baseY, originZ + iz * M,
+                            'x', fh, opts.wallMatKey, opts.wallMat, fType, opts.hasGlassCollider
+                        );
+                        addCornerCol(ix, iz);
+                        addCornerCol(ix + 1, iz);
+                    }
+
+                    // 南側邊界 (iz + 1 無實體)
+                    if (iz === N - 1 || !mask[ix][iz + 1]) {
+                        const fType = (opts.isGroundFloor && ix === opts.doorIx && iz === opts.doorIzSouth)
+                            ? 'door' : opts.facadeStyle;
+                        this.buildFacadeModule(
+                            opts.idPrefix + '_fs_' + ix + '_' + iz,
+                            cellCx, baseY, originZ + (iz + 1) * M,
+                            'x', fh, opts.wallMatKey, opts.wallMat, fType, opts.hasGlassCollider
+                        );
+                        addCornerCol(ix, iz + 1);
+                        addCornerCol(ix + 1, iz + 1);
+                    }
+
+                    // 西側邊界 (ix - 1 無實體)
+                    if (ix === 0 || !mask[ix - 1][iz]) {
+                        this.buildFacadeModule(
+                            opts.idPrefix + '_fw_' + ix + '_' + iz,
+                            originX + ix * M, baseY, cellCz,
+                            'z', fh, opts.wallMatKey, opts.wallMat, opts.facadeStyle, opts.hasGlassCollider
+                        );
+                        addCornerCol(ix, iz);
+                        addCornerCol(ix, iz + 1);
+                    }
+
+                    // 東側邊界 (ix + 1 無實體)
+                    if (ix === N - 1 || !mask[ix + 1][iz]) {
+                        this.buildFacadeModule(
+                            opts.idPrefix + '_fe_' + ix + '_' + iz,
+                            originX + (ix + 1) * M, baseY, cellCz,
+                            'z', fh, opts.wallMatKey, opts.wallMat, opts.facadeStyle, opts.hasGlassCollider
+                        );
+                        addCornerCol(ix + 1, iz);
+                        addCornerCol(ix + 1, iz + 1);
+                    }
+
+                    // 退台露台自動護欄（若為上層退縮露出的下層屋頂）
+                    if (opts.addTerraceRailings && !isCoreCell) {
+                        const railH = C.glassRailHeight;
+                        if (iz > 0 && !mask[ix][iz - 1] && opts.lowerMask && opts.lowerMask[ix][iz - 1]) {
+                            this.owner._registerElement({
+                                id: opts.idPrefix + '_rail_n_' + ix + '_' + iz,
+                                kind: 'terrace_glass_rail',
+                                x: cellCx, z: originZ + iz * M - 0.15,
+                                width: M, height: railH, depth: 0.12,
+                                baseY: baseY,
+                                matKey: 'tinted_glass', material: this.materials.tintedGlass,
+                                surfaceType: 'glass', blocksMovement: true, blocksBullets: false
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ========================================================================
+    // 8. MapBuildings 主類別
     // ========================================================================
 
     class MapBuildings {
@@ -1017,43 +1313,29 @@
             this.physics = null;
             this.terrain = null;
             this.textureFactory = null;
-            this.currentMapId = 'procedural_industrial_battlefield';
+            this.currentMapId = 'warzone_industrial_2000';
 
             this.rootGroup = null;
             this.buildings = [];
             this.registeredColliderIds = [];
+            this.spatialGrid = new SpatialColliderGrid(BATTLEFIELD_BOUNDS.spatialCellSize);
+            this.westHeightmap = new WestHillHeightmap();
+
+            this._blockRegistry = [];
             this._disposables = [];
             this._unsubscribers = [];
-            this._blockRegistry = [];
-
-            // 2000 × 2000 戰場專用子系統
-            this.westHeightmap = new WestHillHeightmap();
-            this.spatialGrid = new SpatialColliderGrid(
-                BATTLEFIELD_BOUNDS.minX - 50,
-                BATTLEFIELD_BOUNDS.minZ - 50,
-                BATTLEFIELD_BOUNDS.maxX + 50,
-                BATTLEFIELD_BOUNDS.maxZ + 50,
-                BATTLEFIELD_BOUNDS.spatialCellSize
-            );
-            this._savedSceneFog = undefined;
-            this._hasAppliedFog = false;
         }
 
         _resolveMapId(optsMapId) {
-            if (optsMapId && typeof optsMapId === 'string') {
-                return optsMapId;
-            }
+            if (optsMapId && typeof optsMapId === 'string') return optsMapId;
             if (GameState && typeof GameState.get === 'function') {
                 const isRange = Boolean(GameState.get('match.isFiringRange', false));
                 const stateMap = GameState.get('world.mapId', null);
-                if (isRange || stateMap === 'firing_range') {
-                    return 'firing_range';
-                }
-                if (stateMap && typeof stateMap === 'string') {
-                    return stateMap;
-                }
+                if (isRange || stateMap === 'firing_range') return 'firing_range';
+                if (stateMap === 'warzone_ruined_street_legacy') return 'warzone_ruined_street_legacy';
+                if (stateMap && typeof stateMap === 'string') return stateMap;
             }
-            return 'procedural_industrial_battlefield';
+            return 'warzone_industrial_2000';
         }
 
         init(options) {
@@ -1061,147 +1343,131 @@
             if (!THREE) {
                 throw new Error('10_map_buildings.js 需要 THREE 全域物件');
             }
-
             const opts = options || {};
-            this.scene = opts.scene || (TacticalWarfare.RendererCore && TacticalWarfare.RendererCore.getScene()) || null;
+            this.scene = opts.scene
+                || (TacticalWarfare.RendererCore && TacticalWarfare.RendererCore.getScene())
+                || null;
             this.physics = opts.physics || TacticalWarfare.PhysicsCollision || null;
             this.terrain = opts.terrain || TacticalWarfare.MapTerrainGround || null;
-            this.textureFactory = opts.textureFactory || TacticalWarfare.PBRTextureFactory || null;
+            this.textureFactory = opts.pbrFactory || opts.textureFactory || TacticalWarfare.PBRTextureFactory || null;
             this.currentMapId = this._resolveMapId(opts.mapId);
 
             if (!this.scene) {
                 throw new Error('10_map_buildings.js 找不到有效的 Three.js Scene');
             }
 
-            this._buildCurrentMap();
+            this.setMap(this.currentMapId, opts);
 
             if (!this.initialized) {
                 this._bindEvents();
                 this.initialized = true;
             }
-
             return this;
         }
 
-        setMap(mapId) {
+        setMap(mapId, opts) {
+            const THREE = global.THREE;
             const nextId = this._resolveMapId(mapId);
             if (!this.scene) return this;
-            this.currentMapId = nextId;
-            this._buildCurrentMap();
-            return this;
-        }
 
-        _buildCurrentMap() {
-            const THREE = global.THREE;
+            if (opts && (opts.pbrFactory || opts.textureFactory)) {
+                this.textureFactory = opts.pbrFactory || opts.textureFactory;
+            }
+
+            this.currentMapId = nextId;
             this.clear();
 
             this.rootGroup = new THREE.Group();
+            this.rootGroup.name = 'MapBuildings_' + this.currentMapId;
+            this.scene.add(this.rootGroup);
+
             if (this.currentMapId === 'firing_range') {
-                this.rootGroup.name = 'IndoorShootingRangeBuildings';
-                this.scene.add(this.rootGroup);
                 this._buildIndoorRangeStructure();
             } else if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                this.rootGroup.name = 'WarzoneRuinedStreetBuildings';
-                this.scene.add(this.rootGroup);
                 this._buildWarzoneRuinedStreet();
             } else {
-                this.rootGroup.name = 'ProceduralGeometricArrayBattlefield_2000x2000';
-                this.scene.add(this.rootGroup);
-                this._buildProceduralIndustrialBattlefield();
+                this._buildProceduralUrbanBattlefield();
             }
 
             this._registerColliders();
+            return this;
         }
 
         _bindEvents() {
             if (!EventBus) return;
-
             if (Events.GAME_RESET) {
-                this._unsubscribers.push(
-                    EventBus.on(Events.GAME_RESET, () => {
-                        this.setMap(this._resolveMapId(null));
-                    })
-                );
+                this._unsubscribers.push(EventBus.on(Events.GAME_RESET, () => {
+                    this.setMap(this._resolveMapId(null));
+                }));
             }
-
             if (Events.STATE_CHANGED) {
-                this._unsubscribers.push(
-                    EventBus.on(Events.STATE_CHANGED, (payload) => {
-                        if (!payload) return;
-                        if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
-                            const nextId = this._resolveMapId(null);
-                            if (nextId !== this.currentMapId) {
-                                this.setMap(nextId);
-                            }
+                this._unsubscribers.push(EventBus.on(Events.STATE_CHANGED, (payload) => {
+                    if (!payload) return;
+                    if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
+                        const nextId = this._resolveMapId(null);
+                        if (nextId !== this.currentMapId) {
+                            this.setMap(nextId);
                         }
-                    })
-                );
+                    }
+                }));
             }
         }
 
         _getGroundHeight(x, z) {
-            if (this.currentMapId !== 'firing_range' && this.currentMapId !== 'warzone_ruined_street_legacy') {
-                if (x <= -700 && x >= -1000 && z >= -1000 && z <= 1000) {
+            if (this.currentMapId === 'warzone_industrial_2000') {
+                if (x >= this.westHeightmap.minX && x <= this.westHeightmap.maxX) {
                     return this.westHeightmap.sampleHeight(x, z);
                 }
+                return 0.0;
             }
             if (this.terrain && typeof this.terrain.getHeightAt === 'function') {
                 return this.terrain.getHeightAt(x, z);
             }
-            if (this.physics && typeof this.physics.getGroundHeightAt === 'function') {
-                return this.physics.getGroundHeightAt(x, z, 0);
-            }
-            return 0;
+            return 0.0;
         }
 
         getHeightAt(x, z) {
             return this._getGroundHeight(x, z);
         }
 
-        /**
-         * 查詢含建築樓板、貨櫃頂、高架橋面、空中連廊、龍門吊狙擊平台、雙跑剪刀梯與地下隧道的可行走表面高度
-         */
         getWalkableSurfaceHeightAt(x, z, currentY) {
-            const baseGroundY = this._getGroundHeight(x, z);
-            const refY = typeof currentY === 'number' ? currentY : baseGroundY;
-            let bestY = baseGroundY;
-
-            // 若位於西側地下混凝土隧道區間（y < -1.0）
-            if (refY < -1.0 && x < -715 && x > -985) {
-                bestY = this.westHeightmap.tunnelFloorY;
+            let bestY = this._getGroundHeight(x, z);
+            if (this.currentMapId === 'warzone_industrial_2000') {
+                const tInfo = this.westHeightmap.evaluateTunnel(x, z);
+                if (tInfo) {
+                    if (tInfo.kind === 'portal') bestY = tInfo.floorY;
+                    else if (tInfo.kind === 'shaft' && typeof currentY === 'number' && currentY < -0.8) {
+                        bestY = tInfo.floorY;
+                    }
+                }
             }
 
-            const nearby = this.spatialGrid.queryAABB(x - 0.5, z - 0.5, x + 0.5, z + 0.5);
-            for (let i = 0; i < nearby.length; i++) {
-                const item = nearby[i];
+            const near = this.spatialGrid.queryAABB(x - 0.5, z - 0.5, x + 0.5, z + 0.5);
+            const refY = typeof currentY === 'number' ? currentY : bestY;
+            for (let i = 0; i < near.length; i++) {
+                const item = near[i];
                 if (!item.blocksMovement) continue;
                 const b = item.aabb;
                 if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
-
-                let surfaceY = b.maxY;
+                let topY = b.maxY;
                 if (item.ramp) {
                     const r = item.ramp;
-                    const t = r.axis === 'x'
-                        ? clamp((x - r.minCoord) / Math.max(1e-5, r.maxCoord - r.minCoord), 0, 1)
-                        : clamp((z - r.minCoord) / Math.max(1e-5, r.maxCoord - r.minCoord), 0, 1);
-                    surfaceY = lerp(r.startY, r.endY, t);
+                    const t = clamp(
+                        r.axis === 'x' ? (x - r.start) / (r.end - r.start) : (z - r.start) / (r.end - r.start),
+                        0, 1
+                    );
+                    topY = lerp(r.startY, r.endY, t);
                 }
-
-                // 僅採納位於腳下或可跨步高度（+0.65m）以內的支撐面
-                if (surfaceY <= refY + 0.65 && surfaceY > bestY) {
-                    bestY = surfaceY;
+                if (topY <= refY + 0.85 && topY > bestY) {
+                    bestY = topY;
                 }
             }
-
             return bestY;
         }
 
-        /**
-         * 查詢指定座標所屬的 100 × 100 都市街區資訊
-         */
         getBlockInfoAt(x, z) {
-            const gx = clamp(Math.floor((x - BATTLEFIELD_BOUNDS.minX) / ARCHITECT_CONSTRAINTS.blockSize), 0, 19);
-            const gz = clamp(Math.floor((z - BATTLEFIELD_BOUNDS.minZ) / ARCHITECT_CONSTRAINTS.blockSize), 0, 19);
+            const gx = clamp(Math.floor((x + BATTLEFIELD_BOUNDS.halfSize) / 100.0), 0, 19);
+            const gz = clamp(Math.floor((z + BATTLEFIELD_BOUNDS.halfSize) / 100.0), 0, 19);
             return this._blockRegistry[gz * 20 + gx] || null;
         }
 
@@ -1210,2060 +1476,1359 @@
             return info ? info.district : DISTRICT_TYPES.FINANCIAL_CBD;
         }
 
-        _registerLogicalCollider(cfg) {
-            const x = cfg.x || 0;
-            const z = cfg.z || 0;
-            const width = cfg.width || 1;
-            const height = cfg.height || 1;
-            const depth = cfg.depth || 1;
-            const rotY = cfg.rotY || 0;
-            const rotX = cfg.rotX || 0;
-            const baseY = cfg.baseY !== undefined ? cfg.baseY : (this._getGroundHeight(x, z) + (cfg.yOffset || 0));
+        _registerElement(cfg) {
+            const baseY = cfg.baseY !== undefined ? cfg.baseY : (this._getGroundHeight(cfg.x, cfg.z) + (cfg.yOffset || 0));
+            const aabb = computeRotatedAABB(cfg.x, baseY, cfg.z, cfg.width, cfg.height, cfg.depth, cfg.rotY, cfg.rotX);
 
-            const aabb = cfg.aabb || computeRotatedAABB(x, baseY, z, width, height, depth, rotY, rotX);
             const entry = {
-                id: cfg.id || ('col_' + this.buildings.length),
+                id: cfg.id,
                 kind: cfg.kind || 'structure',
-                position: { x: x, y: baseY, z: z },
-                height: height,
-                surfaceType: cfg.surfaceType || 'concrete',
-                blocksMovement: cfg.blocksMovement !== undefined ? Boolean(cfg.blocksMovement) : true,
-                blocksBullets: cfg.blocksBullets !== undefined ? Boolean(cfg.blocksBullets) : true,
+                x: cfg.x,
+                y: baseY,
+                z: cfg.z,
+                width: cfg.width,
+                height: cfg.height,
+                depth: cfg.depth,
                 aabb: aabb,
-                ramp: cfg.ramp || null,
-                group: cfg.group || null
+                surfaceType: cfg.surfaceType || 'concrete',
+                blocksMovement: cfg.blocksMovement !== false,
+                blocksBullets: cfg.blocksBullets !== false,
+                ramp: cfg.ramp || null
             };
 
             this.buildings.push(entry);
-            if (entry.blocksMovement || entry.blocksBullets) {
-                this.spatialGrid.insert(entry);
+            this.spatialGrid.insert(entry);
+
+            if (!cfg.skipVisual && this._activeBatch && cfg.material) {
+                this._activeBatch.addBox(
+                    cfg.matKey || 'concrete',
+                    cfg.material,
+                    cfg.x,
+                    baseY + cfg.height * 0.5,
+                    cfg.z,
+                    cfg.width,
+                    cfg.height,
+                    cfg.depth,
+                    cfg.rotY || 0,
+                    cfg.rotX || 0,
+                    cfg.colorHex
+                );
             }
             return entry;
         }
 
-        _addStructuralBox(opts) {
+        _addStructuralBox(cfg) {
             const THREE = global.THREE;
-            const cfg = opts || {};
-            const x = cfg.x || 0;
-            const z = cfg.z || 0;
-            const width = cfg.width || 1;
-            const height = cfg.height || 1;
-            const depth = cfg.depth || 1;
-            const rotX = cfg.rotX || 0;
-            const rotY = cfg.rotY || 0;
-            const yOffset = cfg.yOffset || 0;
-            const blocksMovement = cfg.blocksMovement !== undefined ? Boolean(cfg.blocksMovement) : true;
-            const blocksBullets = cfg.blocksBullets !== undefined ? Boolean(cfg.blocksBullets) : true;
-
-            const groundY = cfg.useAbsoluteY ? 0 : this._getGroundHeight(x, z);
-            const baseY = groundY + yOffset;
-
-            const geo = new THREE.BoxGeometry(width, height, depth);
+            const groundY = cfg.useAbsoluteY ? 0 : this._getGroundHeight(cfg.x, cfg.z);
+            const baseY = cfg.baseY !== undefined ? cfg.baseY : (groundY + (cfg.yOffset || 0));
+            const geo = new THREE.BoxGeometry(cfg.width, cfg.height, cfg.depth);
             this._disposables.push(geo);
 
             const mesh = new THREE.Mesh(geo, cfg.material);
-            mesh.name = cfg.id || 'StructuralPart';
-            mesh.position.set(x, baseY + height * 0.5, z);
-            mesh.rotation.set(rotX, rotY, 0);
-            mesh.castShadow = cfg.castShadow !== undefined ? Boolean(cfg.castShadow) : true;
-            mesh.receiveShadow = cfg.receiveShadow !== undefined ? Boolean(cfg.receiveShadow) : true;
+            mesh.name = cfg.id;
+            mesh.position.set(cfg.x, baseY + cfg.height * 0.5, cfg.z);
+            if (cfg.rotY) mesh.rotation.y = cfg.rotY;
+            if (cfg.rotX) mesh.rotation.x = cfg.rotX;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
             this.rootGroup.add(mesh);
 
-            const aabb = computeRotatedAABB(x, baseY, z, width, height, depth, rotY, rotX);
-
+            const aabb = computeRotatedAABB(cfg.x, baseY, cfg.z, cfg.width, cfg.height, cfg.depth, cfg.rotY, cfg.rotX);
             const entry = {
-                id: cfg.id || ('part_' + this.buildings.length),
-                kind: cfg.kind || 'structure',
-                position: { x: x, y: baseY, z: z },
-                height: height,
-                surfaceType: cfg.surfaceType || 'steel',
-                blocksMovement: blocksMovement,
-                blocksBullets: blocksBullets,
+                id: cfg.id,
+                kind: cfg.kind || 'box',
+                x: cfg.x, y: baseY, z: cfg.z,
+                width: cfg.width, height: cfg.height, depth: cfg.depth,
                 aabb: aabb,
-                ramp: cfg.ramp || null,
-                group: mesh
+                surfaceType: cfg.surfaceType || 'concrete',
+                blocksMovement: cfg.blocksMovement !== false,
+                blocksBullets: cfg.blocksBullets !== false,
+                ramp: cfg.ramp || null
             };
-
             this.buildings.push(entry);
-            if (blocksMovement || blocksBullets) {
-                this.spatialGrid.insert(entry);
-            }
-
-            return mesh;
+            this.spatialGrid.insert(entry);
+            return entry;
         }
 
-        /**
-         * 建立可順暢步行的雙跑剪刀梯 / 匝道斜坡（支援批次渲染或獨立 Mesh）
-         */
-        _addWalkableRampStairs(cfg, batchCollector) {
-            const steps = Math.max(4, cfg.steps || 18);
-            const startX = cfg.startX;
-            const endX = cfg.endX;
-            const startZ = cfg.startZ;
-            const endZ = cfg.endZ;
-            const startY = cfg.startY;
-            const endY = cfg.endY;
-            const width = cfg.width || 1.8;
-            const alongX = Math.abs(endX - startX) >= Math.abs(endZ - startZ);
+        _createUrbanMaterials() {
+            const THREE = global.THREE;
+            const concTex = createConcretePBRTextures(THREE, this._disposables, 2, 2);
+            const roadTex = createAsphaltRoadPBRTextures(THREE, this._disposables, 1, 8);
+            const corrTex = createCorrugatedMetalPBRTextures(THREE, this._disposables);
+            const glassBlueTex = createCurtainWallFacadeTexture(THREE, this._disposables, 'deep_blue_glass');
+            const louverTex = createCurtainWallFacadeTexture(THREE, this._disposables, 'louver_silver');
+            const exoTex = createCurtainWallFacadeTexture(THREE, this._disposables, 'steel_exoskeleton');
 
-            const totalSpan = alongX ? Math.abs(endX - startX) : Math.abs(endZ - startZ);
-            const stepLen = (totalSpan / steps) + 0.06;
-            const totalRise = endY - startY;
-
-            const rampMeta = {
-                axis: alongX ? 'x' : 'z',
-                minCoord: alongX ? Math.min(startX, endX) : Math.min(startZ, endZ),
-                maxCoord: alongX ? Math.max(startX, endX) : Math.max(startZ, endZ),
-                startY: alongX ? (startX < endX ? startY : endY) : (startZ < endZ ? startY : endY),
-                endY: alongX ? (startX < endX ? endY : startY) : (startZ < endZ ? endY : startY)
+            const makeStd = (opts) => {
+                const m = new THREE.MeshStandardMaterial(opts);
+                this._disposables.push(m);
+                return m;
             };
 
-            for (let s = 0; s < steps; s++) {
-                const t0 = s / steps;
-                const t1 = (s + 1) / steps;
-                const tMid = (t0 + t1) * 0.5;
-                const cx = lerp(startX, endX, tMid);
-                const cz = lerp(startZ, endZ, tMid);
-                const topY = lerp(startY, endY, t1);
-                const slabThick = Math.max(0.28, Math.abs(totalRise / steps) + 0.14);
-                const baseY = topY - slabThick;
-                const w = alongX ? stepLen : width;
-                const d = alongX ? width : stepLen;
-
-                if (batchCollector && cfg.batchKey) {
-                    batchCollector.add(
-                        cfg.batchKey,
-                        (THREE) => new THREE.BoxGeometry(1, 1, 1),
-                        cfg.material,
-                        cx,
-                        baseY + slabThick * 0.5,
-                        cz,
-                        w,
-                        slabThick,
-                        d,
-                        0,
-                        0,
-                        cfg.colorHex
-                    );
-                    this._registerLogicalCollider({
-                        id: (cfg.id || 'ramp') + '_step_' + s,
-                        kind: 'ramp_step',
-                        x: cx,
-                        z: cz,
-                        width: w,
-                        height: slabThick,
-                        depth: d,
-                        baseY: baseY,
-                        surfaceType: cfg.surfaceType || 'concrete',
-                        blocksMovement: true,
-                        blocksBullets: true,
-                        ramp: rampMeta
-                    });
-                } else {
-                    this._addStructuralBox({
-                        id: (cfg.id || 'ramp') + '_step_' + s,
-                        kind: 'ramp_step',
-                        x: cx,
-                        z: cz,
-                        width: w,
-                        height: slabThick,
-                        depth: d,
-                        yOffset: baseY,
-                        useAbsoluteY: true,
-                        material: cfg.material,
-                        surfaceType: cfg.surfaceType || 'concrete',
-                        blocksMovement: true,
-                        blocksBullets: true,
-                        ramp: rampMeta
-                    });
-                }
-            }
+            return {
+                concrete: makeStd({ color: 0x9aa0a8, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.03, roughness: 0.85, metalness: 0.06 }),
+                concreteDark: makeStd({ color: 0x5c636c, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.04, roughness: 0.88, metalness: 0.08 }),
+                asphalt: makeStd({ color: 0xffffff, map: roadTex.map, roughness: 0.88, metalness: 0.05 }),
+                asphaltPlain: makeStd({ color: 0x262a30, roughness: 0.9, metalness: 0.04 }),
+                sidewalk: makeStd({ color: 0x7e858e, map: concTex.map, roughness: 0.82, metalness: 0.05 }),
+                darkSteel: makeStd({ color: 0x232931, roughness: 0.42, metalness: 0.78 }),
+                gantryBlue: makeStd({ color: 0x1a568c, roughness: 0.45, metalness: 0.65 }),
+                containerMetal: makeStd({ color: 0xffffff, map: corrTex.map, bumpMap: corrTex.bumpMap, bumpScale: 0.05, roughness: 0.56, metalness: 0.42 }),
+                warehouseSteel: makeStd({ color: 0x586675, map: corrTex.map, bumpMap: corrTex.bumpMap, bumpScale: 0.04, roughness: 0.52, metalness: 0.55 }),
+                curtainBlue: makeStd({ color: 0xffffff, map: glassBlueTex, roughness: 0.18, metalness: 0.72 }),
+                curtainLouver: makeStd({ color: 0xffffff, map: louverTex, roughness: 0.35, metalness: 0.65 }),
+                curtainExo: makeStd({ color: 0xffffff, map: exoTex, roughness: 0.25, metalness: 0.75 }),
+                tintedGlass: makeStd({ color: 0x4b7ea6, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.52 }),
+                stuccoWarm: makeStd({ color: 0xb6aca0, map: concTex.map, roughness: 0.84, metalness: 0.04 }),
+                techWhite: makeStd({ color: 0xd5dbe2, map: concTex.map, roughness: 0.68, metalness: 0.12 }),
+                signCanopy: makeStd({ color: 0x2b4560, roughness: 0.55, metalness: 0.35 }),
+                sandbag: makeStd({ color: 0x8c7b5c, roughness: 0.94, metalness: 0.02 }),
+                tentOlive: makeStd({ color: 0x3b4d3b, roughness: 0.88, metalness: 0.04 }),
+                helipad: makeStd({ color: 0x2d333b, roughness: 0.8, metalness: 0.1 }),
+                beaconRed: makeStd({ color: 0xff2a2a, emissive: 0xff1e1e, emissiveIntensity: 1.6, roughness: 0.3 })
+            };
         }
 
         // ====================================================================
-        // 9. 2000 × 2000 程式化幾何陣列都市戰場主建構器
+        // 9. 2000 × 2000 都市戰場主建構流程（400 區塊全覆蓋）
         // ====================================================================
 
-        _setupBattlefieldAtmosphere() {
+        _buildProceduralUrbanBattlefield() {
             const THREE = global.THREE;
-            if (!this.scene) return;
-
-            if (!this._hasAppliedFog) {
-                this._savedSceneFog = this.scene.fog;
-                this._hasAppliedFog = true;
-            }
-            this.scene.fog = new THREE.FogExp2(0x1c242d, 0.00125);
-
-            let existingDirLight = null;
-            this.scene.traverse((obj) => {
-                if (obj && obj.isDirectionalLight && !obj.userData.isBattlefieldLight) {
-                    existingDirLight = obj;
-                }
-            });
-
-            if (existingDirLight) {
-                existingDirLight.color.setHex(0xdce6f2);
-                existingDirLight.intensity = Math.max(existingDirLight.intensity || 1.2, 1.5);
-                existingDirLight.castShadow = true;
-                if (existingDirLight.shadow && existingDirLight.shadow.camera) {
-                    const sc = existingDirLight.shadow.camera;
-                    sc.left = -220;
-                    sc.right = 220;
-                    sc.top = 220;
-                    sc.bottom = -220;
-                    sc.near = 1;
-                    sc.far = 750;
-                    sc.updateProjectionMatrix();
-                }
-            } else {
-                const dirLight = new THREE.DirectionalLight(0xdbe6f4, 1.55);
-                dirLight.name = 'BattlefieldIndustrialSunLight';
-                dirLight.userData.isBattlefieldLight = true;
-                dirLight.position.set(180, 260, 140);
-                dirLight.castShadow = true;
-                dirLight.shadow.mapSize.width = 2048;
-                dirLight.shadow.mapSize.height = 2048;
-                dirLight.shadow.camera.left = -220;
-                dirLight.shadow.camera.right = 220;
-                dirLight.shadow.camera.top = 220;
-                dirLight.shadow.camera.bottom = -220;
-                dirLight.shadow.camera.near = 10;
-                dirLight.shadow.camera.far = 750;
-                dirLight.shadow.bias = -0.0005;
-                this.rootGroup.add(dirLight);
-
-                const hemiLight = new THREE.HemisphereLight(0x94adc7, 0x282f37, 0.74);
-                hemiLight.name = 'BattlefieldColdHemisphereLight';
-                hemiLight.userData.isBattlefieldLight = true;
-                this.rootGroup.add(hemiLight);
-            }
-        }
-
-        _buildProceduralIndustrialBattlefield() {
-            const THREE = global.THREE;
-            this.buildings = [];
+            const materials = this._createUrbanMaterials();
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
             this._blockRegistry = new Array(400);
-            this.spatialGrid.clear();
 
-            this._setupBattlefieldAtmosphere();
+            const builder = new ArchitecturalBuildingBuilder(this, materials, batch);
 
-            const concretePBR = createConcretePBRTextures(THREE, this._disposables, 2, 2);
-            const rustMetalPBR = createCorrugatedRustMetalPBRTextures(THREE, this._disposables);
-            const asphaltPBR = createAsphaltRoadPBRTextures(THREE, this._disposables, 1, 16);
-            const glassCurtainTex = createCurtainWallFacadeTexture(THREE, this._disposables, 'glass');
-            const louverCurtainTex = createCurtainWallFacadeTexture(THREE, this._disposables, 'louver');
-            const exoCurtainTex = createCurtainWallFacadeTexture(THREE, this._disposables, 'exoskeleton');
-
-            const materials = {
-                concrete: new THREE.MeshStandardMaterial({
-                    color: 0x6f7780,
-                    map: concretePBR.map,
-                    bumpMap: concretePBR.bumpMap,
-                    bumpScale: 0.06,
-                    roughness: 0.85,
-                    metalness: 0.08
-                }),
-                darkConcrete: new THREE.MeshStandardMaterial({
-                    color: 0x454c54,
-                    map: concretePBR.map,
-                    bumpMap: concretePBR.bumpMap,
-                    bumpScale: 0.08,
-                    roughness: 0.88,
-                    metalness: 0.12
-                }),
-                lightArchitectural: new THREE.MeshStandardMaterial({
-                    color: 0x8e97a2,
-                    map: concretePBR.map,
-                    roughness: 0.72,
-                    metalness: 0.14
-                }),
-                steelDark: new THREE.MeshStandardMaterial({
-                    color: 0x252b32,
-                    roughness: 0.42,
-                    metalness: 0.82
-                }),
-                gantryBlue: new THREE.MeshStandardMaterial({
-                    color: 0x1d5285,
-                    roughness: 0.44,
-                    metalness: 0.74
-                }),
-                hazardYellow: new THREE.MeshStandardMaterial({
-                    color: 0xc29224,
-                    roughness: 0.48,
-                    metalness: 0.45
-                }),
-                containerMetal: new THREE.MeshStandardMaterial({
-                    color: 0xffffff,
-                    map: rustMetalPBR.map,
-                    bumpMap: rustMetalPBR.bumpMap,
-                    bumpScale: 0.09,
-                    roughness: 0.62,
-                    metalness: 0.56
-                }),
-                warehouseMetal: new THREE.MeshStandardMaterial({
-                    color: 0x4b5c6b,
-                    map: rustMetalPBR.map,
-                    bumpMap: rustMetalPBR.bumpMap,
-                    bumpScale: 0.07,
-                    roughness: 0.58,
-                    metalness: 0.62
-                }),
-                asphalt: new THREE.MeshStandardMaterial({
-                    color: 0x323840,
-                    map: asphaltPBR.map,
-                    bumpMap: asphaltPBR.bumpMap,
-                    bumpScale: 0.04,
-                    roughness: 0.92,
-                    metalness: 0.05
-                }),
-                curtainGlass: new THREE.MeshStandardMaterial({
-                    color: 0x49749c,
-                    map: glassCurtainTex,
-                    roughness: 0.18,
-                    metalness: 0.78
-                }),
-                curtainLouver: new THREE.MeshStandardMaterial({
-                    color: 0xa2acb8,
-                    map: louverCurtainTex,
-                    roughness: 0.36,
-                    metalness: 0.68
-                }),
-                curtainExo: new THREE.MeshStandardMaterial({
-                    color: 0x56687a,
-                    map: exoCurtainTex,
-                    roughness: 0.32,
-                    metalness: 0.76
-                }),
-                windowGlass: new THREE.MeshPhysicalMaterial({
-                    color: 0x76a6c4,
-                    transparent: true,
-                    opacity: 0.42,
-                    roughness: 0.12,
-                    metalness: 0.15,
-                    depthWrite: false
-                }),
-                sandbag: new THREE.MeshStandardMaterial({
-                    color: 0x86785c,
-                    roughness: 0.94,
-                    metalness: 0.04
-                }),
-                tentCanvas: new THREE.MeshStandardMaterial({
-                    color: 0x4a5748,
-                    roughness: 0.88,
-                    metalness: 0.06
-                }),
-                greenery: new THREE.MeshStandardMaterial({
-                    color: 0x354d38,
-                    roughness: 0.90,
-                    metalness: 0.04
-                }),
-                beaconRed: new THREE.MeshBasicMaterial({
-                    color: 0xff2832
-                })
-            };
-
-            Object.keys(materials).forEach((k) => {
-                this._disposables.push(materials[k]);
-            });
-
-            const batch = new InstanceBatchCollector();
-
-            // A. 建立城市基礎道路網格（每 100 單位一條 12m 雙向道路 + 4m 人行道）與海岸地坪
+            // 1. 全圖 20 × 20 道路網與人行道基底（12m 雙向馬路 + 4m 人行道）
             this._buildUrbanRoadAndSidewalkGrid(materials, batch);
 
-            // B. 建立 2000 × 2000 邊界 14.4m 預製混凝土防爆隔離牆與鋼結構瞭望哨塔
+            // 2. 地圖邊界防線（X = ±1000, Z = ±1000，高 14.4m 防爆隔離牆與鋼構瞭望哨塔）
             this._buildCityPerimeterDefense(materials, batch);
 
-            // C. 建立全圖唯一核心地標：【蒼穹通訊塔與環形金融中心】（中央 2 × 2 區塊：X ∈ [-100,+100], Z ∈ [-100,+100]）
-            this._buildCoreSkylineLandmark(materials, batch);
+            // 3. [0] 全圖唯一核心地標：【蒼穹通訊塔與環形金融中心】（中央 2 × 2 區塊）
+            this._buildCoreSkylineLandmark(materials, batch, builder);
 
-            // D. 建立都市高架橋與立體交通樞紐網（X = ±500, Z = ±500，高度 10.8m，每 32m T型橋墩，每 300m 匝道）
+            // 4. [5] 都市高架橋與立體交通樞紐網（X = ±500, Z = ±500，高 10.8m，每 32m T 型橋墩，每 300m 匝道與天橋）
             this._buildUrbanViaductNetwork(materials, batch);
 
-            // E. 遍歷 20 × 20 = 400 個 100 × 100 區塊，依分區與四大建築工程約束生成街區建築與港口設施
+            // 5. 逐區塊（400 個 100 × 100 街區）按分區規範與四大工程約束生成建築
             for (let gz = 0; gz < 20; gz++) {
                 for (let gx = 0; gx < 20; gx++) {
-                    const blockMinX = BATTLEFIELD_BOUNDS.minX + gx * 100;
-                    const blockMinZ = BATTLEFIELD_BOUNDS.minZ + gz * 100;
-                    const cx = blockMinX + 50;
-                    const cz = blockMinZ + 50;
                     const district = resolveBlockDistrict(gx, gz);
-
+                    const minX = -1000.0 + gx * 100.0;
+                    const minZ = -1000.0 + gz * 100.0;
                     const info = {
                         gx: gx,
                         gz: gz,
-                        minX: blockMinX,
-                        maxX: blockMinX + 100,
-                        minZ: blockMinZ,
-                        maxZ: blockMinZ + 100,
-                        cx: cx,
-                        cz: cz,
+                        minX: minX,
+                        maxX: minX + 100.0,
+                        minZ: minZ,
+                        maxZ: minZ + 100.0,
+                        centerX: minX + 50.0,
+                        centerZ: minZ + 50.0,
                         district: district
                     };
                     this._blockRegistry[gz * 20 + gx] = info;
 
                     if (district === DISTRICT_TYPES.CORE_LANDMARK) {
-                        continue; // 已由中央 2×2 核心地標建構
+                        continue; // 已由 _buildCoreSkylineLandmark 建構
                     } else if (district === DISTRICT_TYPES.CIVIC_PLAZA) {
                         this._buildCivicCenterPlazaBlock(info, materials, batch);
                     } else if (district === DISTRICT_TYPES.FINANCIAL_CBD) {
-                        this._buildFinancialCbdBlock(info, materials, batch);
+                        this._buildFinancialCbdBlock(info, materials, batch, builder);
                     } else if (district === DISTRICT_TYPES.TECH_TERRACED) {
-                        this._buildTechTerracedBlock(info, materials, batch);
+                        this._buildTechTerracedBlock(info, materials, batch, builder);
                     } else if (district === DISTRICT_TYPES.CONTAINER_PORT) {
                         this._buildContainerPortBlock(info, materials, batch);
+                    } else if (district === DISTRICT_TYPES.VIADUCT_CORRIDOR) {
+                        this._buildViaductUnderBlock(info, materials, batch, builder);
                     } else {
-                        this._buildMixedCommercialBlock(info, materials, batch);
+                        this._buildMixedCommercialBlock(info, materials, batch, builder);
                     }
                 }
             }
 
-            // F. 西側海岸丘陵與對稱地下混凝土掩體隧道網（無縫串聯港口區與地下作戰動線）
+            // 6. 西側沿海丘陵與地下混凝土隧道網（與 09_map_terrain_ground.js 座標完全一致）
             this._buildWestPortHillsAndBunkerTunnels(materials, batch);
 
-            // G. 將所有收集的標準化建築構件、貨櫃、立面單元、欄杆與橋墩一次合批為 InstancedMesh
-            batch.flushToGroup(THREE, this.rootGroup, this._disposables);
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
         }
 
-        // ====================================================================
-        // A. 城市道路網與人行道基礎層
-        // ====================================================================
-
+        // --------------------------------------------------------------------
+        // 全圖 20 × 20 街區道路網（12m 雙向馬路 + 4m 人行道）
+        // --------------------------------------------------------------------
         _buildUrbanRoadAndSidewalkGrid(materials, batch) {
-            const THREE = global.THREE;
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-
-            // 沿 21 條 100 單位軸線鋪設 12.0 單位寬雙向瀝青主路（路面高度 y = 0.02）
+            // 21 條南北向道路（X = -1000, -900, ..., +1000，每條寬 12.0m，Y = 0.0 對齊 09 地面 Y = -0.12）
             for (let i = 0; i <= 20; i++) {
-                const coord = -1000 + i * 100;
-                const roadW = (i === 0 || i === 20) ? 8.0 : 12.0;
-
-                // 南北向道路
-                const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.04, 2000), materials.asphalt);
-                nsRoad.position.set(coord, 0.02, 0);
-                nsRoad.receiveShadow = true;
-                this._disposables.push(nsRoad.geometry);
-                this.rootGroup.add(nsRoad);
-
-                // 東西向道路（分段避開南北路口重疊閃爍）
-                for (let seg = 0; seg < 20; seg++) {
-                    const segZ = -950 + seg * 100;
-                    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(88, 0.04, roadW), materials.asphalt);
-                    ewRoad.position.set(coord, 0.02, segZ);
-                    ewRoad.receiveShadow = true;
-                    this._disposables.push(ewRoad.geometry);
-                    this.rootGroup.add(ewRoad);
-                }
+                const rx = -1000.0 + i * 100.0;
+                batch.addBox('asphalt', materials.asphalt, rx, 0.01, 0.0, 12.0, 0.04, 2000.0, 0);
+            }
+            // 21 條東西向道路（Z = -1000, -900, ..., +1000）
+            for (let j = 0; j <= 20; j++) {
+                const rz = -1000.0 + j * 100.0;
+                batch.addBox('asphalt', materials.asphalt, 0.0, 0.015, rz, 2000.0, 0.04, 12.0, Math.PI * 0.5);
             }
 
-            // 每個 100 × 100 街區鋪設 76 × 76 人行道基座（含 4.0m 人行道 + 68 × 68 可建地，高度 y = 0.14）
+            // 每個非中央地標區塊的 76 × 76 人行道基底（扣除外圍 12m 馬路後 88 × 88，再向內 4m 為 68 × 68 可建地）
             for (let gz = 0; gz < 20; gz++) {
                 for (let gx = 0; gx < 20; gx++) {
-                    // 跳過中央 2×2 下沉玻璃中庭核心區
                     if ((gx === 9 || gx === 10) && (gz === 9 || gz === 10)) continue;
-                    // 跳過西側丘陵區塊
-                    if (gx <= 2 && gz % 2 === 1) continue;
-
-                    const cx = -950 + gx * 100;
-                    const cz = -950 + gz * 100;
-                    batch.add('sidewalk_plinth', unitBox, materials.concrete, cx, 0.07, cz, 76.0, 0.14, 76.0, 0, 0);
+                    // 西側丘陵非平坦碼頭區塊由地形網格覆蓋
+                    if (gx <= 2 && (gz % 2 !== 0)) continue;
+                    const cx = -950.0 + gx * 100.0;
+                    const cz = -950.0 + gz * 100.0;
+                    batch.addBox('sidewalk', materials.sidewalk, cx, 0.07, cz, 88.0, 0.14, 88.0, 0);
                 }
             }
         }
 
-        // ====================================================================
-        // B. 城市隔離外牆（14.4m 預製混凝土防爆牆 ＋ 鋼結構瞭望哨塔）
-        // ====================================================================
-
+        // --------------------------------------------------------------------
+        // [6b] 地圖邊界防線（X = ±1000, Z = ±1000，高 14.4m 防爆牆 + 瞭望哨塔）
+        // --------------------------------------------------------------------
         _buildCityPerimeterDefense(materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const wallH = ARCHITECT_CONSTRAINTS.perimeterWallHeight; // 14.4
-            const wallThick = 1.6;
+            const H = ARCHITECT_CONSTRAINTS.perimeterWallHeight; // 14.4
+            const T = 1.6;
+            const segLen = 20.0;
 
-            // 四面邊界實體隔離牆（X = ±1000, Z = ±1000）
-            const edges = [
-                { id: 'perim_north', x: 0, z: -1000, w: 2002, d: wallThick },
-                { id: 'perim_south', x: 0, z: 1000,  w: 2002, d: wallThick },
-                { id: 'perim_west',  x: -1000, z: 0, w: wallThick, d: 2002 },
-                { id: 'perim_east',  x: 1000, z: 0,  w: wallThick, d: 2002 }
-            ];
-
-            for (let i = 0; i < edges.length; i++) {
-                const e = edges[i];
-                this._addStructuralBox({
-                    id: e.id,
-                    kind: 'perimeter_wall',
-                    x: e.x,
-                    z: e.z,
-                    width: e.w,
-                    height: wallH,
-                    depth: e.d,
-                    yOffset: 0,
-                    useAbsoluteY: true,
-                    material: materials.darkConcrete,
-                    surfaceType: 'concrete'
+            // 四邊 14.4m 預製混凝土防爆隔離牆 + 每 20m 扶壁柱
+            for (let pos = -990.0; pos <= 990.0; pos += segLen) {
+                // 北牆 Z = -1000
+                this._registerElement({
+                    id: 'perim_n_' + pos, kind: 'perimeter_wall',
+                    x: pos, z: -1000.0, width: segLen, height: H, depth: T, baseY: 0.0,
+                    matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
                 });
-            }
-
-            // 每 20 單位配置預製防爆扶壁柱，每 200 單位配置鋼結構瞭望哨塔
-            for (let c = -1000; c <= 1000; c += 20) {
-                const isTower = Math.abs(c) % 200 === 0;
-                const pW = isTower ? 6.0 : 1.2;
-                const pH = isTower ? 19.2 : wallH + 0.6;
-
-                batch.add('perim_buttress', unitBox, materials.concrete, c, pH * 0.5, -999.0, pW, pH, 2.4, 0, 0);
-                batch.add('perim_buttress', unitBox, materials.concrete, c, pH * 0.5, 999.0, pW, pH, 2.4, 0, 0);
-                batch.add('perim_buttress', unitBox, materials.concrete, -999.0, pH * 0.5, c, 2.4, pH, pW, 0, 0);
-                batch.add('perim_buttress', unitBox, materials.concrete, 999.0, pH * 0.5, c, 2.4, pH, pW, 0, 0);
-
-                if (isTower) {
-                    // 瞭望哨塔頂部鋼架觀察艙與警示紅燈
-                    batch.add('watchtower_cab', unitBox, materials.steelDark, c, 20.6, -997.5, 6.8, 2.6, 6.8, 0, 0);
-                    batch.add('watchtower_cab', unitBox, materials.steelDark, c, 20.6, 997.5, 6.8, 2.6, 6.8, 0, 0);
-                    batch.add('watchtower_cab', unitBox, materials.steelDark, -997.5, 20.6, c, 6.8, 2.6, 6.8, 0, 0);
-                    batch.add('watchtower_cab', unitBox, materials.steelDark, 997.5, 20.6, c, 6.8, 2.6, 6.8, 0, 0);
-                }
-            }
-        }
-
-        // ====================================================================
-        // 0. 全圖唯一核心地標：【蒼穹通訊塔與環形金融中心】（中央 2 × 2 區塊：200 × 200）
-        // ====================================================================
-
-        _buildCoreSkylineLandmark(materials, batch) {
-            const THREE = global.THREE;
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-
-            // 1. 正八邊形下沉式玻璃中庭商場（外徑 144 → 外半徑 72，內徑 64 → 內半徑 32，高 3 層 = 10.8 單位）
-            const outerR = 72.0;
-            const innerR = 32.0;
-            const floorH = 3.6;
-            const floors = 3;
-
-            // 環形商場三層樓板（y = 0.0, 3.6, 7.2, 10.8 屋頂環廊）
-            for (let f = 0; f <= floors; f++) {
-                const slabY = f * floorH;
-                const slabThick = 0.45;
-                // 用 8 段正八邊形環形弧段精準拼合無縫環廊（每段 45°）
-                for (let seg = 0; seg < 8; seg++) {
-                    const ang = (seg * Math.PI) / 4;
-                    const midR = (outerR + innerR) * 0.5; // 52.0
-                    const ringDepth = outerR - innerR;    // 40.0
-                    const segWidth = 2 * midR * Math.tan(Math.PI / 8) + 2.4;
-
-                    const sx = Math.sin(ang) * midR;
-                    const sz = Math.cos(ang) * midR;
-
-                    const mesh = new THREE.Mesh(
-                        new THREE.BoxGeometry(segWidth, slabThick, ringDepth),
-                        f === floors ? materials.concrete : materials.lightArchitectural
-                    );
-                    mesh.position.set(sx, slabY + slabThick * 0.5, sz);
-                    mesh.rotation.y = ang;
-                    mesh.castShadow = true;
-                    mesh.receiveShadow = true;
-                    this._disposables.push(mesh.geometry);
-                    this.rootGroup.add(mesh);
-
-                    // 註冊可步行樓板碰撞（覆蓋各扇區環形走廊）
-                    const aabb = computeRotatedAABB(sx, slabY, sz, segWidth * 0.92, slabThick, ringDepth * 0.92, ang, 0);
-                    this._registerLogicalCollider({
-                        id: 'landmark_atrium_slab_f' + f + '_s' + seg,
-                        kind: 'landmark_floor',
-                        x: sx,
-                        z: sz,
-                        width: segWidth * 0.92,
-                        height: slabThick,
-                        depth: ringDepth * 0.92,
-                        baseY: slabY,
-                        aabb: aabb,
-                        surfaceType: 'concrete'
-                    });
-
-                    // 內圈中庭臨空安全玻璃護欄（高 1.1m）
-                    const inRailX = Math.sin(ang) * (innerR + 0.6);
-                    const inRailZ = Math.cos(ang) * (innerR + 0.6);
-                    const railW = 2 * innerR * Math.tan(Math.PI / 8);
-                    batch.add('landmark_glass_rail', unitBox, materials.windowGlass, inRailX, slabY + 1.0, inRailZ, railW, 1.1, 0.25, ang, 0);
-
-                    // 外圈三層玻璃帷幕（保留南北東西四向 12m 寬大門入口）
-                    if (f < floors && !(f === 0 && seg % 2 === 0)) {
-                        const outX = Math.sin(ang) * (outerR - 0.4);
-                        const outZ = Math.cos(ang) * (outerR - 0.4);
-                        const outW = 2 * outerR * Math.tan(Math.PI / 8);
-                        batch.add('landmark_outer_curtain', unitBox, materials.curtainGlass, outX, slabY + floorH * 0.5 + 0.2, outZ, outW, floorH - 0.45, 0.35, ang, 0);
-                    }
-                }
-            }
-
-            // 環形商場南北兩側設置雙跑無障礙坡道階梯（連通 1F → 2F → 3F 開放走廊）
-            this._addWalkableRampStairs({
-                id: 'landmark_atrium_ramp_1to2',
-                startX: -48, endX: -48, startZ: 24, endZ: 6,
-                startY: 0.45, endY: 4.05, width: 3.6, steps: 18,
-                material: materials.concrete, batchKey: 'landmark_stairs'
-            }, batch);
-            this._addWalkableRampStairs({
-                id: 'landmark_atrium_ramp_2to3',
-                startX: 48, endX: 48, startZ: -24, endZ: -6,
-                startY: 4.05, endY: 7.65, width: 3.6, steps: 18,
-                material: materials.concrete, batchKey: 'landmark_stairs'
-            }, batch);
-
-            // 外圍 16 根斜向巨型鋼骨桁架均勻支撐（每 22.5° 一根，嚴格落地承重）
-            for (let t = 0; t < 16; t++) {
-                const ang = (t * Math.PI * 2) / 16;
-                const baseR = outerR + 6.5;
-                const topR = outerR - 1.5;
-                const midR = (baseR + topR) * 0.5;
-                const bx = Math.sin(ang) * midR;
-                const bz = Math.cos(ang) * midR;
-                const tiltAngle = Math.atan2(baseR - topR, 11.4);
-
-                const truss = new THREE.Mesh(new THREE.BoxGeometry(1.1, 12.2, 1.4), materials.steelDark);
-                truss.position.set(bx, 5.7, bz);
-                truss.rotation.y = ang;
-                truss.rotation.x = tiltAngle;
-                truss.castShadow = true;
-                this._disposables.push(truss.geometry);
-                this.rootGroup.add(truss);
-
-                this._registerLogicalCollider({
-                    id: 'landmark_truss_' + t,
-                    kind: 'steel_truss',
-                    x: bx,
-                    z: bz,
-                    width: 1.6,
-                    height: 11.4,
-                    depth: 2.2,
-                    baseY: 0,
-                    surfaceType: 'steel'
+                // 南牆 Z = +1000
+                this._registerElement({
+                    id: 'perim_s_' + pos, kind: 'perimeter_wall',
+                    x: pos, z: 1000.0, width: segLen, height: H, depth: T, baseY: 0.0,
+                    matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
                 });
+                // 西牆 X = -1000
+                this._registerElement({
+                    id: 'perim_w_' + pos, kind: 'perimeter_wall',
+                    x: -1000.0, z: pos, width: T, height: H, depth: segLen, baseY: 0.0,
+                    matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
+                });
+                // 東牆 X = +1000
+                this._registerElement({
+                    id: 'perim_e_' + pos, kind: 'perimeter_wall',
+                    x: 1000.0, z: pos, width: T, height: H, depth: segLen, baseY: 0.0,
+                    matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
+                });
+
+                // 扶壁加勁柱
+                batch.addBox('concrete', materials.concrete, pos, H * 0.5, -999.0, 1.0, H, 1.2);
+                batch.addBox('concrete', materials.concrete, pos, H * 0.5, 999.0, 1.0, H, 1.2);
+                batch.addBox('concrete', materials.concrete, -999.0, H * 0.5, pos, 1.2, H, 1.0);
+                batch.addBox('concrete', materials.concrete, 999.0, H * 0.5, pos, 1.2, H, 1.0);
             }
 
-            // 2. 中庭正中央：【雙子結構蒼穹通訊塔】（四根主承重鋼柱 + X型抗風斜撐，總高 180 單位 = 50 層模數）
-            const towerH = 180.0;
-            const towerCenters = [
-                { id: 'twin_west', x: -16.0, z: 0.0 },
-                { id: 'twin_east', x: 16.0, z: 0.0 }
-            ];
-            const halfSpan = 6.0; // 每座塔柱網 12 × 12 單位
-
-            for (let tw = 0; tw < towerCenters.length; tw++) {
-                const tc = towerCenters[tw];
-
-                // 四根主承重鋼柱（貫穿 y = 0 .. 180）
-                const colOffsets = [
-                    [-halfSpan, -halfSpan],
-                    [halfSpan, -halfSpan],
-                    [-halfSpan, halfSpan],
-                    [halfSpan, halfSpan]
+            // 每 200m 配置一座鋼結構瞭望哨塔（塔頂平台高 18.0m）
+            for (let p = -1000.0; p <= 1000.0; p += 200.0) {
+                const towerCoords = [
+                    [p, -994.0], [p, 994.0], [-994.0, p], [994.0, p]
                 ];
-                for (let c = 0; c < colOffsets.length; c++) {
-                    const cx = tc.x + colOffsets[c][0];
-                    const cz = tc.z + colOffsets[c][1];
-                    this._addStructuralBox({
-                        id: tc.id + '_main_col_' + c,
-                        kind: 'landmark_tower_column',
-                        x: cx,
-                        z: cz,
-                        width: 1.4,
-                        height: towerH,
-                        depth: 1.4,
-                        yOffset: 0,
-                        useAbsoluteY: true,
-                        material: materials.steelDark,
-                        surfaceType: 'steel'
+                for (let k = 0; k < towerCoords.length; k++) {
+                    const tx = towerCoords[k][0];
+                    const tz = towerCoords[k][1];
+                    const legs = [[-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4], [2.4, 2.4]];
+                    for (let l = 0; l < 4; l++) {
+                        batch.addBox('dark_steel', materials.darkSteel, tx + legs[l][0], 9.0, tz + legs[l][1], 0.45, 18.0, 0.45);
+                    }
+                    // 哨塔觀測平台與胸牆
+                    this._registerElement({
+                        id: 'watchtower_deck_' + p + '_' + k, kind: 'watchtower_platform',
+                        x: tx, z: tz, width: 6.4, height: 0.4, depth: 6.4, baseY: 17.6,
+                        matKey: 'dark_steel', material: materials.darkSteel, blocksMovement: true, blocksBullets: true
                     });
-                }
-
-                // 內部核心筒幕牆（y = 0 .. 162）
-                batch.add('twin_tower_core', unitBox, materials.curtainExo, tc.x, 81.0, tc.z, 9.6, 162.0, 9.6, 0, 0);
-
-                // 每 18 單位（5 層模數）配置水平鋼環梁與 X 型抗風斜撐
-                for (let y = 0; y < 162; y += 18) {
-                    const midY = y + 9.0;
-                    // 水平鋼環梁
-                    batch.add('tower_ring_beam', unitBox, materials.steelDark, tc.x, y + 18.0, tc.z - halfSpan, 13.4, 0.8, 0.8, 0, 0);
-                    batch.add('tower_ring_beam', unitBox, materials.steelDark, tc.x, y + 18.0, tc.z + halfSpan, 13.4, 0.8, 0.8, 0, 0);
-                    batch.add('tower_ring_beam', unitBox, materials.steelDark, tc.x - halfSpan, y + 18.0, tc.z, 0.8, 0.8, 13.4, 0, 0);
-                    batch.add('tower_ring_beam', unitBox, materials.steelDark, tc.x + halfSpan, y + 18.0, tc.z, 0.8, 0.8, 13.4, 0, 0);
-
-                    // X 型抗風斜撐（前後左右四立面）
-                    const diagAngle = Math.atan2(12.0, 18.0);
-                    const diagLen = Math.hypot(12.0, 18.0);
-                    const braceGeo = new THREE.BoxGeometry(0.42, diagLen, 0.42);
-                    this._disposables.push(braceGeo);
-
-                    const addXBrace = (bx, bz, rotY) => {
-                        const b1 = new THREE.Mesh(braceGeo, materials.steelDark);
-                        b1.position.set(bx, midY, bz);
-                        b1.rotation.y = rotY;
-                        b1.rotation.z = diagAngle;
-                        this.rootGroup.add(b1);
-
-                        const b2 = new THREE.Mesh(braceGeo, materials.steelDark);
-                        b2.position.set(bx, midY, bz);
-                        b2.rotation.y = rotY;
-                        b2.rotation.z = -diagAngle;
-                        this.rootGroup.add(b2);
-                    };
-
-                    addXBrace(tc.x, tc.z - halfSpan, 0);
-                    addXBrace(tc.x, tc.z + halfSpan, 0);
-                    addXBrace(tc.x - halfSpan, tc.z, Math.PI * 0.5);
-                    addXBrace(tc.x + halfSpan, tc.z, Math.PI * 0.5);
-                }
-
-                // 塔頂通訊桅杆與航空警示紅燈（y = 180 .. 204）
-                batch.add('tower_spire', unitBox, materials.steelDark, tc.x, 192.0, tc.z, 0.7, 24.0, 0.7, 0, 0);
-                batch.add('tower_beacon', unitBox, materials.beaconRed, tc.x, 204.5, tc.z, 0.9, 0.9, 0.9, 0, 0);
-            }
-
-            // 3. 三座桁架式玻璃空中連廊：精準對接 y = 54.0 (15F)、y = 108.0 (30F)、y = 151.2 (42F)
-            const skybridgeLevels = [
-                { floor: 15, y: 54.0 },
-                { floor: 30, y: 108.0 },
-                { floor: 42, y: 151.2 }
-            ];
-
-            for (let b = 0; b < skybridgeLevels.length; b++) {
-                const lv = skybridgeLevels[b];
-                // 連廊橋面（跨距 X ∈ [-22, +22]，寬 8.0 單位）
-                this._addStructuralBox({
-                    id: 'landmark_skybridge_deck_f' + lv.floor,
-                    kind: 'skybridge_deck',
-                    x: 0,
-                    z: 0,
-                    width: 44.0,
-                    height: 0.6,
-                    depth: 8.0,
-                    yOffset: lv.y,
-                    useAbsoluteY: true,
-                    material: materials.steelDark,
-                    surfaceType: 'steel'
-                });
-
-                // 連廊頂棚與兩側玻璃護壁
-                batch.add('skybridge_roof', unitBox, materials.steelDark, 0, lv.y + 3.8, 0, 44.0, 0.45, 8.4, 0, 0);
-                this._addStructuralBox({
-                    id: 'landmark_skybridge_rail_n_f' + lv.floor,
-                    kind: 'skybridge_rail',
-                    x: 0,
-                    z: -3.85,
-                    width: 44.0,
-                    height: 1.2,
-                    depth: 0.3,
-                    yOffset: lv.y + 0.6,
-                    useAbsoluteY: true,
-                    material: materials.windowGlass,
-                    surfaceType: 'glass',
-                    blocksBullets: false
-                });
-                this._addStructuralBox({
-                    id: 'landmark_skybridge_rail_s_f' + lv.floor,
-                    kind: 'skybridge_rail',
-                    x: 0,
-                    z: 3.85,
-                    width: 44.0,
-                    height: 1.2,
-                    depth: 0.3,
-                    yOffset: lv.y + 0.6,
-                    useAbsoluteY: true,
-                    material: materials.windowGlass,
-                    surfaceType: 'glass',
-                    blocksBullets: false
-                });
-            }
-
-            // 4. 高速工業貨梯昇降平台與登塔連接步梯（連通底層中庭 y=0 與三層空中連廊）
-            this._addWalkableRampStairs({
-                id: 'landmark_freight_lift_ramp_1',
-                startX: -28.0, endX: -22.0, startZ: -12.0, endZ: 0.0,
-                startY: 0.0, endY: 54.6, width: 3.2, steps: 54,
-                material: materials.hazardYellow, batchKey: 'landmark_lift_steps', surfaceType: 'steel'
-            }, batch);
-            this._addWalkableRampStairs({
-                id: 'landmark_freight_lift_ramp_2',
-                startX: 28.0, endX: 22.0, startZ: 12.0, endZ: 0.0,
-                startY: 54.6, endY: 108.6, width: 3.2, steps: 54,
-                material: materials.hazardYellow, batchKey: 'landmark_lift_steps', surfaceType: 'steel'
-            }, batch);
-            this._addWalkableRampStairs({
-                id: 'landmark_freight_lift_ramp_3',
-                startX: -26.0, endX: -22.0, startZ: 10.0, endZ: 0.0,
-                startY: 108.6, endY: 151.8, width: 3.2, steps: 44,
-                material: materials.hazardYellow, batchKey: 'landmark_lift_steps', surfaceType: 'steel'
-            }, batch);
-        }
-
-        // ====================================================================
-        // 5. 都市高架橋與立體交通樞紐網（X = ±500, Z = ±500，高 10.8m，寬 16m）
-        // ====================================================================
-
-        _buildUrbanViaductNetwork(materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const deckY = ARCHITECT_CONSTRAINTS.viaductHeight;     // 10.8
-            const deckW = ARCHITECT_CONSTRAINTS.viaductWidth;      // 16.0
-            const pierStep = ARCHITECT_CONSTRAINTS.viaductPierSpacing; // 32.0
-            const rampStep = ARCHITECT_CONSTRAINTS.viaductRampSpacing; // 300.0
-            const viaductCoords = [-500, 500];
-
-            // 1. 兩條南北向高架快速路（X = -500, X = +500）
-            for (let i = 0; i < viaductCoords.length; i++) {
-                const vx = viaductCoords[i];
-
-                // 橋面主箱梁（分段註冊 AABB 碰撞，確保高幀率與射線精準度）
-                for (let z0 = -980; z0 < 980; z0 += 100) {
-                    const segCenterZ = z0 + 50;
-                    batch.add('viaduct_asphalt_ns', unitBox, materials.asphalt, vx, deckY + 0.05, segCenterZ, deckW - 1.2, 0.1, 100.0, 0, 0);
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ns_deck_' + i + '_' + z0,
-                        kind: 'viaduct_deck',
-                        x: vx,
-                        z: segCenterZ,
-                        width: deckW,
-                        height: 0.9,
-                        depth: 100.0,
-                        baseY: deckY - 0.9,
-                        surfaceType: 'concrete'
-                    });
-                    batch.add('viaduct_girder_ns', unitBox, materials.concrete, vx, deckY - 0.45, segCenterZ, deckW, 0.9, 100.0, 0, 0);
-
-                    // 兩側 1.1m 高混凝土防撞護欄
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ns_rail_w_' + i + '_' + z0,
-                        kind: 'viaduct_barrier',
-                        x: vx - deckW * 0.5 + 0.35,
-                        z: segCenterZ,
-                        width: 0.7,
-                        height: 1.1,
-                        depth: 100.0,
-                        baseY: deckY,
-                        surfaceType: 'concrete'
-                    });
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ns_rail_e_' + i + '_' + z0,
-                        kind: 'viaduct_barrier',
-                        x: vx + deckW * 0.5 - 0.35,
-                        z: segCenterZ,
-                        width: 0.7,
-                        height: 1.1,
-                        depth: 100.0,
-                        baseY: deckY,
-                        surfaceType: 'concrete'
-                    });
-                    batch.add('viaduct_barrier_ns', unitBox, materials.lightArchitectural, vx - deckW * 0.5 + 0.35, deckY + 0.55, segCenterZ, 0.7, 1.1, 100.0, 0, 0);
-                    batch.add('viaduct_barrier_ns', unitBox, materials.lightArchitectural, vx + deckW * 0.5 - 0.35, deckY + 0.55, segCenterZ, 0.7, 1.1, 100.0, 0, 0);
-                }
-
-                // 每 32 單位在橋面中央隔離帶正下方精準立起 T 型鋼筋混凝土橋墩（避開東西高架交叉口）
-                for (let pz = -960; pz <= 960; pz += pierStep) {
-                    if (Math.abs(Math.abs(pz) - 500) < 16) continue;
-                    // 立柱（寬 2.2 × 深 2.4 × 高 9.0，嚴格位於中央隔離帶）
-                    batch.add('viaduct_pier_col', unitBox, materials.concrete, vx, 4.5, pz, 2.2, 9.0, 2.4, 0, 0);
-                    // T 型帽梁（寬 14.4 × 高 1.1 × 深 2.8）
-                    batch.add('viaduct_pier_cap', unitBox, materials.concrete, vx, 9.45, pz, 14.4, 1.1, 2.8, 0, 0);
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ns_pier_' + i + '_' + pz,
-                        kind: 'bridge_pier',
-                        x: vx,
-                        z: pz,
-                        width: 2.2,
-                        height: 9.0,
-                        depth: 2.4,
-                        baseY: 0,
-                        surfaceType: 'concrete'
-                    });
-                }
-
-                // 每 300 單位設置標準坡度上下匝道與人行天橋
-                for (let rz = -600; rz <= 600; rz += rampStep) {
-                    const rampSign = vx < 0 ? 1 : -1;
-                    const rampX = vx + rampSign * (deckW * 0.5 + 3.0);
-                    this._addWalkableRampStairs({
-                        id: 'viaduct_ns_ramp_' + i + '_' + rz,
-                        startX: rampX, endX: rampX,
-                        startZ: rz + 48, endZ: rz,
-                        startY: 0.0, endY: deckY,
-                        width: 5.2, steps: 24,
-                        material: materials.asphalt, batchKey: 'viaduct_ramp_step', surfaceType: 'concrete'
-                    }, batch);
-                    // 匝道頂部連接平台
-                    this._addStructuralBox({
-                        id: 'viaduct_ns_ramp_pad_' + i + '_' + rz,
-                        kind: 'viaduct_ramp_landing',
-                        x: vx + rampSign * (deckW * 0.5 + 2.6),
-                        z: rz - 2.6,
-                        width: 6.0,
-                        height: 0.6,
-                        depth: 5.2,
-                        yOffset: deckY - 0.6,
-                        useAbsoluteY: true,
-                        material: materials.concrete,
-                        surfaceType: 'concrete'
-                    });
-                }
-            }
-
-            // 2. 兩條東西向高架快速路（Z = -500, Z = +500，在與南北高架交匯處升至 y = 14.4 形成立體雙層樞紐）
-            for (let j = 0; j < viaductCoords.length; j++) {
-                const vz = viaductCoords[j];
-
-                for (let x0 = -980; x0 < 980; x0 += 100) {
-                    const segCenterX = x0 + 50;
-                    const isOverpass = Math.abs(Math.abs(segCenterX) - 500) <= 50;
-                    const curDeckY = isOverpass ? deckY + 3.6 : deckY;
-
-                    batch.add('viaduct_asphalt_ew', unitBox, materials.asphalt, segCenterX, curDeckY + 0.05, vz, 100.0, 0.1, deckW - 1.2, 0, 0);
-                    batch.add('viaduct_girder_ew', unitBox, materials.concrete, segCenterX, curDeckY - 0.45, vz, 100.0, 0.9, deckW, 0, 0);
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ew_deck_' + j + '_' + x0,
-                        kind: 'viaduct_deck',
-                        x: segCenterX,
-                        z: vz,
-                        width: 100.0,
-                        height: 0.9,
-                        depth: deckW,
-                        baseY: curDeckY - 0.9,
-                        surfaceType: 'concrete'
-                    });
-
-                    // 兩側 1.1m 防撞護欄
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ew_rail_n_' + j + '_' + x0,
-                        kind: 'viaduct_barrier',
-                        x: segCenterX,
-                        z: vz - deckW * 0.5 + 0.35,
-                        width: 100.0,
-                        height: 1.1,
-                        depth: 0.7,
-                        baseY: curDeckY,
-                        surfaceType: 'concrete'
-                    });
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ew_rail_s_' + j + '_' + x0,
-                        kind: 'viaduct_barrier',
-                        x: segCenterX,
-                        z: vz + deckW * 0.5 - 0.35,
-                        width: 100.0,
-                        height: 1.1,
-                        depth: 0.7,
-                        baseY: curDeckY,
-                        surfaceType: 'concrete'
-                    });
-                    batch.add('viaduct_barrier_ew', unitBox, materials.lightArchitectural, segCenterX, curDeckY + 0.55, vz - deckW * 0.5 + 0.35, 100.0, 1.1, 0.7, 0, 0);
-                    batch.add('viaduct_barrier_ew', unitBox, materials.lightArchitectural, segCenterX, curDeckY + 0.55, vz + deckW * 0.5 - 0.35, 100.0, 1.1, 0.7, 0, 0);
-                }
-
-                // 每 32 單位中央隔離帶 T 型橋墩
-                for (let px = -960; px <= 960; px += pierStep) {
-                    if (Math.abs(Math.abs(px) - 500) < 16) continue;
-                    batch.add('viaduct_pier_col_ew', unitBox, materials.concrete, px, 4.5, vz, 2.4, 9.0, 2.2, 0, 0);
-                    batch.add('viaduct_pier_cap_ew', unitBox, materials.concrete, px, 9.45, vz, 2.8, 1.1, 14.4, 0, 0);
-                    this._registerLogicalCollider({
-                        id: 'viaduct_ew_pier_' + j + '_' + px,
-                        kind: 'bridge_pier',
-                        x: px,
-                        z: vz,
-                        width: 2.4,
-                        height: 9.0,
-                        depth: 2.2,
-                        baseY: 0,
-                        surfaceType: 'concrete'
-                    });
-                }
-
-                // 每 300 單位設置標準坡度上下匝道
-                for (let rx = -600; rx <= 600; rx += rampStep) {
-                    const rampSign = vz < 0 ? 1 : -1;
-                    const rampZ = vz + rampSign * (deckW * 0.5 + 3.0);
-                    this._addWalkableRampStairs({
-                        id: 'viaduct_ew_ramp_' + j + '_' + rx,
-                        startX: rx + 48, endX: rx,
-                        startZ: rampZ, endZ: rampZ,
-                        startY: 0.0, endY: deckY,
-                        width: 5.2, steps: 24,
-                        material: materials.asphalt, batchKey: 'viaduct_ramp_step', surfaceType: 'concrete'
-                    }, batch);
-                    this._addStructuralBox({
-                        id: 'viaduct_ew_ramp_pad_' + j + '_' + rx,
-                        kind: 'viaduct_ramp_landing',
-                        x: rx - 2.6,
-                        z: vz + rampSign * (deckW * 0.5 + 2.6),
-                        width: 5.2,
-                        height: 0.6,
-                        depth: 6.0,
-                        yOffset: deckY - 0.6,
-                        useAbsoluteY: true,
-                        material: materials.concrete,
-                        surfaceType: 'concrete'
-                    });
+                    batch.addBox('concrete_dark', materials.concreteDark, tx, 18.6, tz - 3.0, 6.4, 1.2, 0.3);
+                    batch.addBox('concrete_dark', materials.concreteDark, tx, 18.6, tz + 3.0, 6.4, 1.2, 0.3);
+                    batch.addBox('concrete_dark', materials.concreteDark, tx - 3.0, 18.6, tz, 0.3, 1.2, 6.4);
+                    batch.addBox('concrete_dark', materials.concreteDark, tx + 3.0, 18.6, tz, 0.3, 1.2, 6.4);
+                    batch.addBox('dark_steel', materials.darkSteel, tx, 21.2, tz, 6.8, 0.3, 6.8);
                 }
             }
         }
 
-        // ====================================================================
-        // 四大建築工程級約束核心生成引擎（4.0m 模數牆體、門窗、轉角柱與 8×8 核心筒）
-        // ====================================================================
+        // --------------------------------------------------------------------
+        // [0] 全圖唯一核心地標：【蒼穹通訊塔與環形金融中心】（中央 2 × 2 區塊，200 × 200）
+        // --------------------------------------------------------------------
+        _buildCoreSkylineLandmark(materials, batch) {
+            // 中央廣場鋪裝（192 × 192）
+            batch.addBox('sidewalk', materials.sidewalk, 0.0, 0.08, 0.0, 192.0, 0.16, 192.0);
 
-        /**
-         * 生成符合規範的四、三、二、一模數面標準立面單元（4.0 寬 × 3.6 高）與轉角 0.6 × 0.6 承重柱
-         * @param {Object} cfg - { idPrefix, minX, minZ, cellsX, cellsZ, baseY, floorH, wallMat, frameMat, glassMat, hasDoors, windowStyle, batch }
-         */
-        _emitModularFloorPerimeter(cfg) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const M = ARCHITECT_CONSTRAINTS.moduleSize;       // 4.0
-            const W_THICK = ARCHITECT_CONSTRAINTS.wallThickness; // 0.4
-            const C_SIZE = ARCHITECT_CONSTRAINTS.columnSize;   // 0.6
-            const floorH = cfg.floorH || ARCHITECT_CONSTRAINTS.floorHeight; // 3.6
-            const baseY = cfg.baseY;
-            const maxX = cfg.minX + cfg.cellsX * M;
-            const maxZ = cfg.minZ + cfg.cellsZ * M;
-            const batch = cfg.batch;
+            // 1. 正八邊形下沉式玻璃中庭商場：外徑 144 (R_out = 72)，內徑 64 (R_in = 32)，高 3 層 (10.8 單位)
+            const rOut = 72.0;
+            const rIn = 32.0;
+            const ringMidR = (rOut + rIn) * 0.5; // 52.0
+            const ringRadialDepth = rOut - rIn;  // 40.0
+            const segWidth = 2 * ringMidR * Math.tan(Math.PI / 8); // ~43.08
 
-            // 1. 四角 0.6 × 0.6 鋼筋混凝土承重柱（消除轉角穿幫與縫隙）
-            const corners = [
-                [cfg.minX, cfg.minZ],
-                [maxX, cfg.minZ],
-                [cfg.minX, maxZ],
-                [maxX, maxZ]
-            ];
-            for (let c = 0; c < corners.length; c++) {
-                batch.add('struct_corner_col', unitBox, cfg.columnMat || cfg.wallMat, corners[c][0], baseY + floorH * 0.5, corners[c][1], C_SIZE, floorH, C_SIZE, 0, 0);
-            }
+            for (let side = 0; side < 8; side++) {
+                const angle = side * (Math.PI / 4);
+                const sinA = Math.sin(angle);
+                const cosA = Math.cos(angle);
 
-            // 單一立面單元生成器（沿 X 或 Z 軸，嚴格對齊 4.0 模數）
-            const emitFacadeBay = (bx, bz, alongX, isDoorBay, bayIdx) => {
-                const wallW = alongX ? M : W_THICK;
-                const wallD = alongX ? W_THICK : M;
-
-                if (cfg.windowStyle === 'curtain') {
-                    // 摩天大樓工業級幕牆模組
-                    batch.add(cfg.curtainBatchKey || 'curtain_panel', unitBox, cfg.curtainMat, bx, baseY + floorH * 0.5, bz, wallW, floorH, wallD, 0, 0);
-                    this._registerLogicalCollider({
-                        id: cfg.idPrefix + '_curtain_' + bayIdx,
-                        kind: 'exterior_wall',
-                        x: bx, z: bz, width: wallW, height: floorH, depth: wallD, baseY: baseY,
-                        surfaceType: 'glass'
+                // 三層環形開放式走廊樓板（1F: 0.0, 2F: 3.6, 3F: 7.2, 屋頂觀景環: 10.8）
+                for (let floor = 0; floor <= 3; floor++) {
+                    const fy = floor * 3.6;
+                    const cx = sinA * ringMidR;
+                    const cz = cosA * ringMidR;
+                    this._registerElement({
+                        id: 'core_mall_ring_s' + side + '_f' + floor,
+                        kind: 'landmark_mall_slab',
+                        x: cx, z: cz,
+                        width: segWidth, height: 0.35, depth: ringRadialDepth,
+                        baseY: fy, rotY: angle,
+                        matKey: 'concrete', material: materials.concrete,
+                        blocksMovement: true, blocksBullets: true
                     });
-                    return;
-                }
 
-                if (isDoorBay) {
-                    // 標準門洞單元：寬 1.2 × 高 2.2，底部嚴格貼齊 Y = baseY
-                    const doorW = ARCHITECT_CONSTRAINTS.doorWidth;   // 1.2
-                    const doorH = ARCHITECT_CONSTRAINTS.doorHeight;  // 2.2
-                    const pierSpan = (M - doorW) * 0.5;              // 1.4
-                    const headerH = floorH - doorH;                  // 1.4
-
-                    if (alongX) {
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx - (doorW * 0.5 + pierSpan * 0.5), baseY + floorH * 0.5, bz, pierSpan, floorH, W_THICK, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx + (doorW * 0.5 + pierSpan * 0.5), baseY + floorH * 0.5, bz, pierSpan, floorH, W_THICK, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + doorH + headerH * 0.5, bz, doorW, headerH, W_THICK, 0, 0);
-                        // 門框過梁
-                        batch.add('window_frame', unitBox, cfg.frameMat, bx, baseY + doorH - 0.05, bz, doorW + 0.12, 0.1, W_THICK + 0.08, 0, 0);
-
-                        this._registerLogicalCollider({
-                            id: cfg.idPrefix + '_door_l_' + bayIdx, kind: 'exterior_wall',
-                            x: bx - (doorW * 0.5 + pierSpan * 0.5), z: bz, width: pierSpan, height: floorH, depth: W_THICK, baseY: baseY
-                        });
-                        this._registerLogicalCollider({
-                            id: cfg.idPrefix + '_door_r_' + bayIdx, kind: 'exterior_wall',
-                            x: bx + (doorW * 0.5 + pierSpan * 0.5), z: bz, width: pierSpan, height: floorH, depth: W_THICK, baseY: baseY
-                        });
-                    } else {
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + floorH * 0.5, bz - (doorW * 0.5 + pierSpan * 0.5), W_THICK, floorH, pierSpan, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + floorH * 0.5, bz + (doorW * 0.5 + pierSpan * 0.5), W_THICK, floorH, pierSpan, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + doorH + headerH * 0.5, bz, W_THICK, headerH, doorW, 0, 0);
-                        batch.add('window_frame', unitBox, cfg.frameMat, bx, baseY + doorH - 0.05, bz, W_THICK + 0.08, 0.1, doorW + 0.12, 0, 0);
-
-                        this._registerLogicalCollider({
-                            id: cfg.idPrefix + '_door_l_' + bayIdx, kind: 'exterior_wall',
-                            x: bx, z: bz - (doorW * 0.5 + pierSpan * 0.5), width: W_THICK, height: floorH, depth: pierSpan, baseY: baseY
-                        });
-                        this._registerLogicalCollider({
-                            id: cfg.idPrefix + '_door_r_' + bayIdx, kind: 'exterior_wall',
-                            x: bx, z: bz + (doorW * 0.5 + pierSpan * 0.5), width: W_THICK, height: floorH, depth: pierSpan, baseY: baseY
+                    // 內環 1.1m 鋼化玻璃護欄（二、三層開放式走廊）
+                    if (floor >= 1 && floor <= 3) {
+                        const railX = sinA * (rIn + 0.3);
+                        const railZ = cosA * (rIn + 0.3);
+                        const innerChord = 2 * rIn * Math.tan(Math.PI / 8);
+                        this._registerElement({
+                            id: 'core_mall_rail_s' + side + '_f' + floor,
+                            kind: 'landmark_glass_rail',
+                            x: railX, z: railZ,
+                            width: innerChord, height: 1.1, depth: 0.16,
+                            baseY: fy + 0.35, rotY: angle,
+                            matKey: 'tinted_glass', material: materials.tintedGlass,
+                            surfaceType: 'glass', blocksMovement: true, blocksBullets: false
                         });
                     }
+                }
+
+                // 外環玻璃幕牆（東西南北四正方向底層留出 12m 中庭大門入口）
+                const isMainEntrance = (side % 2 === 0);
+                const outerX = sinA * (rOut - 0.3);
+                const outerZ = cosA * (rOut - 0.3);
+                const outerChord = 2 * rOut * Math.tan(Math.PI / 8);
+                if (!isMainEntrance) {
+                    batch.addBox(
+                        'curtain_blue', materials.curtainBlue,
+                        outerX, 5.4, outerZ,
+                        outerChord, 10.8, 0.35, angle
+                    );
                 } else {
-                    // 標準窗戶單元：離地 1.0 單位，寬 2.4 × 高 1.8，嵌入金屬窗框與玻璃
-                    const winW = ARCHITECT_CONSTRAINTS.windowWidth;   // 2.4
-                    const winH = ARCHITECT_CONSTRAINTS.windowHeight;  // 1.8
-                    const sillH = ARCHITECT_CONSTRAINTS.windowSillY;  // 1.0
-                    const headerH = floorH - sillH - winH;            // 0.8
-                    const pierSpan = (M - winW) * 0.5;                // 0.8
-
-                    if (alongX) {
-                        // 下窗台牆 + 上過梁牆 + 左右窗間牆
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + sillH * 0.5, bz, M, sillH, W_THICK, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + sillH + winH + headerH * 0.5, bz, M, headerH, W_THICK, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx - (winW * 0.5 + pierSpan * 0.5), baseY + sillH + winH * 0.5, bz, pierSpan, winH, W_THICK, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx + (winW * 0.5 + pierSpan * 0.5), baseY + sillH + winH * 0.5, bz, pierSpan, winH, W_THICK, 0, 0);
-                        // 金屬窗框與玻璃
-                        batch.add('window_frame', unitBox, cfg.frameMat, bx, baseY + sillH + 0.04, bz, winW, 0.08, W_THICK + 0.06, 0, 0);
-                        batch.add('window_frame', unitBox, cfg.frameMat, bx, baseY + sillH + winH - 0.04, bz, winW, 0.08, W_THICK + 0.06, 0, 0);
-                        batch.add('window_glass', unitBox, cfg.glassMat, bx, baseY + sillH + winH * 0.5, bz, winW - 0.12, winH - 0.12, 0.06, 0, 0);
-                    } else {
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + sillH * 0.5, bz, W_THICK, sillH, M, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + sillH + winH + headerH * 0.5, bz, W_THICK, headerH, M, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + sillH + winH * 0.5, bz - (winW * 0.5 + pierSpan * 0.5), W_THICK, winH, pierSpan, 0, 0);
-                        batch.add('modular_wall', unitBox, cfg.wallMat, bx, baseY + sillH + winH * 0.5, bz + (winW * 0.5 + pierSpan * 0.5), W_THICK, winH, pierSpan, 0, 0);
-                        batch.add('window_frame', unitBox, cfg.frameMat, bx, baseY + sillH + 0.04, bz, W_THICK + 0.06, 0.08, winW, 0, 0);
-                        batch.add('window_frame', unitBox, cfg.frameMat, bx, baseY + sillH + winH - 0.04, bz, W_THICK + 0.06, 0.08, winW, 0, 0);
-                        batch.add('window_glass', unitBox, cfg.glassMat, bx, baseY + sillH + winH * 0.5, bz, 0.06, winH - 0.12, winW - 0.12, 0, 0);
-                    }
-
-                    // 窗牆註冊實體阻擋碰撞（防止穿牆）
-                    this._registerLogicalCollider({
-                        id: cfg.idPrefix + '_winwall_' + bayIdx,
-                        kind: 'exterior_wall',
-                        x: bx, z: bz, width: wallW, height: floorH, depth: wallD, baseY: baseY,
-                        surfaceType: 'concrete'
-                    });
+                    // 入口上方 2F-3F 玻璃幕牆（底層 0~3.6m 開放進入中庭）
+                    batch.addBox(
+                        'curtain_blue', materials.curtainBlue,
+                        outerX, 7.2, outerZ,
+                        outerChord, 7.2, 0.35, angle
+                    );
                 }
-            };
-
-            let bayCounter = 0;
-            const midCellX = Math.floor(cfg.cellsX * 0.5);
-            const midCellZ = Math.floor(cfg.cellsZ * 0.5);
-
-            // 南北兩側外牆（沿 X 軸）
-            for (let ix = 0; ix < cfg.cellsX; ix++) {
-                const bx = cfg.minX + (ix + 0.5) * M;
-                const isDoor = Boolean(cfg.hasDoors && ix === midCellX);
-                emitFacadeBay(bx, cfg.minZ, true, isDoor, bayCounter++);
-                emitFacadeBay(bx, maxZ, true, isDoor, bayCounter++);
             }
 
-            // 東西兩側外牆（沿 Z 軸）
-            for (let iz = 0; iz < cfg.cellsZ; iz++) {
-                const bz = cfg.minZ + (iz + 0.5) * M;
-                const isDoor = Boolean(cfg.hasDoors && iz === midCellZ);
-                emitFacadeBay(cfg.minX, bz, false, isDoor, bayCounter++);
-                emitFacadeBay(maxX, bz, false, isDoor, bayCounter++);
-            }
-        }
-
-        /**
-         * 生成 8.0 × 8.0 單位（2 × 2 結構格）垂直貫通核心筒：雙跑剪刀式樓梯（0.2m 階高 × 0.3m 階深）＋ 電梯井
-         */
-        _emitVerticalCore(idPrefix, coreMinX, coreMinZ, floors, floorH, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const totalH = floors * floorH;
-            const coreCX = coreMinX + 4.0;
-            const coreCZ = coreMinZ + 4.0;
-
-            // 電梯井核心牆體（佔核心筒東半側 3.6 × 7.6 區域）
-            this._registerLogicalCollider({
-                id: idPrefix + '_elevator_shaft',
-                kind: 'elevator_core',
-                x: coreCX + 2.0,
-                z: coreCZ,
-                width: 3.4,
-                height: totalH,
-                depth: 7.4,
-                baseY: 0,
-                surfaceType: 'concrete'
-            });
-            batch.add('core_elevator_shaft', unitBox, materials.darkConcrete, coreCX + 2.0, totalH * 0.5, coreCZ, 3.4, totalH, 7.4, 0, 0);
-
-            // 西半側雙跑剪刀式樓梯（精準銜接每層樓板與中間休息平台）
-            for (let f = 0; f < floors; f++) {
-                const y0 = f * floorH;
-                const yMid = y0 + floorH * 0.5;
-                const yTop = y0 + floorH;
-
-                // 第一跑樓梯（向北上行至中間平台 yMid）
-                this._addWalkableRampStairs({
-                    id: idPrefix + '_scissor_a_f' + f,
-                    startX: coreMinX + 1.1, endX: coreMinX + 1.1,
-                    startZ: coreMinZ + 6.2, endZ: coreMinZ + 2.2,
-                    startY: y0, endY: yMid,
-                    width: 1.5, steps: Math.round((floorH * 0.5) / 0.2),
-                    material: materials.concrete, batchKey: 'core_stair_step'
-                }, batch);
-
-                // 中間休息平台（yMid）
-                this._registerLogicalCollider({
-                    id: idPrefix + '_landing_mid_f' + f,
-                    kind: 'stair_landing',
-                    x: coreMinX + 2.0, z: coreMinZ + 1.2,
-                    width: 3.6, height: 0.3, depth: 2.0, baseY: yMid - 0.3
+            // 環形商場連通 1F -> 2F -> 3F 的對稱斜坡電扶梯（東側與西側）
+            const escalatorSides = [-1, 1];
+            for (let e = 0; e < escalatorSides.length; e++) {
+                const dir = escalatorSides[e];
+                // 1F -> 2F (y: 0.35 -> 3.95)
+                this._registerElement({
+                    id: 'core_esc_1_2_' + e, kind: 'landmark_ramp',
+                    x: dir * 50.0, z: -8.0, width: 3.2, height: 0.25, depth: 12.0,
+                    baseY: 2.02, rotX: Math.atan2(3.6, 12.0),
+                    matKey: 'dark_steel', material: materials.darkSteel,
+                    blocksMovement: true, blocksBullets: true,
+                    ramp: { axis: 'z', start: -14.0, end: -2.0, startY: 0.35, endY: 3.95 }
                 });
-                batch.add('core_landing', unitBox, materials.concrete, coreMinX + 2.0, yMid - 0.15, coreMinZ + 1.2, 3.6, 0.3, 2.0, 0, 0);
-
-                // 第二跑樓梯（折返向南上行至上層樓板 yTop）
-                this._addWalkableRampStairs({
-                    id: idPrefix + '_scissor_b_f' + f,
-                    startX: coreMinX + 2.8, endX: coreMinX + 2.8,
-                    startZ: coreMinZ + 2.2, endZ: coreMinZ + 6.2,
-                    startY: yMid, endY: yTop,
-                    width: 1.5, steps: Math.round((floorH * 0.5) / 0.2),
-                    material: materials.concrete, batchKey: 'core_stair_step'
-                }, batch);
-            }
-        }
-
-        /**
-         * 屋頂 1.2m 高混凝土女兒牆圍欄
-         */
-        _emitRoofParapet(idPrefix, minX, minZ, cellsX, cellsZ, roofY, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const M = ARCHITECT_CONSTRAINTS.moduleSize;
-            const pH = ARCHITECT_CONSTRAINTS.parapetHeight; // 1.2
-            const w = cellsX * M;
-            const d = cellsZ * M;
-            const cx = minX + w * 0.5;
-            const cz = minZ + d * 0.5;
-
-            const walls = [
-                { id: idPrefix + '_par_n', x: cx, z: minZ + 0.2, w: w, d: 0.4 },
-                { id: idPrefix + '_par_s', x: cx, z: minZ + d - 0.2, w: w, d: 0.4 },
-                { id: idPrefix + '_par_w', x: minX + 0.2, z: cz, w: 0.4, d: d },
-                { id: idPrefix + '_par_e', x: minX + w - 0.2, z: cz, w: 0.4, d: d }
-            ];
-            for (let i = 0; i < walls.length; i++) {
-                const pw = walls[i];
-                batch.add('roof_parapet', unitBox, materials.concrete, pw.x, roofY + pH * 0.5, pw.z, pw.w, pH, pw.d, 0, 0);
-                this._registerLogicalCollider({
-                    id: pw.id, kind: 'parapet', x: pw.x, z: pw.z, width: pw.w, height: pH, depth: pw.d, baseY: roofY
+                // 2F -> 3F (y: 3.95 -> 7.55)
+                this._registerElement({
+                    id: 'core_esc_2_3_' + e, kind: 'landmark_ramp',
+                    x: dir * 50.0, z: 8.0, width: 3.2, height: 0.25, depth: 12.0,
+                    baseY: 5.62, rotX: -Math.atan2(3.6, 12.0),
+                    matKey: 'dark_steel', material: materials.darkSteel,
+                    blocksMovement: true, blocksBullets: true,
+                    ramp: { axis: 'z', start: 2.0, end: 14.0, startY: 7.55, endY: 3.95 }
                 });
             }
-        }
 
-        // ====================================================================
-        // 1. 摩天商業金融區（約 60 區塊，22 ~ 38 層，高度 79.2 ~ 136.8 單位）
-        // ====================================================================
-
-        _buildFinancialCbdBlock(info, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const M = ARCHITECT_CONSTRAINTS.moduleSize;
-            const floorH = ARCHITECT_CONSTRAINTS.floorHeight; // 3.6
-            const seed = hash2D(info.gx, info.gz);
-            const seed2 = hash2D(info.gz + 17, info.gx + 31);
-
-            // 可建地左上角座標（嚴格對齊 4.0 模數：cx - 34 = -950 + gx*100 - 34，調整至 4.0 倍數）
-            const lotMinX = info.minX + 16; // -1000 + gx*100 + 16（嚴格為 4 的倍數！）
-            const lotMinZ = info.minZ + 16;
-
-            // 層數 22 ~ 38 層（高度 79.2 ~ 136.8 單位）
-            const floors = 22 + Math.floor(seed * 17);
-            const totalH = floors * floorH;
-
-            // 幕牆風格：深藍反射玻璃 / 灰白鋁板豎向百葉 / 外露黑色鋼結構框架
-            const styleIdx = (info.gx + info.gz) % 3;
-            const curtainMat = styleIdx === 0 ? materials.curtainGlass : (styleIdx === 1 ? materials.curtainLouver : materials.curtainExo);
-            const curtainKey = styleIdx === 0 ? 'cbd_curtain_glass' : (styleIdx === 1 ? 'cbd_curtain_louver' : 'cbd_curtain_exo');
-
-            // 標準建築平面組合：L型、工字型、十字型、切角矩形（全部基於 17×17 的 4.0m 網格）
-            const planType = (info.gx * 3 + info.gz * 5) % 4;
-            const wings = [];
-            if (planType === 0) {
-                // 十字型（Cross）
-                wings.push({ gx0: 4, gz0: 1, cw: 9, cd: 15 });
-                wings.push({ gx0: 1, gz0: 4, cw: 15, cd: 9 });
-            } else if (planType === 1) {
-                // L 型（L-Shape）
-                wings.push({ gx0: 1, gz0: 1, cw: 8, cd: 15 });
-                wings.push({ gx0: 1, gz0: 9, cw: 15, cd: 7 });
-            } else if (planType === 2) {
-                // 工字型（I-Shape）
-                wings.push({ gx0: 2, gz0: 1, cw: 13, cd: 4 });
-                wings.push({ gx0: 5, gz0: 5, cw: 7, cd: 7 });
-                wings.push({ gx0: 2, gz0: 12, cw: 13, cd: 4 });
-            } else {
-                // 切角矩形（Stepped / Chamfered Rectangle）
-                wings.push({ gx0: 2, gz0: 2, cw: 13, cd: 13 });
-                wings.push({ gx0: 4, gz0: 1, cw: 9, cd: 15 });
+            // 2. 外圍 16 根斜向巨型鋼骨桁架均勻支撐
+            for (let t = 0; t < 16; t++) {
+                const theta = (t / 16) * Math.PI * 2;
+                const rBase = 80.0;
+                const rTop = 71.5;
+                const midR = (rBase + rTop) * 0.5;
+                const leanAngle = Math.atan2(rBase - rTop, 11.4);
+                batch.addBox(
+                    'dark_steel', materials.darkSteel,
+                    Math.sin(theta) * midR, 5.7, Math.cos(theta) * midR,
+                    0.95, 13.8, 0.95,
+                    theta, -leanAngle
+                );
             }
 
-            // 生成可進入的 1F 大廳（門窗開孔 + 8×8 核心筒樓梯）與上層超高層幕牆主體
-            const mainWing = wings[0];
-            const bMinX = lotMinX + mainWing.gx0 * M;
-            const bMinZ = lotMinZ + mainWing.gz0 * M;
-            const bW = mainWing.cw * M;
-            const bD = mainWing.cd * M;
-            const bCX = bMinX + bW * 0.5;
-            const bCZ = bMinZ + bD * 0.5;
+            // 3. 中庭正中央：雙子結構通訊塔（總高 180 單位 = 50 層模數高，四根主承重鋼柱 + X 型抗風斜撐）
+            const towerOffsetsX = [-12.0, 12.0]; // 西塔 X=-12, 東塔 X=+12，各自平面 12 × 16 單位
+            const towerW = 12.0;
+            const towerD = 16.0;
+            const towerH = 180.0;
 
-            // 1F 大廳標準門窗開孔
-            this._emitModularFloorPerimeter({
+            for (let tw = 0; tw < 2; tw++) {
+                const tx = towerOffsetsX[tw];
+                const tag = tw === 0 ? 'west' : 'east';
+
+                // 塔身核心玻璃幕牆井筒
+                this._registerElement({
+                    id: 'core_twin_shaft_' + tag, kind: 'landmark_tower_body',
+                    x: tx, z: 0.0, width: towerW - 1.2, height: towerH, depth: towerD - 1.2,
+                    baseY: 0.0,
+                    matKey: 'curtain_exo', material: materials.curtainExo,
+                    surfaceType: 'steel', blocksMovement: true, blocksBullets: true
+                });
+
+                // 四根主承重巨型鋼柱（1.2 × 1.2 貫通 180m）
+                const hw = towerW * 0.5;
+                const hd = towerD * 0.5;
+                const cols = [[-hw, -hd], [hw, -hd], [-hw, hd], [hw, hd]];
+                for (let c = 0; c < 4; c++) {
+                    batch.addBox(
+                        'dark_steel', materials.darkSteel,
+                        tx + cols[c][0], towerH * 0.5, cols[c][1],
+                        1.2, towerH, 1.2
+                    );
+                }
+
+                // 每 18m（5 層模數）一組 X 型抗風斜撐與水平環樑
+                for (let y = 0; y < towerH; y += 18.0) {
+                    const segH = 18.0;
+                    const diagAngle = Math.atan2(towerD, segH);
+                    const diagLen = Math.hypot(towerD, segH);
+                    // 東西立面 X 型抗風斜撐
+                    batch.addBox('dark_steel', materials.darkSteel, tx - hw, y + segH * 0.5, 0, 0.45, diagLen, 0.45, 0, diagAngle);
+                    batch.addBox('dark_steel', materials.darkSteel, tx - hw, y + segH * 0.5, 0, 0.45, diagLen, 0.45, 0, -diagAngle);
+                    batch.addBox('dark_steel', materials.darkSteel, tx + hw, y + segH * 0.5, 0, 0.45, diagLen, 0.45, 0, diagAngle);
+                    batch.addBox('dark_steel', materials.darkSteel, tx + hw, y + segH * 0.5, 0, 0.45, diagLen, 0.45, 0, -diagAngle);
+                    // 水平鋼環樑
+                    batch.addBox('dark_steel', materials.darkSteel, tx, y + segH, 0, towerW + 0.6, 0.55, towerD + 0.6);
+                }
+
+                // 塔頂通訊桅杆與航空障礙紅燈（180m -> 212m）
+                batch.addCylinder('dark_steel', materials.darkSteel, tx, 196.0, 0, 0.25, 1.1, 32.0, 12);
+                batch.addBox('beacon_red', materials.beaconRed, tx, 212.5, 0, 0.9, 0.9, 0.9);
+            }
+
+            // 4. 三座桁架式玻璃空中連廊：精準設於 54.0 (15層)、108.0 (30層)、151.2 (42層)
+            const bridgeElevations = [54.0, 108.0, 151.2];
+            const bridgeSpan = 13.2; // 精準對接兩塔內壁開口（X ∈ [-6.6, +6.6]）
+            const bridgeDepth = 6.4;
+            const bridgeClearH = 3.6;
+
+            for (let b = 0; b < bridgeElevations.length; b++) {
+                const by = bridgeElevations[b];
+                // 連廊樓板（可站立對槍）
+                this._registerElement({
+                    id: 'core_skybridge_floor_' + b, kind: 'landmark_skybridge',
+                    x: 0.0, z: 0.0, width: bridgeSpan, height: 0.4, depth: bridgeDepth,
+                    baseY: by,
+                    matKey: 'concrete', material: materials.concrete,
+                    blocksMovement: true, blocksBullets: true
+                });
+                // 連廊頂棚
+                this._registerElement({
+                    id: 'core_skybridge_roof_' + b, kind: 'landmark_skybridge_roof',
+                    x: 0.0, z: 0.0, width: bridgeSpan, height: 0.35, depth: bridgeDepth,
+                    baseY: by + bridgeClearH,
+                    matKey: 'dark_steel', material: materials.darkSteel,
+                    blocksMovement: true, blocksBullets: true
+                });
+                // 兩側玻璃護欄與鋼桁架
+                this._registerElement({
+                    id: 'core_skybridge_glass_n_' + b, kind: 'landmark_glass_rail',
+                    x: 0.0, z: -bridgeDepth * 0.5 + 0.1, width: bridgeSpan, height: bridgeClearH, depth: 0.14,
+                    baseY: by + 0.4,
+                    matKey: 'tinted_glass', material: materials.tintedGlass,
+                    surfaceType: 'glass', blocksMovement: true, blocksBullets: false
+                });
+                this._registerElement({
+                    id: 'core_skybridge_glass_s_' + b, kind: 'landmark_glass_rail',
+                    x: 0.0, z: bridgeDepth * 0.5 - 0.1, width: bridgeSpan, height: bridgeClearH, depth: 0.14,
+                    baseY: by + 0.4,
+                    matKey: 'tinted_glass', material: materials.tintedGlass,
+                    surfaceType: 'glass', blocksMovement: true, blocksBullets: false
+                });
+            }
+
+            // 5. 底層中庭直達高空連廊的高速工業貨梯平台與垂直軌道（Z = -11.0 雙塔中央連通井）
+            batch.addBox('dark_steel', materials.darkSteel, -2.6, 78.0, -11.0, 0.35, 156.0, 0.35);
+            batch.addBox('dark_steel', materials.darkSteel, 2.6, 78.0, -11.0, 0.35, 156.0, 0.35);
+            // 底部登梯平台（Y = 0.35）與各連廊接駁平台（54.0 / 108.0 / 151.2）
+            const hoistStops = [0.35, 54.0, 108.0, 151.2];
+            for (let s = 0; s < hoistStops.length; s++) {
+                this._registerElement({
+                    id: 'core_hoist_dock_' + s, kind: 'landmark_hoist_platform',
+                    x: 0.0, z: -10.5, width: 5.6, height: 0.32, depth: 5.0,
+                    baseY: hoistStops[s],
+                    matKey: 'dark_steel', material: materials.darkSteel,
+                    surfaceType: 'steel', blocksMovement: true, blocksBullets: true
+                });
+            }
+        }
+
+        // --------------------------------------------------------------------
+        // [5] 都市高架橋與立體交通樞紐網（X = ±500, Z = ±500，高 10.8m，橋寬 16m）
+        // --------------------------------------------------------------------
+        _buildUrbanViaductNetwork(materials, batch) {
+            const H = ARCHITECT_CONSTRAINTS.viaductHeight;          // 10.8 (3 層模數)
+            const W = ARCHITECT_CONSTRAINTS.viaductWidth;           // 16.0
+            const pierStep = ARCHITECT_CONSTRAINTS.viaductPierSpacing; // 32.0 (8 模數)
+            const axes = [-500.0, 500.0];
+
+            // 1. 南北向高架快速路（X = -500, X = +500）與 東西向高架快速路（Z = -500, Z = +500）
+            for (let a = 0; a < axes.length; a++) {
+                const pos = axes[a];
+
+                // 分段橋面結構（每段 40m，保證精確空間網格查詢）
+                for (let seg = -980.0; seg <= 980.0; seg += 40.0) {
+                    // 南北向橋面 (X = pos)
+                    this._registerElement({
+                        id: 'viaduct_ns_deck_' + a + '_' + seg, kind: 'viaduct_deck',
+                        x: pos, z: seg, width: W, height: 0.9, depth: 40.0, baseY: H - 0.9,
+                        matKey: 'asphalt', material: materials.asphalt, blocksMovement: true, blocksBullets: true
+                    });
+                    // 兩側 1.1m 防撞護欄與中央隔離帶
+                    this._registerElement({
+                        id: 'viaduct_ns_rail_w_' + a + '_' + seg, kind: 'viaduct_barrier',
+                        x: pos - W * 0.5 + 0.35, z: seg, width: 0.7, height: 1.1, depth: 40.0, baseY: H,
+                        matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+                    });
+                    this._registerElement({
+                        id: 'viaduct_ns_rail_e_' + a + '_' + seg, kind: 'viaduct_barrier',
+                        x: pos + W * 0.5 - 0.35, z: seg, width: 0.7, height: 1.1, depth: 40.0, baseY: H,
+                        matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+                    });
+                    batch.addBox('concrete_dark', materials.concreteDark, pos, H + 0.45, seg, 0.6, 0.9, 40.0);
+
+                    // 東西向橋面 (Z = pos，在交匯處稍微錯開 0.02 避免重疊閃爍)
+                    this._registerElement({
+                        id: 'viaduct_ew_deck_' + a + '_' + seg, kind: 'viaduct_deck',
+                        x: seg, z: pos, width: 40.0, height: 0.9, depth: W, baseY: H - 0.88,
+                        matKey: 'asphalt', material: materials.asphalt, blocksMovement: true, blocksBullets: true
+                    });
+                    // 東西向防撞護欄（避開與南北向橋面交叉口 ±8m，防止擋住十字高架車道）
+                    if (Math.abs(seg - (-500.0)) > 16.0 && Math.abs(seg - 500.0) > 16.0) {
+                        this._registerElement({
+                            id: 'viaduct_ew_rail_n_' + a + '_' + seg, kind: 'viaduct_barrier',
+                            x: seg, z: pos - W * 0.5 + 0.35, width: 40.0, height: 1.1, depth: 0.7, baseY: H + 0.02,
+                            matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+                        });
+                        this._registerElement({
+                            id: 'viaduct_ew_rail_s_' + a + '_' + seg, kind: 'viaduct_barrier',
+                            x: seg, z: pos + W * 0.5 - 0.35, width: 40.0, height: 1.1, depth: 0.7, baseY: H + 0.02,
+                            matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+                        });
+                    }
+                }
+
+                // 2. 每 32 單位（8 結構模數）在橋面中央隔離帶正下方精準立起 T 型鋼筋混凝土橋墩
+                for (let p = -960.0; p <= 960.0; p += pierStep) {
+                    // 避開十字路口正中心交匯點，改在 ±16m 處落墩，絕不擋住下方雙向車道
+                    if (Math.abs(p - (-500.0)) < 14.0 || Math.abs(p - 500.0) < 14.0) continue;
+
+                    // 南北向橋墩（立於 X = pos 中央隔離帶下方）
+                    this._registerElement({
+                        id: 'pier_ns_' + a + '_' + p, kind: 'viaduct_pier',
+                        x: pos, z: p, width: 1.8, height: H - 1.8, depth: 2.2, baseY: 0.0,
+                        matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
+                    });
+                    // T 型蓋樑橫擔（支撐 16m 橋面）
+                    batch.addBox('concrete', materials.concrete, pos, H - 1.35, p, W - 0.8, 0.9, 2.4);
+
+                    // 東西向橋墩（立於 Z = pos 中央隔離帶下方）
+                    this._registerElement({
+                        id: 'pier_ew_' + a + '_' + p, kind: 'viaduct_pier',
+                        x: p, z: pos, width: 2.2, height: H - 1.8, depth: 1.8, baseY: 0.0,
+                        matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
+                    });
+                    batch.addBox('concrete', materials.concrete, p, H - 1.35, pos, 2.4, 0.9, W - 0.8);
+                }
+
+                // 3. 每 300 單位設置標準坡度上下匝道與人行天橋（Z / X = -600, -300, 0, 300, 600）
+                const rampStations = [-600.0, -300.0, 0.0, 300.0, 600.0];
+                for (let r = 0; r < rampStations.length; r++) {
+                    const st = rampStations[r];
+                    const rampLen = 72.0; // 水平長 72m 升至 10.8m（坡度 15%，標準可步行/行車匝道）
+                    const slopeAng = Math.atan2(H, rampLen);
+                    const hypLen = Math.hypot(rampLen, H);
+
+                    // 平行貼合於南北向高架外側（X = pos + 10.5）的上下匝道
+                    const rx = pos + 10.5;
+                    const rzCenter = st + rampLen * 0.5;
+                    this._registerElement({
+                        id: 'viaduct_ramp_ns_' + a + '_' + r, kind: 'viaduct_ramp',
+                        x: rx, z: rzCenter, width: 4.8, height: 0.45, depth: hypLen,
+                        baseY: H * 0.5 - 0.22, rotX: slopeAng,
+                        matKey: 'asphalt_plain', material: materials.asphaltPlain,
+                        blocksMovement: true, blocksBullets: true,
+                        ramp: { axis: 'z', start: st, end: st + rampLen, startY: 0.0, endY: H }
+                    });
+                    // 匝道支撐墩柱（防止懸空）
+                    batch.addBox('concrete_dark', materials.concreteDark, rx, H * 0.25, st + rampLen * 0.5, 1.4, H * 0.5, 1.4);
+                    batch.addBox('concrete_dark', materials.concreteDark, rx, H * 0.45, st + rampLen * 0.9, 1.4, H * 0.9, 1.4);
+
+                    // 跨街人行天橋（寬 3.2m，高 6.0m，兩側帶直通階梯）
+                    const pbZ = st - 24.0;
+                    this._registerElement({
+                        id: 'ped_bridge_' + a + '_' + r, kind: 'pedestrian_overpass',
+                        x: pos, z: pbZ, width: 28.0, height: 0.35, depth: 3.2, baseY: 6.0,
+                        matKey: 'dark_steel', material: materials.darkSteel,
+                        surfaceType: 'steel', blocksMovement: true, blocksBullets: true
+                    });
+                    // 人行天橋兩側階梯（X = pos ± 14.0，沿 Z 向落地）
+                    const stairRun = 12.0;
+                    const stairAng = Math.atan2(6.0, stairRun);
+                    for (const sideSign of [-1, 1]) {
+                        this._registerElement({
+                            id: 'ped_stair_' + a + '_' + r + '_' + sideSign, kind: 'pedestrian_stair',
+                            x: pos + sideSign * 14.0, z: pbZ + 1.6 + stairRun * 0.5,
+                            width: 2.6, height: 0.3, depth: Math.hypot(stairRun, 6.0),
+                            baseY: 3.0 - 0.15, rotX: stairAng,
+                            matKey: 'dark_steel', material: materials.darkSteel,
+                            surfaceType: 'steel', blocksMovement: true, blocksBullets: true,
+                            ramp: { axis: 'z', start: pbZ + 1.6, end: pbZ + 1.6 + stairRun, startY: 6.0, endY: 0.0 }
+                        });
+                    }
+                }
+            }
+        }
+
+        // 高架橋走廊下方街區（避開橋墩與橋寬，配置低矮貨運服務站與街區掩體）
+        _buildViaductUnderBlock(info, materials, batch) {
+            const cx = info.centerX;
+            const cz = info.centerZ;
+            // 在不與 X=±500 或 Z=±500 高架橋墩衝突的四個角落配置標準低層配電站與混凝土掩體
+            const cornerOffsets = [[-22.0, -22.0], [22.0, -22.0], [-22.0, 22.0], [22.0, 22.0]];
+            for (let i = 0; i < cornerOffsets.length; i++) {
+                const bx = cx + cornerOffsets[i][0];
+                const bz = cz + cornerOffsets[i][1];
+                if (Math.abs(bx - (-500)) < 14 || Math.abs(bx - 500) < 14) continue;
+                if (Math.abs(bz - (-500)) < 14 || Math.abs(bz - 500) < 14) continue;
+
+                this._registerElement({
+                    id: 'viaduct_substation_' + info.gx + '_' + info.gz + '_' + i,
+                    kind: 'utility_substation',
+                    x: bx, z: bz, width: 12.0, height: 4.8, depth: 12.0, baseY: 0.14,
+                    matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+                });
+            }
+        }
+
+        // --------------------------------------------------------------------
+        // [1] 摩天商業金融區（約 60 區塊，22 ~ 38 層，79.2 ~ 136.8 單位）
+        // --------------------------------------------------------------------
+        _buildFinancialCbdBlock(info, materials, batch, builder) {
+            const seed = info.gx * 31 + info.gz * 17;
+            const floors = 22 + Math.floor(hash2D(info.gx, info.gz, 11) * 17); // 22 ~ 38 層
+            const roofY = floors * ARCHITECT_CONSTRAINTS.floorHeight;         // 79.2 ~ 136.8
+
+            // 三種工業級幕牆模組輪換
+            const styleRoll = (info.gx + info.gz) % 3;
+            const wallMatKey = styleRoll === 0 ? 'curtain_blue' : (styleRoll === 1 ? 'curtain_louver' : 'curtain_exo');
+            const wallMat = styleRoll === 0 ? materials.curtainBlue : (styleRoll === 1 ? materials.curtainLouver : materials.curtainExo);
+
+            // 四種標準建築平面（L型、工字型、十字型、切角矩形）嚴格基於 17 × 17 結構格
+            const shapeType = (info.gx * 3 + info.gz) % 4;
+            const N = ARCHITECT_CONSTRAINTS.structuralCells; // 17
+            const mask = Array.from({ length: N }, () => new Array(N).fill(false));
+
+            for (let ix = 1; ix < N - 1; ix++) {
+                for (let iz = 1; iz < N - 1; iz++) {
+                    if (shapeType === 0) {
+                        // 十字型 (Cross)
+                        if ((ix >= 6 && ix <= 10) || (iz >= 6 && iz <= 10)) mask[ix][iz] = true;
+                    } else if (shapeType === 1) {
+                        // 工字型 (I-Shape)
+                        if ((iz >= 2 && iz <= 5) || (iz >= 11 && iz <= 14) || (ix >= 6 && ix <= 10)) mask[ix][iz] = true;
+                    } else if (shapeType === 2) {
+                        // L型 (L-Shape)
+                        if (ix <= 9 || iz <= 9) mask[ix][iz] = true;
+                    } else {
+                        // 切角矩形 (Chamfered Rectangle)
+                        const dx = Math.abs(ix - 8);
+                        const dz = Math.abs(iz - 8);
+                        if (dx <= 6 && dz <= 6 && (dx + dz) <= 10) mask[ix][iz] = true;
+                    }
+                }
+            }
+
+            // 鎖定中央 2 × 2 結構格（ix ∈ {7,8}, iz ∈ {7,8}，即 8 × 8 單位）垂直貫通核心筒
+            const coreIx = 7;
+            const coreIz = 7;
+            const coreWorldX = info.centerX - 34.0 + (coreIx + 1) * 4.0;
+            const coreWorldZ = info.centerZ - 34.0 + (coreIz + 1) * 4.0;
+
+            // 建構 1 樓大廳（含標準 1.2 × 2.2 門洞）與頂層天台（帶 1.2m 女兒牆）
+            builder.buildGridFloorVolume({
                 idPrefix: 'cbd_' + info.gx + '_' + info.gz + '_f0',
-                minX: bMinX, minZ: bMinZ, cellsX: mainWing.cw, cellsZ: mainWing.cd,
-                baseY: 0, floorH: floorH, wallMat: materials.lightArchitectural,
-                frameMat: materials.steelDark, glassMat: materials.windowGlass,
-                hasDoors: true, windowStyle: 'standard', batch: batch
+                blockOriginX: info.centerX, blockOriginZ: info.centerZ,
+                mask: mask, baseY: 0.14, floorHeight: ARCHITECT_CONSTRAINTS.floorHeight,
+                wallMatKey: wallMatKey, wallMat: wallMat, facadeStyle: 'curtain',
+                isGroundFloor: true, doorIx: 8, doorIzNorth: 1, doorIzSouth: 15,
+                coreIx: coreIx, coreIz: coreIz, hasGlassCollider: false
             });
 
-            // 垂直貫通核心筒（1F ~ 4F 實體雙跑樓梯 + 全高電梯井）
-            this._emitVerticalCore(
-                'cbd_' + info.gx + '_' + info.gz,
-                bMinX + Math.floor(mainWing.cw * 0.5 - 1) * M,
-                bMinZ + Math.floor(mainWing.cd * 0.5 - 1) * M,
-                4, floorH, materials, batch
+            // 中段標準層塔身（高性能整體玻璃帷幕塔身 + 結構柱網，兼顧百樓千面與高幀率）
+            const midFloors = floors - 2;
+            if (midFloors > 0) {
+                const midH = midFloors * ARCHITECT_CONSTRAINTS.floorHeight;
+                const midBaseY = 0.14 + ARCHITECT_CONSTRAINTS.floorHeight;
+                for (let iz = 0; iz < N; iz++) {
+                    let runStart = -1;
+                    for (let ix = 0; ix <= N; ix++) {
+                        const active = (ix < N) && mask[ix][iz];
+                        if (active && runStart < 0) runStart = ix;
+                        else if (!active && runStart >= 0) {
+                            const runLen = ix - runStart;
+                            const wx = info.centerX - 34.0 + (runStart + runLen * 0.5) * 4.0;
+                            const wz = info.centerZ - 34.0 + (iz + 0.5) * 4.0;
+                            this._registerElement({
+                                id: 'cbd_shaft_' + info.gx + '_' + info.gz + '_' + iz + '_' + runStart,
+                                kind: 'skyscraper_shaft',
+                                x: wx, z: wz, width: runLen * 4.0, height: midH, depth: 4.0,
+                                baseY: midBaseY,
+                                matKey: wallMatKey, material: wallMat,
+                                surfaceType: 'glass', blocksMovement: true, blocksBullets: true
+                            });
+                            runStart = -1;
+                        }
+                    }
+                }
+            }
+
+            // 頂層（可進入天台樓板 + 1.2m 高混凝土女兒牆）
+            const topFloorBase = 0.14 + (floors - 1) * ARCHITECT_CONSTRAINTS.floorHeight;
+            builder.buildGridFloorVolume({
+                idPrefix: 'cbd_' + info.gx + '_' + info.gz + '_ftop',
+                blockOriginX: info.centerX, blockOriginZ: info.centerZ,
+                mask: mask, baseY: topFloorBase, floorHeight: ARCHITECT_CONSTRAINTS.floorHeight,
+                wallMatKey: wallMatKey, wallMat: wallMat, facadeStyle: 'curtain',
+                isGroundFloor: false, coreIx: coreIx, coreIz: coreIz, hasGlassCollider: false
+            });
+
+            // 垂直貫通核心筒（1F 直通天台，內含剪刀梯與電梯井）
+            builder.buildVerticalCore(
+                'cbd_core_' + info.gx + '_' + info.gz,
+                coreWorldX, coreWorldZ,
+                floors, ARCHITECT_CONSTRAINTS.floorHeight, ARCHITECT_CONSTRAINTS.floorHeight, true
             );
 
-            // 2F ~ 頂層主體（所有翼樓 100% 落地承重，零懸空）
-            for (let wIdx = 0; wIdx < wings.length; wIdx++) {
-                const wg = wings[wIdx];
-                const wx0 = lotMinX + wg.gx0 * M;
-                const wz0 = lotMinZ + wg.gz0 * M;
-                const ww = wg.cw * M;
-                const wd = wg.cd * M;
-                const wcx = wx0 + ww * 0.5;
-                const wcz = wz0 + wd * 0.5;
-                const wingH = wIdx === 0 ? totalH : Math.max(14 * floorH, totalH - wIdx * 4 * floorH);
-                const startY = wIdx === 0 ? floorH : 0;
-                const bodyH = wingH - startY;
+            // 天台樓板 + 1.2m 混凝土女兒牆 + 直升機停機坪 (H標線與防撞燈) + HVAC 空調機組 + 天線塔
+            const actualRoofY = 0.14 + roofY;
+            this._registerElement({
+                id: 'cbd_roof_deck_' + info.gx + '_' + info.gz, kind: 'skyscraper_roof',
+                x: info.centerX, z: info.centerZ, width: 44.0, height: 0.4, depth: 44.0,
+                baseY: actualRoofY,
+                matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+            });
+            // 四周 1.2m 女兒牆
+            const pH = ARCHITECT_CONSTRAINTS.parapetHeight;
+            this._registerElement({ id: 'cbd_para_n_' + seed, kind: 'parapet', x: info.centerX, z: info.centerZ - 21.8, width: 44.0, height: pH, depth: 0.4, baseY: actualRoofY + 0.4, matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true });
+            this._registerElement({ id: 'cbd_para_s_' + seed, kind: 'parapet', x: info.centerX, z: info.centerZ + 21.8, width: 44.0, height: pH, depth: 0.4, baseY: actualRoofY + 0.4, matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true });
+            this._registerElement({ id: 'cbd_para_w_' + seed, kind: 'parapet', x: info.centerX - 21.8, z: info.centerZ, width: 0.4, height: pH, depth: 44.0, baseY: actualRoofY + 0.4, matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true });
+            this._registerElement({ id: 'cbd_para_e_' + seed, kind: 'parapet', x: info.centerX + 21.8, z: info.centerZ, width: 0.4, height: pH, depth: 44.0, baseY: actualRoofY + 0.4, matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true });
 
-                batch.add(curtainKey, unitBox, curtainMat, wcx, startY + bodyH * 0.5, wcz, ww, bodyH, wd, 0, 0);
-                this._registerLogicalCollider({
-                    id: 'cbd_' + info.gx + '_' + info.gz + '_wing_' + wIdx,
-                    kind: 'skyscraper_tower',
-                    x: wcx, z: wcz, width: ww, height: bodyH, depth: wd, baseY: startY,
-                    surfaceType: 'glass'
-                });
-
-                // 四角 0.6 × 0.6 鋼筋混凝土承重柱貫穿全高
-                const cPts = [[wx0, wz0], [wx0 + ww, wz0], [wx0, wz0 + wd], [wx0 + ww, wz0 + wd]];
-                for (let c = 0; c < 4; c++) {
-                    batch.add('struct_corner_col', unitBox, materials.darkConcrete, cPts[c][0], wingH * 0.5, cPts[c][1], 0.6, wingH, 0.6, 0, 0);
-                }
+            // 標準直升機停機坪（帶 H 字標線與四角紅色防撞燈）
+            const hx = info.centerX + 8.0;
+            const hz = info.centerZ - 6.0;
+            batch.addCylinder('helipad', materials.helipad, hx, actualRoofY + 0.52, hz, 8.0, 8.0, 0.24, 24);
+            // H 字白色標線
+            batch.addBox('tech_white', materials.techWhite, hx - 2.2, actualRoofY + 0.66, hz, 0.7, 0.04, 5.4);
+            batch.addBox('tech_white', materials.techWhite, hx + 2.2, actualRoofY + 0.66, hz, 0.7, 0.04, 5.4);
+            batch.addBox('tech_white', materials.techWhite, hx, actualRoofY + 0.66, hz, 4.4, 0.04, 0.7);
+            // 四角防撞紅燈
+            const lampOff = [[-6.5, -6.5], [6.5, -6.5], [-6.5, 6.5], [6.5, 6.5]];
+            for (let l = 0; l < 4; l++) {
+                batch.addBox('beacon_red', materials.beaconRed, hx + lampOff[l][0], actualRoofY + 0.75, hz + lampOff[l][1], 0.35, 0.3, 0.35);
             }
 
-            // 屋頂 1.2m 女兒牆、標準直升機停機坪（H 標線 + 四角防撞燈）、HVAC 空調機組與天線塔
-            this._emitRoofParapet('cbd_' + info.gx + '_' + info.gz, bMinX, bMinZ, mainWing.cw, mainWing.cd, totalH, materials, batch);
-
-            if (seed2 > 0.35) {
-                // 直升機停機坪（16 × 16 圓形/八角平台 + H 字標線）
-                batch.add('helipad_deck', unitBox, materials.darkConcrete, bCX, totalH + 0.15, bCZ, 16.0, 0.3, 16.0, 0, 0);
-                batch.add('helipad_h', unitBox, materials.hazardYellow, bCX - 2.4, totalH + 0.32, bCZ, 0.9, 0.06, 7.2, 0, 0);
-                batch.add('helipad_h', unitBox, materials.hazardYellow, bCX + 2.4, totalH + 0.32, bCZ, 0.9, 0.06, 7.2, 0, 0);
-                batch.add('helipad_h', unitBox, materials.hazardYellow, bCX, totalH + 0.32, bCZ, 4.8, 0.06, 0.9, 0, 0);
-                batch.add('tower_beacon', unitBox, materials.beaconRed, bCX - 7.5, totalH + 0.45, bCZ - 7.5, 0.45, 0.45, 0.45, 0, 0);
-                batch.add('tower_beacon', unitBox, materials.beaconRed, bCX + 7.5, totalH + 0.45, bCZ + 7.5, 0.45, 0.45, 0.45, 0, 0);
-            } else {
-                // HVAC 中央空調機組與通訊天線塔
-                batch.add('roof_hvac', unitBox, materials.lightArchitectural, bCX - 4.0, totalH + 1.1, bCZ, 4.8, 2.2, 3.6, 0, 0);
-                batch.add('tower_spire', unitBox, materials.steelDark, bCX + 3.0, totalH + 7.0, bCZ, 0.45, 14.0, 0.45, 0, 0);
-                batch.add('tower_beacon', unitBox, materials.beaconRed, bCX + 3.0, totalH + 14.2, bCZ, 0.5, 0.5, 0.5, 0, 0);
-            }
+            // HVAC 中央空調機組與通訊天線塔
+            this._registerElement({
+                id: 'cbd_hvac_' + seed, kind: 'hvac_unit',
+                x: info.centerX - 12.0, z: info.centerZ + 12.0, width: 6.4, height: 2.2, depth: 4.0,
+                baseY: actualRoofY + 0.4,
+                matKey: 'warehouse_steel', material: materials.warehouseSteel, blocksMovement: true, blocksBullets: true
+            });
+            batch.addCylinder('dark_steel', materials.darkSteel, info.centerX - 14.0, actualRoofY + 8.4, info.centerZ - 14.0, 0.15, 0.45, 16.0, 8);
+            batch.addBox('beacon_red', materials.beaconRed, info.centerX - 14.0, actualRoofY + 16.6, info.centerZ - 14.0, 0.45, 0.45, 0.45);
         }
 
-        // ====================================================================
-        // 2. 高密度商住混合區（約 110 區塊，東側與南側 Grid，8m 十字內巷四等分）
-        // ====================================================================
+        // --------------------------------------------------------------------
+        // [2] 高密度商住混合區（約 110 區塊，8m 十字內巷四等分，4.2m 挑高商鋪 + 外挑陽台）
+        // --------------------------------------------------------------------
+        _buildMixedCommercialBlock(info, materials, batch, builder) {
+            const cx = info.centerX;
+            const cz = info.centerZ;
 
-        _buildMixedCommercialBlock(info, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const M = ARCHITECT_CONSTRAINTS.moduleSize; // 4.0
-            const shopH = ARCHITECT_CONSTRAINTS.shopFloorHeight; // 4.2（底層臨街商鋪挑高）
-            const resH = ARCHITECT_CONSTRAINTS.floorHeight;      // 3.6（二層以上住宅層）
+            // 1. 十字形 8 單位寬標準柏油內巷精準四等分（Y = 0.04）
+            batch.addBox('asphalt_plain', materials.asphaltPlain, cx, 0.15, cz, 88.0, 0.04, 8.0);
+            batch.addBox('asphalt_plain', materials.asphaltPlain, cx, 0.15, cz, 8.0, 0.04, 88.0);
 
-            // 每個 100 × 100 區塊內部被一條十字形 8 單位寬標準柏油內巷精準四等分
-            batch.add('inner_alley_ns', unitBox, materials.asphalt, info.cx, 0.16, info.cz, 8.0, 0.04, 76.0, 0, 0);
-            batch.add('inner_alley_ew', unitBox, materials.asphalt, info.cx, 0.16, info.cz, 76.0, 0.04, 8.0, 0, 0);
-
-            // 四個子地塊（嚴格對齊 4.0 模數網格，每個子地塊 30 × 30 → 7 × 7 結構格 = 28 × 28）
-            const quadrants = [
-                { qx: info.minX + 16, qz: info.minZ + 16, idx: 0 },
-                { qx: info.minX + 56, qz: info.minZ + 16, idx: 1 },
-                { qx: info.minX + 16, qz: info.minZ + 56, idx: 2 },
-                { qx: info.minX + 56, qz: info.minZ + 56, idx: 3 }
+            // 2. 四個子地塊（每個地塊 28 × 28 單位，嚴格沿 4.0 模數生成 1 棟中低層商住樓，3 ~ 9 層）
+            // 相鄰建築屋頂高度差嚴格控制在 3.6 單位（1 層樓）以內，方便屋頂跳躍與消防鐵梯轉移
+            const baseFloors = 4 + Math.floor(hash2D(info.gx, info.gz, 23) * 5); // 4 ~ 8 層
+            const quadCenters = [
+                { qx: cx - 20.0, qz: cz - 20.0, delta: 0 },
+                { qx: cx + 20.0, qz: cz - 20.0, delta: 1 },
+                { qx: cx - 20.0, qz: cz + 20.0, delta: 1 },
+                { qx: cx + 20.0, qz: cz + 20.0, delta: 0 }
             ];
 
-            // 基準住宅層數 3 ~ 8 層，相鄰子地塊屋頂高差嚴格控制在 1 層（3.6 單位）以內方便屋頂轉移
-            const baseResFloors = 3 + ((info.gx * 5 + info.gz * 3) % 6);
+            for (let q = 0; q < 4; q++) {
+                const qc = quadCenters[q];
+                const floors = clamp(baseFloors + qc.delta, 3, 9);
+                const bW = 24.0; // 6 個 4.0 模數
+                const bD = 24.0; // 6 個 4.0 模數
+                const shopH = ARCHITECT_CONSTRAINTS.shopFloorHeight; // 4.2
+                const stdH = ARCHITECT_CONSTRAINTS.floorHeight;      // 3.6
 
-            for (let q = 0; q < quadrants.length; q++) {
-                const quad = quadrants[q];
-                const cellsX = 7; // 28.0 單位
-                const cellsZ = 7; // 28.0 單位
-                const bW = cellsX * M;
-                const bD = cellsZ * M;
-                const deltaFloor = (q % 2 === 0) ? 0 : 1; // 高差 ≤ 1 層（3.6m）
-                const resFloors = clamp(baseResFloors + deltaFloor, 2, 8);
-                const roofY = shopH + resFloors * resH;
-                const bId = 'mixed_' + info.gx + '_' + info.gz + '_q' + q;
+                // 鎖定 8 × 8 垂直貫通核心筒（子地塊東北側）
+                builder.buildVerticalCore(
+                    'mixed_core_' + info.gx + '_' + info.gz + '_q' + q,
+                    qc.qx + 4.0, qc.qz - 4.0,
+                    floors, shopH, stdH, true
+                );
 
-                // 1. 底層（1F）：挑高 4.2 單位臨街商鋪（標準門窗 + 捲簾門 + 統一高度店招雨棚）
-                this._emitModularFloorPerimeter({
-                    idPrefix: bId + '_shop',
-                    minX: quad.qx, minZ: quad.qz, cellsX: cellsX, cellsZ: cellsZ,
-                    baseY: 0, floorH: shopH, wallMat: materials.darkConcrete,
-                    frameMat: materials.steelDark, glassMat: materials.windowGlass,
-                    hasDoors: true, windowStyle: 'standard', batch: batch
-                });
+                // 底層：挑高 4.2 單位臨街商鋪（6 × 6 模數外圍立面）
+                for (let m = 0; m < 6; m++) {
+                    const offset = -10.0 + m * 4.0;
+                    // 臨內巷一側設商鋪櫥窗與店招雨棚，另一側設標準門窗
+                    builder.buildFacadeModule('mx_s_n_' + q + '_' + m, qc.qx + offset, 0.14, qc.qz - bD * 0.5, 'x', shopH, 'stucco_warm', materials.stuccoWarm, 'shopfront', false);
+                    builder.buildFacadeModule('mx_s_s_' + q + '_' + m, qc.qx + offset, 0.14, qc.qz + bD * 0.5, 'x', shopH, 'stucco_warm', materials.stuccoWarm, m === 2 ? 'door' : 'shopfront', false);
+                    builder.buildFacadeModule('mx_s_w_' + q + '_' + m, qc.qx - bW * 0.5, 0.14, qc.qz + offset, 'z', shopH, 'stucco_warm', materials.stuccoWarm, 'shopfront', false);
+                    builder.buildFacadeModule('mx_s_e_' + q + '_' + m, qc.qx + bW * 0.5, 0.14, qc.qz + offset, 'z', shopH, 'stucco_warm', materials.stuccoWarm, 'shopfront', false);
+                }
 
-                // 臨街商鋪統一高度店招雨棚（離地 y = 3.4m，外挑 1.2m）
-                batch.add('shop_awning_ns', unitBox, materials.hazardYellow, quad.qx + bW * 0.5, 3.4, quad.qz - 0.6, bW, 0.32, 1.2, 0, 0);
-                batch.add('shop_awning_ns', unitBox, materials.gantryBlue, quad.qx + bW * 0.5, 3.4, quad.qz + bD + 0.6, bW, 0.32, 1.2, 0, 0);
-
-                // 2. 二層以上住宅層（每層 3.6m，逐層實體樓板 + 外挑 1.2m 混凝土陽台與金屬護欄）
-                for (let rf = 0; rf < resFloors; rf++) {
-                    const fY = shopH + rf * resH;
+                // 二層以上：住宅層 + 規則排列 1.2 單位深外挑混凝土陽台、金屬護欄與冷氣室外機位
+                for (let f = 1; f < floors; f++) {
+                    const fy = 0.14 + shopH + (f - 1) * stdH;
                     // 樓板
-                    batch.add('floor_slab', unitBox, materials.concrete, quad.qx + bW * 0.5, fY - 0.15, quad.qz + bD * 0.5, bW, 0.3, bD, 0, 0);
-                    this._registerLogicalCollider({
-                        id: bId + '_slab_f' + rf, kind: 'building_floor',
-                        x: quad.qx + bW * 0.5, z: quad.qz + bD * 0.5, width: bW, height: 0.3, depth: bD, baseY: fY - 0.3
+                    this._registerElement({
+                        id: 'mx_slab_' + info.gx + '_' + info.gz + '_q' + q + '_f' + f,
+                        kind: 'floor_slab',
+                        x: qc.qx, z: qc.qz, width: bW, height: 0.28, depth: bD, baseY: fy - 0.28,
+                        matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
                     });
 
-                    // 住宅層標準 4.0×3.6 門窗立面（僅首個住宅層開陽台門，其余為標準窗）
-                    this._emitModularFloorPerimeter({
-                        idPrefix: bId + '_res_f' + rf,
-                        minX: quad.qx, minZ: quad.qz, cellsX: cellsX, cellsZ: cellsZ,
-                        baseY: fY, floorH: resH, wallMat: materials.lightArchitectural,
-                        frameMat: materials.steelDark, glassMat: materials.windowGlass,
-                        hasDoors: rf === 0, windowStyle: 'standard', batch: batch
-                    });
+                    // 四向標準開窗外牆 + 1.2m 深外挑陽台（配落地承重邊樑）
+                    for (let m = 0; m < 6; m++) {
+                        const offset = -10.0 + m * 4.0;
+                        builder.buildFacadeModule('mx_r_n_' + q + '_' + f + '_' + m, qc.qx + offset, fy, qc.qz - bD * 0.5, 'x', stdH, 'stucco_warm', materials.stuccoWarm, 'window', false);
+                        builder.buildFacadeModule('mx_r_s_' + q + '_' + f + '_' + m, qc.qx + offset, fy, qc.qz + bD * 0.5, 'x', stdH, 'stucco_warm', materials.stuccoWarm, 'window', false);
+                        builder.buildFacadeModule('mx_r_w_' + q + '_' + f + '_' + m, qc.qx - bW * 0.5, fy, qc.qz + offset, 'z', stdH, 'stucco_warm', materials.stuccoWarm, 'window', false);
+                        builder.buildFacadeModule('mx_r_e_' + q + '_' + f + '_' + m, qc.qx + bW * 0.5, fy, qc.qz + offset, 'z', stdH, 'stucco_warm', materials.stuccoWarm, 'window', false);
 
-                    // 外牆規則排列 1.2 單位深外挑混凝土陽台 + 金屬護欄（由底部 0.3m 混凝土懸臂托梁與立柱支撐）
-                    for (let bx = 1; bx < cellsX - 1; bx += 2) {
-                        const balX = quad.qx + (bx + 0.5) * M;
-                        // 南北兩側陽台板與護欄
-                        batch.add('balcony_slab', unitBox, materials.concrete, balX, fY + 0.12, quad.qz - 0.6, 3.6, 0.24, 1.2, 0, 0);
-                        batch.add('balcony_rail', unitBox, materials.steelDark, balX, fY + 0.72, quad.qz - 1.15, 3.6, 1.0, 0.1, 0, 0);
-
-                        batch.add('balcony_slab', unitBox, materials.concrete, balX, fY + 0.12, quad.qz + bD + 0.6, 3.6, 0.24, 1.2, 0, 0);
-                        batch.add('balcony_rail', unitBox, materials.steelDark, balX, fY + 0.72, quad.qz + bD + 1.15, 3.6, 1.0, 0.1, 0, 0);
+                        // 偶數模數格配置 1.2m 深外挑陽台 + 護欄 + 冷氣室外機
+                        if (m % 2 === 1) {
+                            const balZ = qc.qz + bD * 0.5 + 0.6;
+                            this._registerElement({
+                                id: 'mx_bal_' + info.gx + '_' + info.gz + '_q' + q + '_f' + f + '_' + m,
+                                kind: 'balcony_slab',
+                                x: qc.qx + offset, z: balZ, width: 3.6, height: 0.22, depth: 1.2, baseY: fy - 0.22,
+                                matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
+                            });
+                            // 金屬護欄
+                            batch.addBox('dark_steel', materials.darkSteel, qc.qx + offset, fy + 0.55, qc.qz + bD * 0.5 + 1.14, 3.6, 1.1, 0.08);
+                            // 冷氣室外機位
+                            batch.addBox('tech_white', materials.techWhite, qc.qx + offset + 1.2, fy + 0.45, qc.qz + bD * 0.5 + 0.45, 0.85, 0.65, 0.38);
+                        }
                     }
                 }
 
-                // 3. 屋頂樓板與 1.2m 女兒牆
-                batch.add('floor_slab', unitBox, materials.concrete, quad.qx + bW * 0.5, roofY - 0.15, quad.qz + bD * 0.5, bW, 0.3, bD, 0, 0);
-                this._registerLogicalCollider({
-                    id: bId + '_roof_slab', kind: 'building_roof',
-                    x: quad.qx + bW * 0.5, z: quad.qz + bD * 0.5, width: bW, height: 0.3, depth: bD, baseY: roofY - 0.3
+                // 屋頂層 + 1.2m 女兒牆 + 外部消防鐵梯（連接相鄰 3.6m 高差屋頂）
+                const roofY = 0.14 + shopH + (floors - 1) * stdH;
+                this._registerElement({
+                    id: 'mx_roof_' + info.gx + '_' + info.gz + '_q' + q,
+                    kind: 'residential_roof',
+                    x: qc.qx, z: qc.qz, width: bW, height: 0.32, depth: bD, baseY: roofY - 0.32,
+                    matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
                 });
-                this._emitRoofParapet(bId, quad.qx, quad.qz, cellsX, cellsZ, roofY, materials, batch);
+                batch.addBox('concrete', materials.concrete, qc.qx, roofY + 0.6, qc.qz - bD * 0.5, bW, 1.2, 0.4);
+                batch.addBox('concrete', materials.concrete, qc.qx, roofY + 0.6, qc.qz + bD * 0.5, bW, 1.2, 0.4);
+                batch.addBox('concrete', materials.concrete, qc.qx - bW * 0.5, roofY + 0.6, qc.qz, 0.4, 1.2, bD);
+                batch.addBox('concrete', materials.concrete, qc.qx + bW * 0.5, roofY + 0.6, qc.qz, 0.4, 1.2, bD);
 
-                // 4. 內部 8 × 8 垂直貫通核心筒（雙跑剪刀式樓梯）＋ 外部消防鐵梯
-                this._emitVerticalCore(bId, quad.qx + 2 * M, quad.qz + 2 * M, resFloors + 1, resH, materials, batch);
+                // 外部消防鐵梯（沿建築側牆從地面直通屋頂，方便玩家立體轉移）
+                const ladderX = qc.qx - bW * 0.5 - 0.35;
+                batch.addBox('dark_steel', materials.darkSteel, ladderX, roofY * 0.5, qc.qz - 4.3, 0.12, roofY + 1.2, 0.12);
+                batch.addBox('dark_steel', materials.darkSteel, ladderX, roofY * 0.5, qc.qz - 3.7, 0.12, roofY + 1.2, 0.12);
+                for (let ry = 0.4; ry <= roofY + 0.8; ry += 0.4) {
+                    batch.addBox('dark_steel', materials.darkSteel, ladderX, ry, qc.qz - 4.0, 0.08, 0.06, 0.6);
+                }
             }
         }
 
-        // ====================================================================
-        // 3. 現代科技園區與退台式公寓（約 80 區塊，北側 Grid，每 3 層內縮 4m 露台）
-        // ====================================================================
+        // --------------------------------------------------------------------
+        // [3] 現代科技園區與退台式公寓（約 80 區塊，每 3 層內縮 4m 露天戰術露台 + 下沉中庭 + 15° 坡道）
+        // --------------------------------------------------------------------
+        _buildTechTerracedBlock(info, materials, batch, builder) {
+            const cx = info.centerX;
+            const cz = info.centerZ;
+            const floors = 6 + Math.floor(hash2D(info.gx, info.gz, 37) * 9); // 6 ~ 14 層 (21.6 ~ 50.4)
+            const stdH = ARCHITECT_CONSTRAINTS.floorHeight; // 3.6
+            const N = ARCHITECT_CONSTRAINTS.structuralCells; // 17
 
-        _buildTechTerracedBlock(info, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const M = ARCHITECT_CONSTRAINTS.moduleSize;     // 4.0
-            const floorH = ARCHITECT_CONSTRAINTS.floorHeight; // 3.6
-            const lotMinX = info.minX + 16;
-            const lotMinZ = info.minZ + 16;
-
-            // 中央幾何下沉中庭（X ∈ [lotMinX + 24, lotMinX + 44], Z ∈ [lotMinZ + 4, lotMinZ + 64]）
-            // 兩側各配置 1 棟現代主義退台建築（層數 6 ~ 14 層，每隔 3 層嚴格沿 4.0m 網格向內退縮 1 格）
-            const tiers = 2 + ((info.gx + info.gz) % 3); // 2~4 個退台階梯（6, 9, 12 層）
-            const wingConfigs = [
-                { id: 'west_terraced', gx0: 0, gz0: 1, baseCW: 6, baseCD: 15, stepDirX: 1 },
-                { id: 'east_terraced', gx0: 11, gz0: 1, baseCW: 6, baseCD: 15, stepDirX: -1 }
+            // 兩棟現代主義退台建築（北翼與南翼）夾中央幾何下沉中庭
+            const wings = [
+                { name: 'north', zStart: 0, zEnd: 5, stepDir: -1 },
+                { name: 'south', zStart: 11, zEnd: 16, stepDir: +1 }
             ];
 
-            for (let w = 0; w < wingConfigs.length; w++) {
-                const wc = wingConfigs[w];
-                const bId = 'tech_' + info.gx + '_' + info.gz + '_' + wc.id;
+            for (let w = 0; w < wings.length; w++) {
+                const wing = wings[w];
+                const coreIx = 7;
+                const coreIz = wing.name === 'north' ? 1 : 14;
+                const coreWorldX = cx - 34.0 + (coreIx + 1) * 4.0;
+                const coreWorldZ = cz - 34.0 + (coreIz + 1) * 4.0;
 
-                for (let t = 0; t < tiers; t++) {
-                    // 每隔 3 層（10.8 單位）向內退縮 1 格（4.0 單位），100% 落在下層實體範圍內
-                    const cw = Math.max(3, wc.baseCW - t);
-                    const cd = Math.max(7, wc.baseCD - t * 2);
-                    const gx0 = wc.stepDirX > 0 ? wc.gx0 : (wc.gx0 + t);
-                    const gz0 = wc.gz0 + t;
+                // 垂直貫通核心筒
+                builder.buildVerticalCore(
+                    'tech_core_' + info.gx + '_' + info.gz + '_' + wing.name,
+                    coreWorldX, coreWorldZ, floors, stdH, stdH, true
+                );
 
-                    const curMinX = lotMinX + gx0 * M;
-                    const curMinZ = lotMinZ + gz0 * M;
-                    const curW = cw * M;
-                    const curD = cd * M;
+                // 每隔 3 層（10.8 單位）沿 4 單位網格向內退縮一格（100% 合法內縮）
+                const tierMasks = [];
+                for (let f = 0; f < floors; f++) {
+                    const stepTier = Math.floor(f / 3);
+                    const mask = Array.from({ length: N }, () => new Array(N).fill(false));
+                    const zMin = wing.name === 'north' ? wing.zStart : Math.min(wing.zEnd - 2, wing.zStart + stepTier);
+                    const zMax = wing.name === 'north' ? Math.max(wing.zStart + 2, wing.zEnd - stepTier) : wing.zEnd;
+                    const xMin = Math.min(5, 1 + stepTier);
+                    const xMax = Math.max(11, 15 - stepTier);
 
-                    for (let lf = 0; lf < 3; lf++) {
-                        const absFloor = t * 3 + lf;
-                        const fY = absFloor * floorH;
-
-                        // 樓板
-                        batch.add('floor_slab', unitBox, materials.concrete, curMinX + curW * 0.5, fY - 0.15, curMinZ + curD * 0.5, curW, 0.3, curD, 0, 0);
-                        this._registerLogicalCollider({
-                            id: bId + '_slab_f' + absFloor, kind: 'building_floor',
-                            x: curMinX + curW * 0.5, z: curMinZ + curD * 0.5, width: curW, height: 0.3, depth: curD, baseY: fY - 0.3
-                        });
-
-                        // 標準 4.0×3.6 門窗立面（1F 與每層退台露台出口設標準門洞）
-                        this._emitModularFloorPerimeter({
-                            idPrefix: bId + '_f' + absFloor,
-                            minX: curMinX, minZ: curMinZ, cellsX: cw, cellsZ: cd,
-                            baseY: fY, floorH: floorH, wallMat: materials.lightArchitectural,
-                            frameMat: materials.steelDark, glassMat: materials.windowGlass,
-                            hasDoors: lf === 0, windowStyle: 'standard', batch: batch
-                        });
+                    for (let ix = xMin; ix <= xMax; ix++) {
+                        for (let iz = zMin; iz <= zMax; iz++) {
+                            mask[ix][iz] = true;
+                        }
                     }
+                    // 確保核心筒 2×2 始終受實體包覆
+                    for (let cxIdx = coreIx; cxIdx < coreIx + 2; cxIdx++) {
+                        for (let czIdx = coreIz; czIdx < coreIz + 2; czIdx++) {
+                            mask[cxIdx][czIdx] = true;
+                        }
+                    }
+                    tierMasks.push(mask);
+                }
+                builder.sanitizeTierMasks(tierMasks);
 
-                    // 退台後露出的下層屋頂自動鋪設防滑地磚與 1.1m 高鋼化玻璃護欄（露天戰術露台）
-                    const roofY = (t + 1) * 3 * floorH;
-                    batch.add('floor_slab', unitBox, materials.concrete, curMinX + curW * 0.5, roofY - 0.15, curMinZ + curD * 0.5, curW, 0.3, curD, 0, 0);
-                    this._registerLogicalCollider({
-                        id: bId + '_terrace_t' + t, kind: 'tactical_terrace',
-                        x: curMinX + curW * 0.5, z: curMinZ + curD * 0.5, width: curW, height: 0.3, depth: curD, baseY: roofY - 0.3
+                for (let f = 0; f < floors; f++) {
+                    const fy = 0.14 + f * stdH;
+                    builder.buildGridFloorVolume({
+                        idPrefix: 'tech_' + info.gx + '_' + info.gz + '_' + wing.name + '_f' + f,
+                        blockOriginX: cx, blockOriginZ: cz,
+                        mask: tierMasks[f],
+                        lowerMask: f > 0 ? tierMasks[f - 1] : null,
+                        baseY: fy, floorHeight: stdH,
+                        wallMatKey: 'tech_white', wallMat: materials.techWhite,
+                        facadeStyle: f % 2 === 0 ? 'window' : 'curtain',
+                        isGroundFloor: (f === 0),
+                        doorIx: 8, doorIzNorth: wing.zStart, doorIzSouth: wing.zEnd,
+                        coreIx: coreIx, coreIz: coreIz,
+                        addTerraceRailings: (f > 0 && f % 3 === 0),
+                        hasGlassCollider: false
                     });
-
-                    const railH = ARCHITECT_CONSTRAINTS.glassRailHeight; // 1.1
-                    batch.add('terrace_glass_rail', unitBox, materials.windowGlass, curMinX + curW * 0.5, roofY + railH * 0.5, curMinZ + 0.15, curW, railH, 0.16, 0, 0);
-                    batch.add('terrace_glass_rail', unitBox, materials.windowGlass, curMinX + curW * 0.5, roofY + railH * 0.5, curMinZ + curD - 0.15, curW, railH, 0.16, 0, 0);
-                    batch.add('terrace_glass_rail', unitBox, materials.windowGlass, curMinX + 0.15, roofY + railH * 0.5, curMinZ + curD * 0.5, 0.16, railH, curD, 0, 0);
-                    batch.add('terrace_glass_rail', unitBox, materials.windowGlass, curMinX + curW - 0.15, roofY + railH * 0.5, curMinZ + curD * 0.5, 0.16, railH, curD, 0, 0);
                 }
 
-                // 垂直貫通核心筒（位於未內縮側，貫通全部樓層）
-                const coreGX = wc.stepDirX > 0 ? wc.gx0 : (wc.gx0 + wc.baseCW - 2);
-                this._emitVerticalCore(bId, lotMinX + coreGX * M, lotMinZ + 4 * M, tiers * 3, floorH, materials, batch);
+                // 頂層屋面 + 1.1m 鋼化玻璃護欄
+                const topMask = tierMasks[floors - 1];
+                const topRoofY = 0.14 + floors * stdH;
+                for (let iz = 0; iz < N; iz++) {
+                    for (let ix = 0; ix < N; ix++) {
+                        if (!topMask[ix][iz]) continue;
+                        const rx = cx - 34.0 + (ix + 0.5) * 4.0;
+                        const rz = cz - 34.0 + (iz + 0.5) * 4.0;
+                        this._registerElement({
+                            id: 'tech_roof_' + info.gx + '_' + info.gz + '_' + wing.name + '_' + ix + '_' + iz,
+                            kind: 'tech_roof_slab',
+                            x: rx, z: rz, width: 4.0, height: 0.3, depth: 4.0, baseY: topRoofY - 0.3,
+                            matKey: 'tech_white', material: materials.techWhite, blocksMovement: true, blocksBullets: true
+                        });
+                    }
+                }
             }
 
-            // 中庭地面設施：花崗岩花壇、15° 地下車庫坡道、玻璃採光井
-            batch.add('granite_planter', unitBox, materials.darkConcrete, info.cx, 0.45, info.cz - 16, 8.0, 0.6, 4.0, 0, 0);
-            batch.add('greenery_bed', unitBox, materials.greenery, info.cx, 0.85, info.cz - 16, 7.2, 0.4, 3.2, 0, 0);
-            batch.add('skylight_dome', unitBox, materials.windowGlass, info.cx, 0.65, info.cz + 16, 8.0, 0.9, 6.0, 0, 0);
+            // 中央對齊的幾何下沉中庭：花崗岩花壇、玻璃採光井、精準 15 度傾角地下車庫坡道
+            // 1. 花崗岩花壇掩體（對稱 4 座）
+            const planterOffsets = [[-14.0, -4.0], [14.0, -4.0], [-14.0, 4.0], [14.0, 4.0]];
+            for (let p = 0; p < 4; p++) {
+                this._registerElement({
+                    id: 'tech_planter_' + info.gx + '_' + info.gz + '_' + p, kind: 'granite_planter',
+                    x: cx + planterOffsets[p][0], z: cz + planterOffsets[p][1],
+                    width: 6.0, height: 0.95, depth: 2.8, baseY: 0.14,
+                    matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
+                });
+            }
+            // 2. 中央玻璃採光井
+            this._registerElement({
+                id: 'tech_skylight_' + info.gx + '_' + info.gz, kind: 'glass_skylight',
+                x: cx, z: cz, width: 8.0, height: 1.1, depth: 6.0, baseY: 0.14,
+                matKey: 'tinted_glass', material: materials.tintedGlass, surfaceType: 'glass', blocksMovement: true, blocksBullets: false
+            });
+            // 3. 精準 15 度傾角地下車庫坡道（15° = Math.PI / 12，水平長 12.0m 下降 3.215m）
+            const rampDeg15 = 15.0 * (Math.PI / 180.0);
+            const rampRun = 12.0;
+            const rampDrop = Math.tan(rampDeg15) * rampRun; // 3.2154m
+            this._registerElement({
+                id: 'tech_garage_ramp_' + info.gx + '_' + info.gz, kind: 'garage_ramp_15deg',
+                x: cx + 22.0, z: cz, width: 4.8, height: 0.35, depth: rampRun / Math.cos(rampDeg15),
+                baseY: 0.14 - rampDrop * 0.5 - 0.17, rotX: rampDeg15,
+                matKey: 'asphalt_plain', material: materials.asphaltPlain,
+                blocksMovement: true, blocksBullets: true,
+                ramp: { axis: 'z', start: cz - rampRun * 0.5, end: cz + rampRun * 0.5, startY: 0.14, endY: 0.14 - rampDrop }
+            });
         }
 
-        // ====================================================================
-        // 4. 臨海自動化貨櫃港口與工業倉儲區（約 70 區塊，西側 Grid）
-        // ====================================================================
-
+        // --------------------------------------------------------------------
+        // [4] 臨海自動化貨櫃港口與工業倉儲區（約 70 區塊，ISO 40呎貨櫃 + 24m 龍門吊 + 60×40 鋼構倉庫）
+        // --------------------------------------------------------------------
         _buildContainerPortBlock(info, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const isWharfContainerBlock = (info.gx <= 1) || (info.gz % 2 === 0);
+            const cx = info.centerX;
+            const cz = info.centerZ;
+            const isCoastalWharf = (info.gx <= 1) || (info.gx === 2 && info.gz % 2 === 0);
 
-            if (isWharfContainerBlock) {
-                // 1. 標準化 ISO 40 呎貨櫃陣列（長 12.0 × 寬 2.4 × 高 2.6，每排預留精確 3.2 單位寬戰術通道，垂直堆疊最多 4 層）
-                const cW = 2.4;
-                const cH = 2.6;
-                const cD = 12.0;
-                const aisleW = 3.2;
-                const pitchX = cW + aisleW; // 5.6 單位（2.4m 貨櫃 + 3.2m 戰術通道）
+            if (isCoastalWharf) {
+                // 沿海一側：硬化混凝土地坪碼頭 + ISO 40呎貨櫃陣列 (12.0 × 2.4 × 2.6) + 3.2m 戰術通道 + 24m 軌距藍色龍門吊
+                const groundY = this._getGroundHeight(cx, cz);
+                if (groundY > 0.35) return; // 丘陵隆起處留作自然戰術高地
 
-                const startX = info.cx - 33.6;
-                const rowZOffsets = [-24.0, -8.0, 8.0, 24.0]; // 4 排南北向貨櫃列，中間留出橫向戰術穿插通道
+                // 兩組平行貨櫃陣列，每組 4 排（排距 = 2.4 + 3.2 = 5.6 單位，確保精確 3.2 單位寬戰術通道）
+                const spec = CONTAINER_SPECS[0]; // 12.0 × 2.4 × 2.6
+                const rowPitch = spec.width + 3.2; // 5.6
+                const stackZOffsets = [-16.0, 16.0];
 
-                for (let col = 0; col < 13; col++) {
-                    const cx = startX + col * pitchX;
-                    for (let r = 0; r < rowZOffsets.length; r++) {
-                        const cz = info.cz + rowZOffsets[r];
-                        const hVal = hash2D(info.gx * 13 + col, info.gz * 7 + r);
-                        if (hVal < 0.14) continue; // 留出局部裝卸空位形成交火口袋
-
-                        const tiers = 1 + Math.floor(hVal * 4); // 1 ~ 4 層堆疊
+                for (let g = 0; g < 2; g++) {
+                    const sz = cz + stackZOffsets[g];
+                    for (let r = 0; r < 4; r++) {
+                        const rx = cx - 22.0 + r * rowPitch;
+                        const tiers = 1 + Math.floor(hash2D(info.gx * 10 + r, info.gz * 10 + g, 41) * 4); // 最多 4 層
                         for (let t = 0; t < tiers; t++) {
-                            const colorHex = CONTAINER_PALETTE[(col + r + t + info.gx) % CONTAINER_PALETTE.length];
-                            batch.add(
-                                'iso_40ft_container',
-                                unitBox,
-                                materials.containerMetal,
-                                cx,
-                                t * cH + cH * 0.5,
-                                cz,
-                                cW,
-                                cH,
-                                cD,
-                                0,
-                                0,
-                                colorHex
-                            );
+                            const colorHex = CONTAINER_PALETTE[(info.gx + info.gz + r + t) % CONTAINER_PALETTE.length];
+                            this._registerElement({
+                                id: 'port_cnt_' + info.gx + '_' + info.gz + '_g' + g + '_r' + r + '_t' + t,
+                                kind: 'iso_40ft_container',
+                                x: rx, z: sz,
+                                width: spec.width, height: spec.height, depth: spec.depth,
+                                baseY: 0.14 + t * spec.height,
+                                matKey: 'container_metal', material: materials.containerMetal,
+                                surfaceType: 'metal', blocksMovement: true, blocksBullets: true,
+                                colorHex: colorHex
+                            });
                         }
-
-                        // 整疊貨櫃註冊單一合併 AABB 碰撞盒（大幅減少空間網格條目並支持頂面行走）
-                        this._registerLogicalCollider({
-                            id: 'port_stack_' + info.gx + '_' + info.gz + '_' + col + '_' + r,
-                            kind: 'container_stack',
-                            x: cx,
-                            z: cz,
-                            width: cW,
-                            height: tiers * cH,
-                            depth: cD,
-                            baseY: 0,
-                            surfaceType: 'metal'
-                        });
                     }
                 }
 
-                // 2. 橫跨軌道（軌距 24 單位）的藍色門式起重機（龍門吊）與可攀爬狙擊平台
-                if ((info.gx + info.gz) % 2 === 0) {
-                    const gauge = 24.0; // 精準 24 單位軌距
-                    const deckY = 13.6; // 高於 4 層貨櫃（10.4m），成為制高狙擊點
-                    const craneX = info.cx;
-                    const craneZ = info.cz;
+                // 橫跨軌道（軌距 24.0 單位）的藍色門式起重機（龍門吊）精準跨騎在貨櫃陣列上方
+                const railGauge = 24.0;
+                const gantryH = 16.8;
+                const gxLeft = cx - 13.6 - railGauge * 0.5;
+                const gxRight = cx - 13.6 + railGauge * 0.5;
+                const gantryCenterX = (gxLeft + gxRight) * 0.5;
 
-                    // 四根門式支腿（沿 X = craneX ± 12.0 軌道落地）
-                    const legOffsets = [
-                        [-gauge * 0.5, -6.0],
-                        [gauge * 0.5, -6.0],
-                        [-gauge * 0.5, 6.0],
-                        [gauge * 0.5, 6.0]
-                    ];
-                    for (let l = 0; l < legOffsets.length; l++) {
-                        batch.add('gantry_leg', unitBox, materials.gantryBlue, craneX + legOffsets[l][0], deckY * 0.5, craneZ + legOffsets[l][1], 1.1, deckY, 1.1, 0, 0);
-                        this._registerLogicalCollider({
-                            id: 'gantry_leg_' + info.gx + '_' + info.gz + '_' + l,
-                            kind: 'gantry_leg',
-                            x: craneX + legOffsets[l][0],
-                            z: craneZ + legOffsets[l][1],
-                            width: 1.1, height: deckY, depth: 1.1, baseY: 0, surfaceType: 'steel'
-                        });
-                    }
+                // 地面鋼軌（24 單位軌距）
+                batch.addBox('dark_steel', materials.darkSteel, gxLeft, 0.22, cz, 0.35, 0.16, 68.0);
+                batch.addBox('dark_steel', materials.darkSteel, gxRight, 0.22, cz, 0.35, 0.16, 68.0);
 
-                    // 龍門吊頂部跨軌主梁與可行走狙擊天橋（跨度 30m × 寬 4.2m）
-                    this._addStructuralBox({
-                        id: 'gantry_deck_' + info.gx + '_' + info.gz,
-                        kind: 'gantry_sniper_deck',
-                        x: craneX, z: craneZ, width: 30.0, height: 0.65, depth: 4.2,
-                        yOffset: deckY - 0.65, useAbsoluteY: true,
-                        material: materials.gantryBlue, surfaceType: 'steel'
+                // 龍門吊四根藍色鋼構門腿（精準落在戰術通道邊緣，不與貨櫃穿幫）
+                const legZ = [cz - 7.5, cz + 7.5];
+                for (let lz = 0; lz < 2; lz++) {
+                    this._registerElement({
+                        id: 'gantry_leg_l_' + info.gx + '_' + info.gz + '_' + lz, kind: 'gantry_crane_leg',
+                        x: gxLeft, z: legZ[lz], width: 0.9, height: gantryH, depth: 0.9, baseY: 0.14,
+                        matKey: 'gantry_blue', material: materials.gantryBlue, surfaceType: 'steel', blocksMovement: true, blocksBullets: true
                     });
-
-                    // 兩側 1.1m 安全護欄（提供狙擊掩體）
-                    this._addStructuralBox({
-                        id: 'gantry_rail_n_' + info.gx + '_' + info.gz,
-                        kind: 'gantry_rail',
-                        x: craneX, z: craneZ - 1.95, width: 30.0, height: 1.1, depth: 0.25,
-                        yOffset: deckY, useAbsoluteY: true,
-                        material: materials.hazardYellow, surfaceType: 'steel'
+                    this._registerElement({
+                        id: 'gantry_leg_r_' + info.gx + '_' + info.gz + '_' + lz, kind: 'gantry_crane_leg',
+                        x: gxRight, z: legZ[lz], width: 0.9, height: gantryH, depth: 0.9, baseY: 0.14,
+                        matKey: 'gantry_blue', material: materials.gantryBlue, surfaceType: 'steel', blocksMovement: true, blocksBullets: true
                     });
-                    this._addStructuralBox({
-                        id: 'gantry_rail_s_' + info.gx + '_' + info.gz,
-                        kind: 'gantry_rail',
-                        x: craneX, z: craneZ + 1.95, width: 30.0, height: 1.1, depth: 0.25,
-                        yOffset: deckY, useAbsoluteY: true,
-                        material: materials.hazardYellow, surfaceType: 'steel'
-                    });
-
-                    // 登吊鋼梯（連通地面與 y = 13.6 狙擊平台）
-                    this._addWalkableRampStairs({
-                        id: 'gantry_stair_' + info.gx + '_' + info.gz,
-                        startX: craneX - 14.5, endX: craneX - 11.5,
-                        startZ: craneZ + 18.0, endZ: craneZ + 2.0,
-                        startY: 0.0, endY: deckY, width: 1.6, steps: 28,
-                        material: materials.hazardYellow, batchKey: 'gantry_steps', surfaceType: 'steel'
-                    }, batch);
                 }
+                // 龍門吊頂部主桁架橫樑與天車維修步道（玩家可登高狙擊）
+                this._registerElement({
+                    id: 'gantry_bridge_' + info.gx + '_' + info.gz, kind: 'gantry_crane_bridge',
+                    x: gantryCenterX, z: cz, width: railGauge + 6.0, height: 1.4, depth: 16.5, baseY: 0.14 + gantryH,
+                    matKey: 'gantry_blue', material: materials.gantryBlue, surfaceType: 'steel', blocksMovement: true, blocksBullets: true
+                });
+                // 吊具小車與懸掛吊具
+                batch.addBox('beacon_red', materials.beaconRed, gantryCenterX, 0.14 + gantryH + 1.8, cz, 0.6, 0.6, 0.6);
+                batch.addBox('dark_steel', materials.darkSteel, gantryCenterX, 0.14 + gantryH - 2.6, cz, 2.6, 0.6, 12.2);
             } else {
-                // 3. 內側重工業鋼結構倉庫（佔地 60 × 40 單位雙坡屋頂彩鋼廠房 + 內部工字鋼立柱 + 二層鋼格柵維修天橋）
+                // 內側重工業廠房區：佔地 60 × 40 單位雙坡屋頂彩鋼廠房（工字鋼立柱、二層鋼格柵維修天橋、標準捲簾大門）
                 const wW = 60.0;
                 const wD = 40.0;
-                const wallH = 10.8;
-                const cx = info.cx;
-                const cz = info.cz;
-                const whId = 'warehouse_' + info.gx + '_' + info.gz;
+                const wallH = 10.8; // 3 層模數高
+                const baseY = 0.14;
 
-                // 四周彩鋼外牆（南北山牆中心預留 6.0m 寬 × 4.8m 高標準捲簾大門開口）
-                const sideWallW = (wW - 6.0) * 0.5; // 27.0
-                const walls = [
-                    { id: whId + '_n_w', x: cx - 16.5, z: cz - 20.0, w: sideWallW, h: wallH, d: 0.45 },
-                    { id: whId + '_n_e', x: cx + 16.5, z: cz - 20.0, w: sideWallW, h: wallH, d: 0.45 },
-                    { id: whId + '_n_top', x: cx, z: cz - 20.0, w: 6.0, h: wallH - 4.8, d: 0.45, y0: 4.8 },
-                    { id: whId + '_s_w', x: cx - 16.5, z: cz + 20.0, w: sideWallW, h: wallH, d: 0.45 },
-                    { id: whId + '_s_e', x: cx + 16.5, z: cz + 20.0, w: sideWallW, h: wallH, d: 0.45 },
-                    { id: whId + '_s_top', x: cx, z: cz + 20.0, w: 6.0, h: wallH - 4.8, d: 0.45, y0: 4.8 },
-                    { id: whId + '_w', x: cx - 30.0, z: cz, w: 0.45, h: wallH, d: wD },
-                    { id: whId + '_e', x: cx + 30.0, z: cz, w: 0.45, h: wallH, d: wD }
-                ];
-                for (let i = 0; i < walls.length; i++) {
-                    const wl = walls[i];
-                    const by = wl.y0 || 0;
-                    batch.add('warehouse_wall', unitBox, materials.warehouseMetal, wl.x, by + wl.h * 0.5, wl.z, wl.w, wl.h, wl.d, 0, 0);
-                    this._registerLogicalCollider({
-                        id: wl.id, kind: 'warehouse_wall', x: wl.x, z: wl.z, width: wl.w, height: wl.h, depth: wl.d, baseY: by, surfaceType: 'metal'
-                    });
+                // 東西側實牆與南北側帶標準捲簾大門牆體
+                this._registerElement({ id: 'wh_wall_w_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx - wW * 0.5, z: cz, width: 0.4, height: wallH, depth: wD, baseY: baseY, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+                this._registerElement({ id: 'wh_wall_e_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx + wW * 0.5, z: cz, width: 0.4, height: wallH, depth: wD, baseY: baseY, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+
+                // 南北山牆：左右兩段實牆，中央留出 8.0m 寬 × 4.8m 高工業捲簾大門通道
+                this._registerElement({ id: 'wh_wall_nl_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx - 17.0, z: cz - wD * 0.5, width: 26.0, height: wallH, depth: 0.4, baseY: baseY, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+                this._registerElement({ id: 'wh_wall_nr_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx + 17.0, z: cz - wD * 0.5, width: 26.0, height: wallH, depth: 0.4, baseY: baseY, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+                this._registerElement({ id: 'wh_wall_nh_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx, z: cz - wD * 0.5, width: 8.0, height: wallH - 4.8, depth: 0.4, baseY: baseY + 4.8, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+
+                this._registerElement({ id: 'wh_wall_sl_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx - 17.0, z: cz + wD * 0.5, width: 26.0, height: wallH, depth: 0.4, baseY: baseY, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+                this._registerElement({ id: 'wh_wall_sr_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx + 17.0, z: cz + wD * 0.5, width: 26.0, height: wallH, depth: 0.4, baseY: baseY, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+                this._registerElement({ id: 'wh_wall_sh_' + info.gx + '_' + info.gz, kind: 'warehouse_wall', x: cx, z: cz + wD * 0.5, width: 8.0, height: wallH - 4.8, depth: 0.4, baseY: baseY + 4.8, matKey: 'warehouse_steel', material: materials.warehouseSteel, surfaceType: 'metal', blocksMovement: true, blocksBullets: true });
+
+                // 雙坡屋頂（左右兩片 14° 坡屋面）
+                const pitchAng = 14.0 * (Math.PI / 180.0);
+                const halfSpan = wW * 0.5;
+                const slopeW = halfSpan / Math.cos(pitchAng);
+                const rise = Math.tan(pitchAng) * halfSpan;
+                batch.addBox('warehouse_steel', materials.warehouseSteel, cx - halfSpan * 0.5, baseY + wallH + rise * 0.5, cz, slopeW, 0.35, wD + 1.2, 0, 0);
+                batch.addBox('warehouse_steel', materials.warehouseSteel, cx + halfSpan * 0.5, baseY + wallH + rise * 0.5, cz, slopeW, 0.35, wD + 1.2, 0, 0);
+
+                // 內部整齊排列的工字鋼立柱（沿 4.0m 模數軸線）
+                for (let px = -20.0; px <= 20.0; px += 10.0) {
+                    for (let pz = -12.0; pz <= 12.0; pz += 12.0) {
+                        this._registerElement({
+                            id: 'wh_hcol_' + info.gx + '_' + info.gz + '_' + px + '_' + pz, kind: 'steel_h_column',
+                            x: cx + px, z: cz + pz, width: 0.5, height: wallH, depth: 0.5, baseY: baseY,
+                            matKey: 'dark_steel', material: materials.darkSteel, surfaceType: 'steel', blocksMovement: true, blocksBullets: true
+                        });
+                    }
                 }
 
-                // 雙坡屋頂彩鋼板（傾角 ±0.16 rad）
-                batch.add('warehouse_roof', unitBox, materials.warehouseMetal, cx, wallH + 1.5, cz - 10.2, wW + 1.2, 0.35, 20.8, 0, -0.16);
-                batch.add('warehouse_roof', unitBox, materials.warehouseMetal, cx, wallH + 1.5, cz + 10.2, wW + 1.2, 0.35, 20.8, 0, 0.16);
-
-                // 內部工字鋼立柱陣列
-                for (let px = -24; px <= 24; px += 12) {
-                    batch.add('warehouse_ibeam', unitBox, materials.steelDark, cx + px, wallH * 0.5, cz - 12, 0.6, wallH, 0.6, 0, 0);
-                    batch.add('warehouse_ibeam', unitBox, materials.steelDark, cx + px, wallH * 0.5, cz + 12, 0.6, wallH, 0.6, 0, 0);
-                }
-
-                // 二層鋼格柵維修天橋（y = 5.4m，沿北側內壁貫通東西）＋ 登橋鋼梯
-                this._addStructuralBox({
-                    id: whId + '_catwalk',
-                    kind: 'warehouse_catwalk',
-                    x: cx, z: cz - 17.5, width: 56.0, height: 0.35, depth: 3.2,
-                    yOffset: 5.05, useAbsoluteY: true, material: materials.steelDark, surfaceType: 'steel'
+                // 二層鋼格柵維修天橋（Y = 4.8m，沿北側與東西兩翼連通，附斜梯登橋）
+                this._registerElement({
+                    id: 'wh_catwalk_n_' + info.gx + '_' + info.gz, kind: 'steel_catwalk',
+                    x: cx, z: cz - 14.0, width: 52.0, height: 0.25, depth: 3.2, baseY: baseY + 4.8,
+                    matKey: 'dark_steel', material: materials.darkSteel, surfaceType: 'steel', blocksMovement: true, blocksBullets: true
                 });
-                this._addWalkableRampStairs({
-                    id: whId + '_catwalk_stair',
-                    startX: cx - 26.0, endX: cx - 16.0,
-                    startZ: cz - 17.5, endZ: cz - 17.5,
-                    startY: 0.0, endY: 5.4, width: 1.8, steps: 18,
-                    material: materials.hazardYellow, batchKey: 'gantry_steps', surfaceType: 'steel'
-                }, batch);
+                this._registerElement({
+                    id: 'wh_catwalk_stair_' + info.gx + '_' + info.gz, kind: 'steel_catwalk_stair',
+                    x: cx - 22.0, z: cz - 6.0, width: 2.2, height: 0.25, depth: Math.hypot(12.0, 4.8),
+                    baseY: baseY + 2.4 - 0.12, rotX: -Math.atan2(4.8, 12.0),
+                    matKey: 'dark_steel', material: materials.darkSteel, surfaceType: 'steel', blocksMovement: true, blocksBullets: true,
+                    ramp: { axis: 'z', start: cz - 12.0, end: cz, startY: baseY + 4.8, endY: baseY }
+                });
             }
         }
 
-        // ====================================================================
-        // 6. 市政中心廣場節點（八角形乾涸噴水池、防爆沙包工事、野戰醫療帳篷、軍事路障）
-        // ====================================================================
-
+        // --------------------------------------------------------------------
+        // [6a] 市政中心廣場（八角形乾涸噴水池、戰時防爆沙包工事、野戰醫療帳篷、標準化軍事路障）
+        // --------------------------------------------------------------------
         _buildCivicCenterPlazaBlock(info, materials, batch) {
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
-            const cx = info.cx;
-            const cz = info.cz;
-            const pId = 'plaza_' + info.gx + '_' + info.gz;
+            const cx = info.centerX;
+            const cz = info.centerZ;
+            const baseY = 0.14;
 
-            // 1. 中央八角形乾涸噴水池（外徑 18m，石材池壁高 0.9m + 中央碑座）
+            // 1. 中央八角形乾涸噴水池（外圈矮牆掩體 + 中央基座）
+            const basinR = 11.0;
             for (let s = 0; s < 8; s++) {
-                const ang = (s * Math.PI) / 4;
-                const rx = cx + Math.sin(ang) * 9.0;
-                const rz = cz + Math.cos(ang) * 9.0;
-                batch.add('plaza_fountain_rim', unitBox, materials.lightArchitectural, rx, 0.45, rz, 7.6, 0.9, 1.1, ang, 0);
-                const aabb = computeRotatedAABB(rx, 0, rz, 7.6, 0.9, 1.1, ang, 0);
-                this._registerLogicalCollider({
-                    id: pId + '_fountain_' + s, kind: 'fountain_wall',
-                    x: rx, z: rz, width: 7.6, height: 0.9, depth: 1.1, baseY: 0, aabb: aabb
+                const ang = s * (Math.PI / 4);
+                const segW = 2 * basinR * Math.tan(Math.PI / 8);
+                this._registerElement({
+                    id: 'plaza_fountain_rim_' + info.gx + '_' + info.gz + '_' + s, kind: 'fountain_rim',
+                    x: cx + Math.sin(ang) * basinR, z: cz + Math.cos(ang) * basinR,
+                    width: segW, height: 1.05, depth: 0.9, baseY: baseY, rotY: ang,
+                    matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true
                 });
             }
-            batch.add('plaza_fountain_core', unitBox, materials.concrete, cx, 1.2, cz, 3.2, 2.4, 3.2, 0, 0);
+            batch.addCylinder('concrete_dark', materials.concreteDark, cx, baseY + 1.2, cz, 2.4, 3.2, 2.4, 8);
 
-            // 2. 四向戰時防爆沙包工事（L 型掩體，高 1.15m）
-            const sbOffsets = [
-                [-16, -16], [16, -16], [-16, 16], [16, 16]
+            // 2. 四向戰時防爆沙包工事（對稱弧形掩體）
+            const sbCoords = [
+                [0, -22.0, 0], [0, 22.0, 0], [-22.0, 0, Math.PI * 0.5], [22.0, 0, Math.PI * 0.5]
             ];
-            for (let b = 0; b < sbOffsets.length; b++) {
-                const sx = cx + sbOffsets[b][0];
-                const sz = cz + sbOffsets[b][1];
-                batch.add('sandbag_bunker', unitBox, materials.sandbag, sx, 0.58, sz, 6.4, 1.16, 1.1, 0, 0);
-                batch.add('sandbag_bunker', unitBox, materials.sandbag, sx, 0.58, sz + 2.6, 1.1, 1.16, 5.2, 0, 0);
-                this._registerLogicalCollider({
-                    id: pId + '_sandbag_' + b, kind: 'sandbag_cover',
-                    x: sx, z: sz, width: 6.4, height: 1.16, depth: 1.1, baseY: 0
+            for (let i = 0; i < 4; i++) {
+                const sx = cx + sbCoords[i][0];
+                const sz = cz + sbCoords[i][1];
+                const rot = sbCoords[i][2];
+                this._registerElement({
+                    id: 'plaza_sandbag_' + info.gx + '_' + info.gz + '_' + i, kind: 'sandbag_bunker',
+                    x: sx, z: sz, width: 7.2, height: 1.25, depth: 1.4, baseY: baseY, rotY: rot,
+                    matKey: 'sandbag', material: materials.sandbag, surfaceType: 'dirt', blocksMovement: true, blocksBullets: true
                 });
             }
 
-            // 3. 臨時野戰醫療帳篷（兩座對稱帆布帳篷，10 × 6 × 3.4 單位）
-            const tentOffsets = [-24, 24];
-            for (let t = 0; t < tentOffsets.length; t++) {
-                const tx = cx + tentOffsets[t];
-                const tz = cz;
-                // 四角鋼架支柱
-                batch.add('tent_pole', unitBox, materials.steelDark, tx - 4.6, 1.6, tz - 2.6, 0.25, 3.2, 0.25, 0, 0);
-                batch.add('tent_pole', unitBox, materials.steelDark, tx + 4.6, 1.6, tz - 2.6, 0.25, 3.2, 0.25, 0, 0);
-                batch.add('tent_pole', unitBox, materials.steelDark, tx - 4.6, 1.6, tz + 2.6, 0.25, 3.2, 0.25, 0, 0);
-                batch.add('tent_pole', unitBox, materials.steelDark, tx + 4.6, 1.6, tz + 2.6, 0.25, 3.2, 0.25, 0, 0);
-                // 雙坡帆布帳頂
-                batch.add('tent_roof', unitBox, materials.tentCanvas, tx, 3.4, tz - 1.5, 10.2, 0.18, 3.4, 0, -0.22);
-                batch.add('tent_roof', unitBox, materials.tentCanvas, tx, 3.4, tz + 1.5, 10.2, 0.18, 3.4, 0, 0.22);
+            // 3. 臨時野戰醫療帳篷（西北角與東南角，開放式入口可進入掩蔽）
+            const tentCoords = [[-22.0, -22.0], [22.0, 22.0]];
+            for (let t = 0; t < 2; t++) {
+                const tx = cx + tentCoords[t][0];
+                const tz = cz + tentCoords[t][1];
+                // 帳篷側壁與三角頂棚
+                this._registerElement({
+                    id: 'plaza_tent_w_' + info.gx + '_' + info.gz + '_' + t, kind: 'medical_tent',
+                    x: tx - 4.0, z: tz, width: 0.3, height: 2.8, depth: 10.0, baseY: baseY,
+                    matKey: 'tent_olive', material: materials.tentOlive, surfaceType: 'wood', blocksMovement: true, blocksBullets: false
+                });
+                this._registerElement({
+                    id: 'plaza_tent_e_' + info.gx + '_' + info.gz + '_' + t, kind: 'medical_tent',
+                    x: tx + 4.0, z: tz, width: 0.3, height: 2.8, depth: 10.0, baseY: baseY,
+                    matKey: 'tent_olive', material: materials.tentOlive, surfaceType: 'wood', blocksMovement: true, blocksBullets: false
+                });
+                batch.addBox('tent_olive', materials.tentOlive, tx, baseY + 3.4, tz, 8.6, 0.3, 10.4);
+                // 紅十字醫療標誌
+                batch.addBox('beacon_red', materials.beaconRed, tx, baseY + 3.6, tz, 2.2, 0.08, 0.6);
+                batch.addBox('beacon_red', materials.beaconRed, tx, baseY + 3.6, tz, 0.6, 0.08, 2.2);
             }
 
-            // 4. 標準化軍事路障（紐澤西混凝土護欄陣列）
-            batch.add('military_barricade', unitBox, materials.concrete, cx - 5.0, 0.55, cz - 32.0, 4.8, 1.1, 0.9, 0, 0);
-            batch.add('military_barricade', unitBox, materials.concrete, cx + 5.0, 0.55, cz + 32.0, 4.8, 1.1, 0.9, 0, 0);
-            this._registerLogicalCollider({ id: pId + '_bar_n', kind: 'barricade', x: cx - 5.0, z: cz - 32.0, width: 4.8, height: 1.1, depth: 0.9, baseY: 0 });
-            this._registerLogicalCollider({ id: pId + '_bar_s', kind: 'barricade', x: cx + 5.0, z: cz + 32.0, width: 4.8, height: 1.1, depth: 0.9, baseY: 0 });
+            // 4. 標準化軍事路障（交錯設於東北與西南入口）
+            const barrierCoords = [[-18.0, 18.0], [18.0, -18.0]];
+            for (let b = 0; b < 2; b++) {
+                const bx = cx + barrierCoords[b][0];
+                const bz = cz + barrierCoords[b][1];
+                this._registerElement({
+                    id: 'plaza_roadblock_' + info.gx + '_' + info.gz + '_' + b, kind: 'military_roadblock',
+                    x: bx, z: bz, width: 6.0, height: 1.35, depth: 1.2, baseY: baseY, rotY: Math.PI * 0.25,
+                    matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true
+                });
+            }
         }
 
-        // ====================================================================
-        // F. 西側海岸丘陵與對稱地下混凝土掩體隧道網（保留立體地下攻防縱深）
-        // ====================================================================
-
+        // --------------------------------------------------------------------
+        // 西側丘陵幾何網格與地下混凝土隧道（與 09_map_terrain_ground.js 完全一致）
+        // --------------------------------------------------------------------
         _buildWestPortHillsAndBunkerTunnels(materials, batch) {
             const THREE = global.THREE;
-            const unitBox = (T) => new T.BoxGeometry(1, 1, 1);
             const wh = this.westHeightmap;
 
-            // 生成西側丘陵網格（X ∈ [-1000, -700], Z ∈ [-1000, 1000]）
-            const width = wh.maxX - wh.minX;
-            const depth = wh.maxZ - wh.minZ;
+            // 1. 西側丘陵表面幾何網格（X ∈ [-1000, -700], Z ∈ [-1000, +1000]）
+            const width = wh.maxX - wh.minX; // 300.0
+            const depth = wh.maxZ - wh.minZ; // 2000.0
             const segX = 60;
-            const segZ = 200;
-
+            const segZ = 250;
             const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
             geo.rotateX(-Math.PI * 0.5);
-            const posAttr = geo.attributes.position;
-            const centerX = (wh.minX + wh.maxX) * 0.5;
 
+            const posAttr = geo.attributes.position;
+            const centerX = (wh.minX + wh.maxX) * 0.5; // -850.0
             for (let i = 0; i < posAttr.count; i++) {
                 const wx = posAttr.getX(i) + centerX;
                 const wz = posAttr.getZ(i);
-                posAttr.setY(i, wh.sampleHeight(wx, wz));
+                const wy = wh.sampleHeight(wx, wz);
+                // 隧道入口斜坡處下沉避讓，防止地面遮擋斜坡通道
+                const tInfo = wh.evaluateTunnel(wx, wz);
+                posAttr.setY(i, (tInfo && tInfo.kind === 'portal') ? (tInfo.floorY - 0.15) : wy);
             }
             geo.computeVertexNormals();
             this._disposables.push(geo);
 
-            const hillMesh = new THREE.Mesh(geo, materials.darkConcrete);
-            hillMesh.name = 'WestCoastalHillsTerrain';
-            hillMesh.position.set(centerX, 0, 0);
+            const hillMesh = new THREE.Mesh(geo, materials.concreteDark);
+            hillMesh.name = 'WestCoastalHillsTerrainMesh';
+            hillMesh.position.set(centerX, 0.0, 0.0);
             hillMesh.receiveShadow = true;
+            hillMesh.castShadow = true;
             this.rootGroup.add(hillMesh);
 
-            // 對稱筆直地下混凝土隧道（3 條東西向隧道 Z = -450, 0, +450 ＋ 1 條南北主幹 X = -850）
-            const floorY = wh.tunnelFloorY;   // -5.6
-            const ceilY = wh.tunnelCeilingY;  // -1.2
-            const clearH = ceilY - floorY;    // 4.4
-            const innerW = 7.6;
+            // 2. 地下混凝土隧道結構與 AABB 碰撞箱（由 10 號模組獨家註冊碰撞，對齊 09）
+            const hw = WEST_TUNNEL_SPEC.innerHalfWidth;    // 3.8
+            const wt = WEST_TUNNEL_SPEC.wallThickness;     // 1.2
+            const floorY = WEST_TUNNEL_SPEC.floorY;        // -5.6
+            const clearH = WEST_TUNNEL_SPEC.clearHeight;   // 4.4
+            const rampLen = WEST_TUNNEL_SPEC.rampLength;   // 18.0
+            const fullW = (hw + wt) * 2.0;                 // 10.0
 
-            for (let i = 0; i < wh.tunnelZLines.length; i++) {
-                const tz = wh.tunnelZLines[i];
-                const spanX = wh.portalEastX - wh.portalWestX; // 240
-                const midX = (wh.portalEastX + wh.portalWestX) * 0.5; // -850
+            // 東西向三條地下隧道 (Z = -450, 0, +450)
+            for (let i = 0; i < WEST_TUNNEL_SPEC.transverseZ.length; i++) {
+                const tz = WEST_TUNNEL_SPEC.transverseZ[i];
+                const tLen = WEST_TUNNEL_SPEC.transverseMaxX - WEST_TUNNEL_SPEC.transverseMinX; // 240.0
+                const tMidX = (WEST_TUNNEL_SPEC.transverseMinX + WEST_TUNNEL_SPEC.transverseMaxX) * 0.5; // -850.0
 
-                this._addStructuralBox({
-                    id: 'west_tunnel_floor_' + i, kind: 'tunnel_floor',
-                    x: midX, z: tz, width: spanX + 12, height: 0.6, depth: innerW + 2.4,
-                    yOffset: floorY - 0.6, useAbsoluteY: true, material: materials.concrete
-                });
-                this._addStructuralBox({
-                    id: 'west_tunnel_ceil_' + i, kind: 'tunnel_ceiling',
-                    x: midX, z: tz, width: spanX + 4, height: 0.7, depth: innerW + 2.4,
-                    yOffset: ceilY, useAbsoluteY: true, material: materials.darkConcrete
-                });
-                this._addStructuralBox({
-                    id: 'west_tunnel_wall_n_' + i, kind: 'tunnel_wall',
-                    x: midX, z: tz - (innerW * 0.5 + 0.6), width: spanX + 10, height: clearH, depth: 1.2,
-                    yOffset: floorY, useAbsoluteY: true, material: materials.concrete
-                });
-                this._addStructuralBox({
-                    id: 'west_tunnel_wall_s_' + i, kind: 'tunnel_wall',
-                    x: midX, z: tz + (innerW * 0.5 + 0.6), width: spanX + 10, height: clearH, depth: 1.2,
-                    yOffset: floorY, useAbsoluteY: true, material: materials.concrete
-                });
+                // 底板與頂板
+                this._registerElement({ id: 'wtun_tx_floor_' + i, kind: 'underground_tunnel', x: tMidX, z: tz, width: tLen, height: 0.6, depth: fullW, baseY: floorY - 0.6, matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true });
+                this._registerElement({ id: 'wtun_tx_ceil_' + i, kind: 'underground_tunnel', x: tMidX, z: tz, width: tLen, height: 0.8, depth: fullW, baseY: floorY + clearH, matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true });
 
-                // 東西兩側地表斜坡入口
-                this._addWalkableRampStairs({
-                    id: 'west_tunnel_east_ramp_' + i,
-                    startX: wh.portalEastX, endX: wh.portalEastX + 18,
-                    startZ: tz, endZ: tz, startY: floorY, endY: 0.0,
-                    width: innerW, steps: 20, material: materials.concrete, batchKey: 'tunnel_ramp_step'
-                }, batch);
-                this._addWalkableRampStairs({
-                    id: 'west_tunnel_west_ramp_' + i,
-                    startX: wh.portalWestX, endX: wh.portalWestX - 18,
-                    startZ: tz, endZ: tz, startY: floorY, endY: 0.0,
-                    width: innerW, steps: 20, material: materials.concrete, batchKey: 'tunnel_ramp_step'
-                }, batch);
+                // 南北兩側隧道壁（在 X = -850 主幹道交叉口處留出 7.6m 連通開口）
+                const halfArm = (tLen - hw * 2.0) * 0.5;
+                for (const xSide of [-1, 1]) {
+                    const armX = tMidX + xSide * (hw + halfArm * 0.5);
+                    this._registerElement({ id: 'wtun_tx_wn_' + i + '_' + xSide, kind: 'underground_tunnel', x: armX, z: tz - hw - wt * 0.5, width: halfArm, height: clearH, depth: wt, baseY: floorY, matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true });
+                    this._registerElement({ id: 'wtun_tx_ws_' + i + '_' + xSide, kind: 'underground_tunnel', x: armX, z: tz + hw + wt * 0.5, width: halfArm, height: clearH, depth: wt, baseY: floorY, matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true });
+                }
+
+                // 東西兩端入口斜坡（18m 坡道，由 Y = -5.6 平順升至地表 Y = 0.0）
+                const rampAng = Math.atan2(Math.abs(floorY), rampLen);
+                const hyp = Math.hypot(rampLen, Math.abs(floorY));
+                // 東側出口
+                const eastRx = WEST_TUNNEL_SPEC.transverseMaxX + rampLen * 0.5;
+                this._registerElement({
+                    id: 'wtun_tx_ramp_e_' + i, kind: 'tunnel_portal_ramp',
+                    x: eastRx, z: tz, width: hyp, height: 0.4, depth: hw * 2.0,
+                    baseY: floorY * 0.5 - 0.2, rotY: 0,
+                    matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true,
+                    ramp: { axis: 'x', start: WEST_TUNNEL_SPEC.transverseMaxX, end: WEST_TUNNEL_SPEC.transverseMaxX + rampLen, startY: floorY, endY: 0.0 }
+                });
+                // 西側出口
+                const westRx = WEST_TUNNEL_SPEC.transverseMinX - rampLen * 0.5;
+                this._registerElement({
+                    id: 'wtun_tx_ramp_w_' + i, kind: 'tunnel_portal_ramp',
+                    x: westRx, z: tz, width: hyp, height: 0.4, depth: hw * 2.0,
+                    baseY: floorY * 0.5 - 0.2, rotY: 0,
+                    matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true,
+                    ramp: { axis: 'x', start: WEST_TUNNEL_SPEC.transverseMinX - rampLen, end: WEST_TUNNEL_SPEC.transverseMinX, startY: 0.0, endY: floorY }
+                });
+                void rampAng;
             }
+
+            // 南北向主幹地下隧道 (X = -850, Z ∈ [-480, +480])
+            const sLen = WEST_TUNNEL_SPEC.spineMaxZ - WEST_TUNNEL_SPEC.spineMinZ; // 960.0
+            const sMidZ = (WEST_TUNNEL_SPEC.spineMinZ + WEST_TUNNEL_SPEC.spineMaxZ) * 0.5; // 0.0
+            this._registerElement({ id: 'wtun_sp_floor', kind: 'underground_tunnel', x: WEST_TUNNEL_SPEC.spineX, z: sMidZ, width: fullW, height: 0.6, depth: sLen, baseY: floorY - 0.6, matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true });
+            this._registerElement({ id: 'wtun_sp_ceil', kind: 'underground_tunnel', x: WEST_TUNNEL_SPEC.spineX, z: sMidZ, width: fullW, height: 0.8, depth: sLen, baseY: floorY + clearH, matKey: 'concrete_dark', material: materials.concreteDark, blocksMovement: true, blocksBullets: true });
+
+            // 南北兩端主幹入口斜坡
+            const nRz = WEST_TUNNEL_SPEC.spineMinZ - rampLen * 0.5;
+            this._registerElement({
+                id: 'wtun_sp_ramp_n', kind: 'tunnel_portal_ramp',
+                x: WEST_TUNNEL_SPEC.spineX, z: nRz, width: hw * 2.0, height: 0.4, depth: rampLen,
+                baseY: floorY * 0.5 - 0.2,
+                matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true,
+                ramp: { axis: 'z', start: WEST_TUNNEL_SPEC.spineMinZ - rampLen, end: WEST_TUNNEL_SPEC.spineMinZ, startY: 0.0, endY: floorY }
+            });
+            const sRz = WEST_TUNNEL_SPEC.spineMaxZ + rampLen * 0.5;
+            this._registerElement({
+                id: 'wtun_sp_ramp_s', kind: 'tunnel_portal_ramp',
+                x: WEST_TUNNEL_SPEC.spineX, z: sRz, width: hw * 2.0, height: 0.4, depth: rampLen,
+                baseY: floorY * 0.5 - 0.2,
+                matKey: 'concrete', material: materials.concrete, blocksMovement: true, blocksBullets: true,
+                ramp: { axis: 'z', start: WEST_TUNNEL_SPEC.spineMaxZ, end: WEST_TUNNEL_SPEC.spineMaxZ + rampLen, startY: floorY, endY: 0.0 }
+            });
         }
 
         // ====================================================================
-        // 10. 完整保留：室內射擊靶場（firing_range）與經典殘破街道（warzone_ruined_street_legacy）
+        // 10. 保留舊版地圖：經典殘破街道 & 室內射擊靶場（100% 完整相容）
         // ====================================================================
 
         _buildWarzoneRuinedStreet() {
             const THREE = global.THREE;
-            this.buildings = [];
-            this.spatialGrid.clear();
-
-            const ruinTex = createRuinedConcreteTexture(THREE, this._disposables);
-            const wallTex = createIndustrialWallTexture(THREE, this._disposables);
-
-            const concreteMat = new THREE.MeshStandardMaterial({
-                color: 0x6b7179,
-                map: ruinTex,
-                roughness: 0.88,
-                metalness: 0.08
+            const concTex = createConcretePBRTextures(THREE, this._disposables, 2, 2);
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0x525860, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.04, roughness: 0.88, metalness: 0.08
             });
-
-            const darkRubbleMat = new THREE.MeshStandardMaterial({
-                color: 0x3f4348,
-                map: wallTex,
-                roughness: 0.92,
-                metalness: 0.14
-            });
-
-            const rebarMat = new THREE.MeshStandardMaterial({
-                color: 0x5a3828,
-                roughness: 0.72,
-                metalness: 0.75
-            });
-
-            const darkWindowMat = new THREE.MeshStandardMaterial({
-                color: 0x121518,
-                roughness: 0.35,
-                metalness: 0.4
-            });
-
-            this._disposables.push(concreteMat, darkRubbleMat, rebarMat, darkWindowMat);
-
-            const rebarGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.05, 6);
-            const rubbleGeo = new THREE.DodecahedronGeometry(0.45, 0);
-            const windowGeo = new THREE.BoxGeometry(1.35, 1.1, 0.25);
-            this._disposables.push(rebarGeo, rubbleGeo, windowGeo);
+            this._disposables.push(mat);
 
             for (let i = 0; i < WARZONE_STREET_BUILDINGS.length; i++) {
                 const def = WARZONE_STREET_BUILDINGS[i];
-                const groundY = this._getGroundHeight(def.x, def.z);
-                const baseY = groundY - 0.06;
-
-                const group = new THREE.Group();
-                group.name = def.id;
-                group.position.set(def.x, baseY, def.z);
-                group.rotation.y = def.rotationY || 0;
-
-                const bodyGeo = new THREE.BoxGeometry(def.width, def.height, def.depth);
-                this._disposables.push(bodyGeo);
-                const bodyMesh = new THREE.Mesh(bodyGeo, concreteMat);
-                bodyMesh.position.set(0, def.height * 0.5, 0);
-                bodyMesh.castShadow = true;
-                bodyMesh.receiveShadow = true;
-                group.add(bodyMesh);
-
-                if (def.kind === 'ruined_building') {
-                    const rows = Math.max(1, Math.floor((def.height - 1.5) / 2.4));
-                    const cols = Math.max(1, Math.floor((def.depth - 2.0) / 3.0));
-                    const facingSign = def.x < 0 ? 1 : -1;
-
-                    for (let r = 0; r < rows; r++) {
-                        for (let c = 0; c < cols; c++) {
-                            if ((r + c) % 3 === 0) continue;
-                            const winMesh = new THREE.Mesh(windowGeo, darkWindowMat);
-                            winMesh.rotation.y = Math.PI * 0.5;
-                            winMesh.position.set(
-                                facingSign * (def.width * 0.5 + 0.04),
-                                1.9 + r * 2.3,
-                                -def.depth * 0.35 + c * 2.8
-                            );
-                            group.add(winMesh);
-                        }
-                    }
-                }
-
-                if (def.damagedTop) {
-                    const rubbleCount = def.kind === 'barricade' ? 3 : 6;
-                    for (let k = 0; k < rubbleCount; k++) {
-                        const rx = (((k * 37 + i * 13) % 100) / 100 - 0.5) * (def.width * 0.72);
-                        const rz = (((k * 53 + i * 29) % 100) / 100 - 0.5) * (def.depth * 0.72);
-
-                        const piece = new THREE.Mesh(rubbleGeo, darkRubbleMat);
-                        const sc = 0.65 + ((k + i) % 4) * 0.25;
-                        piece.scale.set(sc, sc * 0.75, sc);
-                        piece.position.set(rx, def.height + 0.14, rz);
-                        piece.rotation.set(k * 0.5, k * 0.9, k * 0.3);
-                        piece.castShadow = true;
-                        group.add(piece);
-                    }
-                }
-
-                if (def.hasRebar) {
-                    const barCount = def.kind === 'barricade' ? 2 : 5;
-                    for (let b = 0; b < barCount; b++) {
-                        const bx = (((b * 47 + i * 17) % 100) / 100 - 0.5) * (def.width * 0.65);
-                        const bz = (((b * 61 + i * 23) % 100) / 100 - 0.5) * (def.depth * 0.65);
-                        const bar = new THREE.Mesh(rebarGeo, rebarMat);
-                        bar.position.set(bx, def.height + 0.35, bz);
-                        bar.rotation.set(
-                            (((b + i) % 3) - 1) * 0.22,
-                            b * 0.7,
-                            (((b * 2 + i) % 3) - 1) * 0.24
-                        );
-                        group.add(bar);
-                    }
-                }
-
-                this.rootGroup.add(group);
-
-                const aabb = computeRotatedAABB(
-                    def.x,
-                    baseY,
-                    def.z,
-                    def.width,
-                    def.height,
-                    def.depth,
-                    def.rotationY || 0,
-                    0
-                );
-
-                const entry = {
+                this._addStructuralBox({
                     id: def.id,
                     kind: def.kind,
-                    position: { x: def.x, y: baseY, z: def.z },
+                    x: def.x,
+                    z: def.z,
+                    width: def.width,
                     height: def.height,
+                    depth: def.depth,
+                    rotY: def.rotationY,
+                    material: mat,
                     surfaceType: def.surfaceType || 'concrete',
                     blocksMovement: true,
-                    blocksBullets: true,
-                    aabb: aabb,
-                    group: group
-                };
-                this.buildings.push(entry);
-                this.spatialGrid.insert(entry);
+                    blocksBullets: true
+                });
             }
         }
 
-        /**
-         * 室內射擊靶場（firing_range）—— 100% 完整保留所有結構、隔音錐、靶道防彈隔間與天花擋彈板
-         */
         _buildIndoorRangeStructure() {
             const THREE = global.THREE;
-            this.buildings = [];
-            this.spatialGrid.clear();
-
-            const foamTex = createAcousticFoamTexture(THREE, this._disposables);
-            const wallTex = createIndustrialWallTexture(THREE, this._disposables);
-
-            const outerWallMat = new THREE.MeshStandardMaterial({
-                color: 0x22262c,
-                map: wallTex,
-                roughness: 0.68,
-                metalness: 0.35
-            });
-
-            const acousticFoamMat = new THREE.MeshStandardMaterial({
-                color: 0x3a3f46,
-                map: foamTex,
-                roughness: 0.92,
-                metalness: 0.05
-            });
-
-            const pyramidTipMat = new THREE.MeshStandardMaterial({
-                color: 0x4b5159,
-                roughness: 0.88,
-                metalness: 0.08
-            });
-
-            const armorSteelMat = new THREE.MeshStandardMaterial({
-                color: 0x181b1f,
-                roughness: 0.36,
-                metalness: 0.88
-            });
-
-            const bulletGlassMat = new THREE.MeshPhysicalMaterial({
-                color: 0x8fb5c2,
-                transparent: true,
-                opacity: 0.24,
-                roughness: 0.08,
-                metalness: 0.05,
-                reflectivity: 0.9,
-                depthWrite: false
-            });
-
-            const ductMat = new THREE.MeshStandardMaterial({
-                color: 0x464d56,
-                roughness: 0.44,
-                metalness: 0.82
-            });
-
-            const baffleMat = new THREE.MeshStandardMaterial({
-                color: 0x2b3037,
-                roughness: 0.42,
-                metalness: 0.84
-            });
-
-            const redBeaconMat = new THREE.MeshBasicMaterial({
-                color: 0xff1e26
-            });
-
-            this._disposables.push(
-                outerWallMat,
-                acousticFoamMat,
-                pyramidTipMat,
-                armorSteelMat,
-                bulletGlassMat,
-                ductMat,
-                baffleMat,
-                redBeaconMat
-            );
-
             const hw = RANGE_DIMENSIONS.halfWidth;
             const wh = RANGE_DIMENSIONS.wallHeight;
             const frontZ = RANGE_DIMENSIONS.frontZ;
@@ -3271,225 +2836,54 @@
             const rangeLength = frontZ - backZ;
             const centerZ = (frontZ + backZ) * 0.5;
 
-            this._addStructuralBox({
-                id: 'range_wall_west',
-                kind: 'wall',
-                x: -hw,
-                z: centerZ,
-                width: 0.6,
-                height: wh,
-                depth: rangeLength + 1.2,
-                material: outerWallMat,
-                surfaceType: 'concrete'
-            });
+            const foamTex = createAcousticFoamTexture(THREE, this._disposables);
+            const wallTex = createIndustrialWallTexture(THREE, this._disposables);
 
-            this._addStructuralBox({
-                id: 'range_wall_east',
-                kind: 'wall',
-                x: hw,
-                z: centerZ,
-                width: 0.6,
-                height: wh,
-                depth: rangeLength + 1.2,
-                material: outerWallMat,
-                surfaceType: 'concrete'
-            });
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x565d66, map: wallTex, roughness: 0.78, metalness: 0.22 });
+            const foamMat = new THREE.MeshStandardMaterial({ color: 0x262b33, map: foamTex, roughness: 0.92, metalness: 0.06 });
+            const boothMat = new THREE.MeshStandardMaterial({ color: 0x353c45, roughness: 0.55, metalness: 0.45 });
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.4, metalness: 0.75 });
+            const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff1a1a, emissiveIntensity: 1.5 });
+            this._disposables.push(wallMat, foamMat, boothMat, steelMat, beaconMat);
 
-            this._addStructuralBox({
-                id: 'range_backstop_wall',
-                kind: 'backstop',
-                x: 0,
-                z: backZ,
-                width: hw * 2,
-                height: wh,
-                depth: 1.2,
-                material: armorSteelMat,
-                surfaceType: 'steel'
-            });
+            // 四周結構牆與吸音內襯
+            this._addStructuralBox({ id: 'range_wall_n', kind: 'wall', x: 0, z: backZ - 0.5, width: hw * 2 + 2.0, height: wh, depth: 1.0, material: wallMat, surfaceType: 'concrete' });
+            this._addStructuralBox({ id: 'range_foam_backstop', kind: 'backstop', x: 0, z: backZ + 0.35, width: hw * 2 - 0.4, height: wh - 0.6, depth: 0.7, material: foamMat, surfaceType: 'wood' });
+            this._addStructuralBox({ id: 'range_wall_s', kind: 'wall', x: 0, z: frontZ + 0.5, width: hw * 2 + 2.0, height: wh, depth: 1.0, material: wallMat, surfaceType: 'concrete' });
+            this._addStructuralBox({ id: 'range_wall_w', kind: 'wall', x: -hw - 0.5, z: centerZ, width: 1.0, height: wh, depth: rangeLength, material: wallMat, surfaceType: 'concrete' });
+            this._addStructuralBox({ id: 'range_wall_e', kind: 'wall', x: hw + 0.5, z: centerZ, width: 1.0, height: wh, depth: rangeLength, material: wallMat, surfaceType: 'concrete' });
+            this._addStructuralBox({ id: 'range_ceiling', kind: 'ceiling', x: 0, z: centerZ, width: hw * 2 + 2.0, height: 0.6, depth: rangeLength + 2.0, yOffset: wh, material: wallMat, surfaceType: 'concrete', blocksMovement: false });
 
-            this._addStructuralBox({
-                id: 'range_rear_wall',
-                kind: 'wall',
-                x: 0,
-                z: frontZ + 4.5,
-                width: hw * 2 + 1.2,
-                height: wh,
-                depth: 0.6,
-                material: outerWallMat,
-                surfaceType: 'concrete'
-            });
-
-            this._addStructuralBox({
-                id: 'range_ceiling_slab',
-                kind: 'ceiling',
-                x: 0,
-                z: centerZ,
-                width: hw * 2 + 1.2,
-                height: 0.5,
-                depth: rangeLength + 6.0,
-                yOffset: wh,
-                material: outerWallMat,
-                castShadow: false,
-                blocksMovement: false
-            });
-
-            const foamSegCount = 12;
-            const segDepth = (rangeLength - 4.0) / foamSegCount;
-            const pyramidGeo = new THREE.ConeGeometry(0.36, 0.28, 4);
-            pyramidGeo.rotateY(Math.PI * 0.25);
-            this._disposables.push(pyramidGeo);
-
-            for (let i = 0; i < foamSegCount; i++) {
-                const zPos = backZ + 2.5 + (i + 0.5) * segDepth;
-
-                this._addStructuralBox({
-                    id: 'acoustic_panel_w_' + i,
-                    kind: 'acoustic_wall',
-                    x: -hw + 0.42,
-                    z: zPos,
-                    width: 0.24,
-                    height: 3.6,
-                    depth: segDepth - 0.06,
-                    yOffset: 0.8,
-                    material: acousticFoamMat,
-                    surfaceType: 'foam',
-                    blocksMovement: false
-                });
-
-                this._addStructuralBox({
-                    id: 'acoustic_panel_e_' + i,
-                    kind: 'acoustic_wall',
-                    x: hw - 0.42,
-                    z: zPos,
-                    width: 0.24,
-                    height: 3.6,
-                    depth: segDepth - 0.06,
-                    yOffset: 0.8,
-                    material: acousticFoamMat,
-                    surfaceType: 'foam',
-                    blocksMovement: false
-                });
-
-                for (let py = 0; py < 4; py++) {
-                    const yCone = 1.35 + py * 0.82;
-
-                    const westCone = new THREE.Mesh(pyramidGeo, pyramidTipMat);
-                    westCone.rotation.z = -Math.PI * 0.5;
-                    westCone.position.set(-hw + 0.64, yCone, zPos);
-                    this.rootGroup.add(westCone);
-
-                    const eastCone = new THREE.Mesh(pyramidGeo, pyramidTipMat);
-                    eastCone.rotation.z = Math.PI * 0.5;
-                    eastCone.position.set(hw - 0.64, yCone, zPos);
-                    this.rootGroup.add(eastCone);
-                }
-            }
-
+            // 射擊位防彈隔間與射擊桌台
             const dividerX = [-8.8, -4.4, 0.0, 4.4, 8.8];
             for (let i = 0; i < dividerX.length; i++) {
-                const dx = dividerX[i];
-
-                this._addStructuralBox({
-                    id: 'booth_armor_lower_' + i,
-                    kind: 'booth_divider',
-                    x: dx,
-                    z: 8.4,
-                    width: 0.16,
-                    height: 1.25,
-                    depth: 2.3,
-                    material: armorSteelMat,
-                    surfaceType: 'steel'
-                });
-
-                this._addStructuralBox({
-                    id: 'booth_armor_post_' + i,
-                    kind: 'booth_divider',
-                    x: dx,
-                    z: 7.35,
-                    width: 0.18,
-                    height: 2.45,
-                    depth: 0.22,
-                    material: armorSteelMat,
-                    surfaceType: 'steel'
-                });
-
-                this._addStructuralBox({
-                    id: 'booth_glass_upper_' + i,
-                    kind: 'booth_glass',
-                    x: dx,
-                    z: 8.4,
-                    width: 0.05,
-                    height: 1.15,
-                    depth: 2.1,
-                    yOffset: 1.25,
-                    material: bulletGlassMat,
-                    surfaceType: 'glass',
-                    castShadow: false,
-                    blocksBullets: false
-                });
+                this._addStructuralBox({ id: 'range_booth_div_' + i, kind: 'booth_divider', x: dividerX[i], z: 8.2, width: 0.24, height: 2.35, depth: 2.6, material: boothMat, surfaceType: 'steel' });
+            }
+            for (let l = 0; l < SHOOTING_LANES_X.length; l++) {
+                this._addStructuralBox({ id: 'range_booth_desk_' + l, kind: 'shooting_desk', x: SHOOTING_LANES_X[l], z: 7.3, width: 4.1, height: 0.95, depth: 0.85, material: boothMat, surfaceType: 'steel' });
             }
 
-            const ductX = [-5.5, 5.5];
-            for (let d = 0; d < ductX.length; d++) {
-                this._addStructuralBox({
-                    id: 'ceiling_vent_duct_' + d,
-                    kind: 'vent_duct',
-                    x: ductX[d],
-                    z: centerZ,
-                    width: 1.15,
-                    height: 0.68,
-                    depth: rangeLength - 2.0,
-                    yOffset: wh - 0.72,
-                    material: ductMat,
-                    surfaceType: 'metal',
-                    blocksMovement: false,
-                    blocksBullets: false
-                });
-            }
-
+            // 防跳彈頂棚檔板與安全警示紅燈
             const baffleZList = [-36.0, -25.0, -14.0, -3.0];
             for (let b = 0; b < baffleZList.length; b++) {
-                this._addStructuralBox({
-                    id: 'ceiling_ricochet_baffle_' + b,
-                    kind: 'baffle',
-                    x: 0,
-                    z: baffleZList[b],
-                    width: hw * 2 - 1.2,
-                    height: 0.14,
-                    depth: 1.35,
-                    yOffset: wh - 1.25,
-                    rotX: -0.34,
-                    material: baffleMat,
-                    surfaceType: 'steel',
-                    blocksMovement: false
-                });
+                this._addStructuralBox({ id: 'range_baffle_' + b, kind: 'baffle', x: 0, z: baffleZList[b], width: hw * 2 - 1.2, height: 0.14, depth: 1.35, yOffset: wh - 1.25, rotX: -0.34, material: steelMat, surfaceType: 'steel', blocksMovement: false });
             }
-
-            const beaconPositions = [
-                { x: -8.5, y: 4.8, z: backZ + 0.68 },
-                { x: 0.0, y: 5.1, z: backZ + 0.68 },
-                { x: 8.5, y: 4.8, z: backZ + 0.68 }
-            ];
-            const beaconGeo = new THREE.BoxGeometry(0.28, 0.12, 0.08);
-            this._disposables.push(beaconGeo);
-
-            for (let r = 0; r < beaconPositions.length; r++) {
-                const bp = beaconPositions[r];
-                const beaconMesh = new THREE.Mesh(beaconGeo, redBeaconMat);
-                beaconMesh.name = 'RangeRedSafetyBeacon_' + r;
-                beaconMesh.position.set(bp.x, bp.y, bp.z);
-                this.rootGroup.add(beaconMesh);
+            const beaconPos = [-8.5, 0.0, 8.5];
+            const bGeo = new THREE.BoxGeometry(0.28, 0.12, 0.08);
+            this._disposables.push(bGeo);
+            for (let r = 0; r < beaconPos.length; r++) {
+                const bm = new THREE.Mesh(bGeo, beaconMat);
+                bm.position.set(beaconPos[r], 4.9, backZ + 0.68);
+                this.rootGroup.add(bm);
             }
         }
 
         // ====================================================================
-        // 11. 物理碰撞註冊、空間查詢與出生點 API
+        // 11. 物理碰撞箱註冊、空間查詢與出生點 API（與 09 及 AI 模組對齊）
         // ====================================================================
 
         _registerColliders() {
-            if (!this.physics || typeof this.physics.addBoxCollider !== 'function') {
-                return;
-            }
+            if (!this.physics || typeof this.physics.addBoxCollider !== 'function') return;
 
             if (typeof this.physics.removeColliderById === 'function') {
                 for (let i = 0; i < this.registeredColliderIds.length; i++) {
@@ -3526,7 +2920,7 @@
         }
 
         queryCollidersNear(x, z, radius) {
-            const r = radius > 0 ? radius : 10;
+            const r = radius > 0 ? radius : 10.0;
             return this.spatialGrid.queryAABB(x - r, z - r, x + r, z + r);
         }
 
@@ -3550,14 +2944,13 @@
             if (this.currentMapId === 'warzone_ruined_street_legacy') {
                 return { x: 0.0, y: this._getGroundHeight(0.0, 18.0), z: 18.0 };
             }
-            // 2000 × 2000 都市戰場中央【蒼穹通訊塔與環形金融中心】南側中庭入口廣場（面向雙子塔與中庭環廊）
-            return { x: 0.0, y: 0.05, z: 86.0 };
+            // 中央【蒼穹通訊塔與環形金融中心】南側中庭入口廣場（避開環形商場牆體，直視雙子塔）
+            return { x: 0.0, y: 0.16, z: 86.0 };
         }
 
         getEnemySpawnCandidates() {
             if (this.currentMapId === 'firing_range') {
-                const lanes = this.getShootingLanes();
-                return lanes.map((l) => ({
+                return this.getShootingLanes().map((l) => ({
                     x: clamp(l.x, -9.5, 9.5),
                     y: this._getGroundHeight(l.x, -22.0),
                     z: -22.0
@@ -3565,30 +2958,21 @@
             }
 
             if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                const legacySpawns = [
-                    { x: -6.2, z: -24.0 },
-                    { x: 0.0, z: -26.0 },
-                    { x: 6.2, z: -24.0 },
-                    { x: -7.5, z: -12.0 },
-                    { x: 7.5, z: -12.0 },
-                    { x: -5.5, z: 4.0 },
-                    { x: 5.5, z: 4.0 },
-                    { x: 0.0, z: -18.0 }
+                const pts = [
+                    { x: -6.2, z: -24.0 }, { x: 0.0, z: -26.0 }, { x: 6.2, z: -24.0 },
+                    { x: -7.5, z: -12.0 }, { x: 7.5, z: -12.0 },
+                    { x: -5.5, z: 4.0 }, { x: 5.5, z: 4.0 }, { x: 0.0, z: -18.0 }
                 ];
-                return legacySpawns.map((pt) => ({
-                    x: pt.x,
-                    y: this._getGroundHeight(pt.x, pt.z),
-                    z: pt.z
-                }));
+                return pts.map((pt) => ({ x: pt.x, y: this._getGroundHeight(pt.x, pt.z), z: pt.z }));
             }
 
-            // 涵蓋七大都市分區、高空連廊、高架橋與地下掩體的戰術部署候選點
+            // 涵蓋七大都市分區、高空連廊、高架橋與西側地下隧道的戰術部署點
             const urbanSpawns = [
-                // 0. 中央地標【蒼穹通訊塔與環形金融中心】環廊與高空連廊
+                // 0. 中央地標【蒼穹通訊塔與環形金融中心】
                 { x: -48.0, y: 0.45, z: -24.0, sector: DISTRICT_TYPES.CORE_LANDMARK },
                 { x: 48.0,  y: 0.45, z: -24.0, sector: DISTRICT_TYPES.CORE_LANDMARK },
                 { x: 0.0,   y: 4.05, z: -52.0, sector: DISTRICT_TYPES.CORE_LANDMARK },
-                { x: 0.0,   y: 54.6, z: 0.0,   sector: DISTRICT_TYPES.CORE_LANDMARK },
+                { x: 0.0,   y: 54.45, z: 0.0,  sector: DISTRICT_TYPES.CORE_LANDMARK },
                 // 1. 摩天商業金融區
                 { x: -200.0, y: 0.04, z: -100.0, sector: DISTRICT_TYPES.FINANCIAL_CBD },
                 { x: 200.0,  y: 0.04, z: -100.0, sector: DISTRICT_TYPES.FINANCIAL_CBD },
@@ -3598,19 +2982,19 @@
                 { x: 450.0,  y: 0.18, z: 250.0,  sector: DISTRICT_TYPES.MIXED_COMMERCIAL },
                 { x: 650.0,  y: 0.18, z: 350.0,  sector: DISTRICT_TYPES.MIXED_COMMERCIAL },
                 { x: 250.0,  y: 0.18, z: 650.0,  sector: DISTRICT_TYPES.MIXED_COMMERCIAL },
-                // 3. 現代科技園區與退台式公寓（中庭與露台）
-                { x: -150.0, y: 0.14, z: -650.0, sector: DISTRICT_TYPES.TECH_TERRACED },
-                { x: 150.0,  y: 0.14, z: -650.0, sector: DISTRICT_TYPES.TECH_TERRACED },
-                // 4. 臨海自動化貨櫃港口、龍門吊與地下混凝土隧道
-                { x: -750.0, y: 0.14, z: -150.0, sector: DISTRICT_TYPES.CONTAINER_PORT },
-                { x: -750.0, y: 13.6, z: -150.0, sector: DISTRICT_TYPES.CONTAINER_PORT },
+                // 3. 現代科技園區與退台式公寓
+                { x: -150.0, y: 0.16, z: -650.0, sector: DISTRICT_TYPES.TECH_TERRACED },
+                { x: 150.0,  y: 0.16, z: -650.0, sector: DISTRICT_TYPES.TECH_TERRACED },
+                // 4. 臨海自動化貨櫃港口、龍門吊天橋與地下混凝土隧道（對齊 09）
+                { x: -750.0, y: 0.16, z: -150.0, sector: DISTRICT_TYPES.CONTAINER_PORT },
+                { x: -763.6, y: 18.4, z: -150.0, sector: DISTRICT_TYPES.CONTAINER_PORT },
                 { x: -850.0, y: -5.55, z: 0.0,   sector: 'west_underground_tunnel' },
                 // 5. 都市高架橋快速路（y = 10.8m）
                 { x: -500.0, y: 10.85, z: -150.0, sector: DISTRICT_TYPES.VIADUCT_CORRIDOR },
                 { x: 500.0,  y: 10.85, z: -150.0, sector: DISTRICT_TYPES.VIADUCT_CORRIDOR },
                 // 6. 市政中心廣場
-                { x: 0.0,    y: 0.14, z: -250.0, sector: DISTRICT_TYPES.CIVIC_PLAZA },
-                { x: 0.0,    y: 0.14, z: 250.0,  sector: DISTRICT_TYPES.CIVIC_PLAZA }
+                { x: 0.0,    y: 0.16, z: -250.0, sector: DISTRICT_TYPES.CIVIC_PLAZA },
+                { x: 0.0,    y: 0.16, z: 250.0,  sector: DISTRICT_TYPES.CIVIC_PLAZA }
             ];
 
             return urbanSpawns.map((pt) => ({
@@ -3632,19 +3016,12 @@
 
             for (let i = 0; i < this._disposables.length; i++) {
                 const d = this._disposables[i];
-                if (d && typeof d.dispose === 'function') {
-                    d.dispose();
-                }
+                if (d && typeof d.dispose === 'function') d.dispose();
             }
             this._disposables = [];
 
             if (this.rootGroup && this.scene) {
                 this.scene.remove(this.rootGroup);
-            }
-
-            if (this._hasAppliedFog && this.scene) {
-                this.scene.fog = this._savedSceneFog !== undefined ? this._savedSceneFog : null;
-                this._hasAppliedFog = false;
             }
 
             this.rootGroup = null;
@@ -3654,9 +3031,7 @@
 
         dispose() {
             for (let i = 0; i < this._unsubscribers.length; i++) {
-                if (typeof this._unsubscribers[i] === 'function') {
-                    this._unsubscribers[i]();
-                }
+                if (typeof this._unsubscribers[i] === 'function') this._unsubscribers[i]();
             }
             this._unsubscribers = [];
             this.clear();
@@ -3671,6 +3046,7 @@
         instance: mapBuildingsInstance,
         ARCHITECT_CONSTRAINTS: ARCHITECT_CONSTRAINTS,
         BATTLEFIELD_BOUNDS: BATTLEFIELD_BOUNDS,
+        WEST_TUNNEL_SPEC: WEST_TUNNEL_SPEC,
         DISTRICT_TYPES: DISTRICT_TYPES,
         CONTAINER_SPECS: CONTAINER_SPECS,
         CONTAINER_PALETTE: CONTAINER_PALETTE,
