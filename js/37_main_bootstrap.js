@@ -245,7 +245,35 @@
         }
 
         _getPbrTextureFactory() {
-            return TacticalWarfare.PBRTextureFactory || TacticalWarfare.PbrMaterials || null;
+            if (TacticalWarfare.PBRTextureFactory) {
+                return TacticalWarfare.PBRTextureFactory;
+            }
+            if (TacticalWarfare.PbrMaterials) {
+                return TacticalWarfare.PbrMaterials;
+            }
+            const regMod = (typeof TacticalWarfare.getModule === 'function'
+                ? TacticalWarfare.getModule('07_pbr_texture_factory')
+                : (TacticalWarfare.modules && TacticalWarfare.modules['07_pbr_texture_factory'])) || null;
+            return (regMod && (regMod.instance || regMod)) || null;
+        }
+
+        _getPbrContextPayload(explicitFactory) {
+            const pbrFactory = explicitFactory || this._getPbrTextureFactory();
+            const regMod = (typeof TacticalWarfare.getModule === 'function'
+                ? TacticalWarfare.getModule('07_pbr_texture_factory')
+                : (TacticalWarfare.modules && TacticalWarfare.modules['07_pbr_texture_factory'])) || null;
+            const architectConstraints = (pbrFactory && typeof pbrFactory.getArchitectConstraints === 'function')
+                ? pbrFactory.getArchitectConstraints()
+                : ((regMod && regMod.ARCHITECT_CONSTRAINTS) || null);
+            const zonePalettes = (pbrFactory && pbrFactory.ZONE_PBR_PALETTES)
+                || (regMod && regMod.ZONE_PBR_PALETTES)
+                || null;
+            return {
+                pbrFactory: pbrFactory,
+                textureFactory: pbrFactory,
+                architectConstraints: architectConstraints,
+                zonePalettes: zonePalettes
+            };
         }
 
         /**
@@ -1569,7 +1597,7 @@
             const propsMod = TacticalWarfare.MapPropsCovers;
             if (!bldgMod && !terrainMod && !propsMod) return;
 
-            const pbrFactory = this._getPbrTextureFactory();
+            const pbrCtx = this._getPbrContextPayload();
             const rawMapId = GameState && typeof GameState.get === 'function'
                 ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
                 : DEFAULT_WARZONE_MAP_ID;
@@ -1581,13 +1609,13 @@
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
-                    terrainMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    terrainMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE }, pbrCtx));
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId, { pbrFactory: pbrFactory, textureFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    bldgMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE }, pbrCtx));
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
-                    propsMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    propsMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE }, pbrCtx));
                 }
             }
         }
@@ -1923,7 +1951,7 @@
                 scene.add(this._grenadeGroup);
             }
 
-            // 1. 初始化 07 程序化 PBR 材質工廠
+            // 1. 初始化 07 程序化 PBR 材質工廠（含四大工程建築約束與七大都市分區 PBR 調色盤）
             const pbrFactory = this._getPbrTextureFactory();
             if (pbrFactory && typeof pbrFactory.init === 'function' && !pbrFactory.initialized) {
                 const quality = (GameState && typeof GameState.get === 'function')
@@ -1931,6 +1959,7 @@
                     : 'high';
                 pbrFactory.init({ scene: scene, quality: quality });
             }
+            const pbrCtx = this._getPbrContextPayload(pbrFactory);
 
             // 2. 初始化大氣光影與距離霧效（Fog）
             const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
@@ -1958,38 +1987,34 @@
                 opts.mapId || (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID) : DEFAULT_WARZONE_MAP_ID)
             );
             if (terrainMod && typeof terrainMod.init === 'function' && !terrainMod.initialized) {
-                terrainMod.init({
+                terrainMod.init(Object.assign({
                     scene: scene,
-                    pbrFactory: pbrFactory,
                     physics: TacticalWarfare.PhysicsCollision,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
-                });
+                }, pbrCtx));
             }
 
             // 5. 初始化 10 程式化幾何陣列戰場與建築系統（中央貨櫃物流樞紐＋高架龍門吊＋東側階梯式建築群＋西側丘陵與地下掩體隧道＋2D空間雜湊網格）
             if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
-                TacticalWarfare.MapBuildings.init({
+                TacticalWarfare.MapBuildings.init(Object.assign({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    pbrFactory: pbrFactory,
-                    textureFactory: pbrFactory,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
-                });
+                }, pbrCtx));
             }
 
             if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function' && !TacticalWarfare.MapPropsCovers.initialized) {
-                TacticalWarfare.MapPropsCovers.init({
+                TacticalWarfare.MapPropsCovers.init(Object.assign({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
-                    pbrFactory: pbrFactory,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
-                });
+                }, pbrCtx));
             }
 
             if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
@@ -2511,6 +2536,11 @@
                             this._syncMapForCurrentState(true);
                             if (this._isFiringRangeMode()) {
                                 this._keepRangePlayerSafe();
+                            }
+                        } else if (payload.path === 'settings.graphicsQuality') {
+                            const pbrFactory = this._getPbrTextureFactory();
+                            if (pbrFactory && typeof pbrFactory.init === 'function' && typeof payload.value === 'string') {
+                                pbrFactory.init({ quality: payload.value });
                             }
                         } else if (payload.path === 'phase') {
                             const nextPhase = typeof payload.value === 'string' ? payload.value.toLowerCase() : '';
@@ -3291,6 +3321,10 @@
             if (typeof TacticalWarfare.disposeTacticalHandsController === 'function') {
                 TacticalWarfare.disposeTacticalHandsController();
             }
+            const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && typeof pbrFactory.dispose === 'function') {
+                pbrFactory.dispose();
+            }
             this._clearEventSubscriptions();
             this.scene = null;
             this.initialized = false;
@@ -3309,4 +3343,5 @@
     };
 
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
-    TacticalWar
+    TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
+})(window);
