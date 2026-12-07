@@ -1,15 +1,9 @@
-/**
- * ============================================================================
- * 05_physics_collision.js
- * 3D 戰術物理、移動碰撞滑移、角色實體推擠、射線彈道相交與爆炸範圍計算核心
- * ============================================================================
- */
 (function (global) {
     'use strict';
 
     const TacticalWarfare = global.TacticalWarfare;
     if (!TacticalWarfare) {
-        throw new Error('05_physics_collision.js 必須在 01_event_bus_state.js 之後載入');
+        throw new Error('05_physics_collision.js requires 01_event_bus_state.js');
     }
 
     const Events = TacticalWarfare.Events || {};
@@ -19,12 +13,13 @@
     const PHYSICS_CONFIG = Object.freeze({
         gravity: 22.0,
         terminalVelocity: -42.0,
-        worldHalfExtent: 49.0,
-        defaultStepHeight: 0.32,
+        worldHalfExtent: 1000.0,
+        defaultStepHeight: 0.34,
         playerRadius: 0.46,
         enemyRadius: 0.48,
-        maxRayDistance: 260.0,
-        solverIterations: 3
+        maxRayDistance: 1200.0,
+        solverIterations: 4,
+        spatialCellSize: 25.0
     });
 
     const _tmpOrigin = { x: 0, y: 0, z: 0 };
@@ -49,6 +44,15 @@
         v.y *= inv;
         v.z *= inv;
         return len;
+    }
+
+    function evalRampSurfaceY(box, x, z) {
+        const ramp = box.ramp || (box.userData && box.userData.ramp);
+        if (!ramp) return box.maxY;
+        const coord = ramp.axis === 'x' ? x : z;
+        const span = ramp.maxCoord - ramp.minCoord;
+        const t = Math.abs(span) > 1e-6 ? clamp((coord - ramp.minCoord) / span, 0, 1) : 0;
+        return ramp.startY + (ramp.endY - ramp.startY) * t;
     }
 
     function intersectRayAABB(origin, dir, box) {
@@ -162,7 +166,6 @@
             return true;
         }
 
-        // 圓心剛好落入 AABB 內部時，沿最近邊緣推出
         const penLeft = Math.abs(pos.x - box.minX);
         const penRight = Math.abs(box.maxX - pos.x);
         const penBack = Math.abs(pos.z - box.minZ);
@@ -185,10 +188,167 @@
         return true;
     }
 
+    class SpatialColliderIndex {
+        constructor(cellSize) {
+            this.cellSize = cellSize || PHYSICS_CONFIG.spatialCellSize;
+            this.invCellSize = 1.0 / this.cellSize;
+            this.buckets = new Map();
+            this._stamp = 1;
+        }
+
+        _encodeCell(cx, cz) {
+            return (cx + 32768) * 65536 + (cz + 32768);
+        }
+
+        clear() {
+            this.buckets.clear();
+            this._stamp = 1;
+        }
+
+        insert(collider) {
+            const c0 = Math.floor(collider.minX * this.invCellSize);
+            const c1 = Math.floor(collider.maxX * this.invCellSize);
+            const r0 = Math.floor(collider.minZ * this.invCellSize);
+            const r1 = Math.floor(collider.maxZ * this.invCellSize);
+            const keys = [];
+
+            for (let cz = r0; cz <= r1; cz = cz + 1) {
+                for (let cx = c0; cx <= c1; cx = cx + 1) {
+                    const key = this._encodeCell(cx, cz);
+                    let list = this.buckets.get(key);
+                    if (!list) {
+                        list = [];
+                        this.buckets.set(key, list);
+                    }
+                    list.push(collider);
+                    keys.push(key);
+                }
+            }
+            collider._cellKeys = keys;
+            collider._queryStamp = 0;
+        }
+
+        remove(collider) {
+            const keys = collider._cellKeys;
+            if (!Array.isArray(keys)) return;
+            for (let i = 0; i < keys.length; i = i + 1) {
+                const key = keys[i];
+                const list = this.buckets.get(key);
+                if (!list) continue;
+                const idx = list.indexOf(collider);
+                if (idx !== -1) {
+                    list.splice(idx, 1);
+                    if (list.length === 0) {
+                        this.buckets.delete(key);
+                    }
+                }
+            }
+            collider._cellKeys = null;
+        }
+
+        queryAABB(minX, minZ, maxX, maxZ, outList) {
+            const out = outList || [];
+            out.length = 0;
+            this._stamp = (this._stamp + 1) | 0;
+            if (this._stamp === 0) this._stamp = 1;
+            const stamp = this._stamp;
+
+            const c0 = Math.floor(minX * this.invCellSize);
+            const c1 = Math.floor(maxX * this.invCellSize);
+            const r0 = Math.floor(minZ * this.invCellSize);
+            const r1 = Math.floor(maxZ * this.invCellSize);
+
+            for (let cz = r0; cz <= r1; cz = cz + 1) {
+                for (let cx = c0; cx <= c1; cx = cx + 1) {
+                    const list = this.buckets.get(this._encodeCell(cx, cz));
+                    if (!list) continue;
+                    for (let i = 0; i < list.length; i = i + 1) {
+                        const item = list[i];
+                        if (item._queryStamp === stamp) continue;
+                        item._queryStamp = stamp;
+                        if (item.maxX >= minX && item.minX <= maxX && item.maxZ >= minZ && item.minZ <= maxZ) {
+                            out.push(item);
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+
+        querySegment(ox, oz, dx, dz, maxDist, outList) {
+            const out = outList || [];
+            out.length = 0;
+            this._stamp = (this._stamp + 1) | 0;
+            if (this._stamp === 0) this._stamp = 1;
+            const stamp = this._stamp;
+
+            const cs = this.cellSize;
+            const invCs = this.invCellSize;
+
+            let cx = Math.floor(ox * invCs);
+            let cz = Math.floor(oz * invCs);
+            const endX = ox + dx * maxDist;
+            const endZ = oz + dz * maxDist;
+            const endCx = Math.floor(endX * invCs);
+            const endCz = Math.floor(endZ * invCs);
+
+            const stepX = dx > 1e-8 ? 1 : (dx < -1e-8 ? -1 : 0);
+            const stepZ = dz > 1e-8 ? 1 : (dz < -1e-8 ? -1 : 0);
+
+            const tDeltaX = stepX !== 0 ? Math.abs(cs / dx) : Infinity;
+            const tDeltaZ = stepZ !== 0 ? Math.abs(cs / dz) : Infinity;
+
+            let tMaxX = Infinity;
+            if (stepX > 0) {
+                tMaxX = ((cx + 1) * cs - ox) / dx;
+            } else if (stepX < 0) {
+                tMaxX = (cx * cs - ox) / dx;
+            }
+
+            let tMaxZ = Infinity;
+            if (stepZ > 0) {
+                tMaxZ = ((cz + 1) * cs - oz) / dz;
+            } else if (stepZ < 0) {
+                tMaxZ = (cz * cs - oz) / dz;
+            }
+
+            const maxSteps = Math.abs(endCx - cx) + Math.abs(endCz - cz) + 4;
+            for (let step = 0; step < maxSteps; step = step + 1) {
+                const list = this.buckets.get(this._encodeCell(cx, cz));
+                if (list) {
+                    for (let i = 0; i < list.length; i = i + 1) {
+                        const item = list[i];
+                        if (item._queryStamp === stamp) continue;
+                        item._queryStamp = stamp;
+                        out.push(item);
+                    }
+                }
+
+                if (cx === endCx && cz === endCz) break;
+
+                if (tMaxX < tMaxZ) {
+                    if (tMaxX > maxDist) break;
+                    cx += stepX;
+                    tMaxX += tDeltaX;
+                } else {
+                    if (tMaxZ > maxDist) break;
+                    cz += stepZ;
+                    tMaxZ += tDeltaZ;
+                }
+            }
+            return out;
+        }
+    }
+
     class PhysicsCollisionEngine {
         constructor() {
             this.initialized = false;
+            this.PHYSICS_CONFIG = PHYSICS_CONFIG;
             this.colliders = [];
+            this._colliderMap = new Map();
+            this._spatialIndex = new SpatialColliderIndex(PHYSICS_CONFIG.spatialCellSize);
+            this._queryBuffer = [];
+            this._rayBuffer = [];
             this._nextColliderId = 1;
 
             this._groundHeightProvider = null;
@@ -210,10 +370,15 @@
             }
 
             if (!this._groundHeightProvider) {
-                this._groundHeightProvider = (x, z) => {
+                this._groundHeightProvider = (x, z, currentY) => {
                     const tMod = TacticalWarfare.MapTerrainGround;
-                    if (tMod && typeof tMod.getHeightAt === 'function') {
-                        return tMod.getHeightAt(x, z);
+                    if (tMod) {
+                        if (typeof tMod.getSurfaceHeightAt === 'function') {
+                            return tMod.getSurfaceHeightAt(x, currentY, z);
+                        }
+                        if (typeof tMod.getHeightAt === 'function') {
+                            return tMod.getHeightAt(x, z);
+                        }
                     }
                     return 0;
                 };
@@ -368,8 +533,14 @@
                 maxZ = cz + halfD;
             }
 
+            const id = spec.id || ('col_' + (this._nextColliderId++));
+            if (this._colliderMap.has(id)) {
+                this.removeColliderById(id);
+            }
+
+            const ramp = spec.ramp || (spec.userData && spec.userData.ramp) || null;
             const collider = {
-                id: spec.id || ('col_' + (this._nextColliderId++)),
+                id: id,
                 minX: Math.min(minX, maxX),
                 maxX: Math.max(minX, maxX),
                 minY: Math.min(minY, maxY),
@@ -380,12 +551,15 @@
                 blocksMovement: spec.blocksMovement !== false,
                 blocksBullets: spec.blocksBullets !== false,
                 isDynamic: Boolean(spec.isDynamic),
-                userData: spec.userData || null
+                ramp: ramp,
+                userData: spec.userData || null,
+                _cellKeys: null,
+                _queryStamp: 0
             };
 
-            // 若同 ID 已存在則先移除，避免重複堆疊
-            this.removeColliderById(collider.id);
             this.colliders.push(collider);
+            this._colliderMap.set(id, collider);
+            this._spatialIndex.insert(collider);
             return collider;
         }
 
@@ -397,18 +571,23 @@
         }
 
         removeColliderById(id) {
-            for (let i = this.colliders.length - 1; i >= 0; i = i - 1) {
-                if (this.colliders[i].id === id) {
-                    this.colliders.splice(i, 1);
-                    return true;
-                }
+            const existing = this._colliderMap.get(id);
+            if (!existing) return false;
+            this._colliderMap.delete(id);
+            this._spatialIndex.remove(existing);
+            const idx = this.colliders.indexOf(existing);
+            if (idx !== -1) {
+                this.colliders.splice(idx, 1);
             }
-            return false;
+            return true;
         }
 
         clearDynamicColliders() {
             for (let i = this.colliders.length - 1; i >= 0; i = i - 1) {
-                if (this.colliders[i].isDynamic) {
+                const col = this.colliders[i];
+                if (col.isDynamic) {
+                    this._colliderMap.delete(col.id);
+                    this._spatialIndex.remove(col);
                     this.colliders.splice(i, 1);
                 }
             }
@@ -416,10 +595,25 @@
 
         clearAllColliders() {
             this.colliders.length = 0;
+            this._colliderMap.clear();
+            this._spatialIndex.clear();
         }
 
         getColliders() {
             return this.colliders;
+        }
+
+        getObstacles() {
+            return this.colliders;
+        }
+
+        getBoxes() {
+            return this.colliders;
+        }
+
+        queryCollidersNear(x, z, radius) {
+            const r = typeof radius === 'number' && radius > 0 ? radius : 10.0;
+            return this._spatialIndex.queryAABB(x - r, z - r, x + r, z + r, []).slice();
         }
 
         _getActivePlayBounds() {
@@ -429,6 +623,14 @@
                 if (b && typeof b.minX === 'number' && typeof b.maxX === 'number') {
                     return b;
                 }
+            }
+            const isRange = Boolean(
+                GameState &&
+                typeof GameState.get === 'function' &&
+                (GameState.get('match.isFiringRange', false) || GameState.get('world.mapId', '') === 'firing_range')
+            );
+            if (isRange) {
+                return { minX: -11.2, maxX: 11.2, minZ: -43.5, maxZ: 17.5 };
             }
             const h = PHYSICS_CONFIG.worldHalfExtent;
             return { minX: -h, maxX: h, minZ: -h, maxZ: h };
@@ -445,12 +647,15 @@
             }
 
             const feetY = typeof currentFeetY === 'number' ? currentFeetY : 0;
-            for (let i = 0; i < this.colliders.length; i = i + 1) {
-                const box = this.colliders[i];
+            const candidates = this._spatialIndex.queryAABB(x - 0.1, z - 0.1, x + 0.1, z + 0.1, this._queryBuffer);
+
+            for (let i = 0; i < candidates.length; i = i + 1) {
+                const box = candidates[i];
                 if (!box.blocksMovement) continue;
                 if (x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ) {
-                    if (box.maxY > groundY && box.maxY <= feetY + PHYSICS_CONFIG.defaultStepHeight) {
-                        groundY = box.maxY;
+                    const topY = box.ramp ? evalRampSurfaceY(box, x, z) : box.maxY;
+                    if (topY > groundY && topY <= feetY + PHYSICS_CONFIG.defaultStepHeight) {
+                        groundY = topY;
                     }
                 }
             }
@@ -458,9 +663,6 @@
             return groundY;
         }
 
-        /**
-         * 解決兩個水平圓柱實體（玩家／敵軍／敵軍彼此）的穿模推開
-         */
         resolveEntityPairSeparation(posA, velA, radiusA, posB, velB, radiusB, shareRatio) {
             if (!posA || !posB) return false;
             const rSum = (radiusA || PHYSICS_CONFIG.enemyRadius) + (radiusB || PHYSICS_CONFIG.enemyRadius);
@@ -503,6 +705,67 @@
             return true;
         }
 
+        resolveCircleObstacles(pos, radius, vel, charHeight) {
+            if (!pos) return false;
+            const r = typeof radius === 'number' ? radius : PHYSICS_CONFIG.playerRadius;
+            const h = typeof charHeight === 'number' ? charHeight : 1.75;
+            const feetY = typeof pos.y === 'number' ? pos.y : 0;
+            const headY = feetY + h;
+            const stepHeight = PHYSICS_CONFIG.defaultStepHeight;
+
+            const candidates = this._spatialIndex.queryAABB(
+                pos.x - r - 0.5,
+                pos.z - r - 0.5,
+                pos.x + r + 0.5,
+                pos.z + r + 0.5,
+                this._queryBuffer
+            );
+
+            let hitAny = false;
+            const iterations = PHYSICS_CONFIG.solverIterations;
+            for (let iter = 0; iter < iterations; iter = iter + 1) {
+                let iterHit = false;
+                for (let i = 0; i < candidates.length; i = i + 1) {
+                    const box = candidates[i];
+                    if (!box.blocksMovement) continue;
+
+                    if (box.ramp) {
+                        const rampY = evalRampSurfaceY(box, pos.x, pos.z);
+                        if (feetY >= rampY - stepHeight - 0.08 && feetY <= box.maxY + 0.2) {
+                            continue;
+                        }
+                    }
+
+                    const boxHeight = box.maxY - box.minY;
+                    const canStepOver = boxHeight <= stepHeight && feetY >= box.minY - 0.08 && feetY <= box.maxY;
+                    if (canStepOver) continue;
+                    if (headY <= box.minY + 0.04 || feetY >= box.maxY - 0.04) continue;
+
+                    if (pushCircleOutOfBox(pos, vel, r, box)) {
+                        hitAny = true;
+                        iterHit = true;
+                    }
+                }
+                if (!iterHit) break;
+            }
+
+            const bounds = this._getActivePlayBounds();
+            if (pos.x < bounds.minX + r) { pos.x = bounds.minX + r; if (vel && vel.x < 0) vel.x = 0; hitAny = true; }
+            if (pos.x > bounds.maxX - r) { pos.x = bounds.maxX - r; if (vel && vel.x > 0) vel.x = 0; hitAny = true; }
+            if (pos.z < bounds.minZ + r) { pos.z = bounds.minZ + r; if (vel && vel.z < 0) vel.z = 0; hitAny = true; }
+            if (pos.z > bounds.maxZ - r) { pos.z = bounds.maxZ - r; if (vel && vel.z > 0) vel.z = 0; hitAny = true; }
+
+            return hitAny;
+        }
+
+        resolveWorldCollision(pos, radius, vel, charHeight) {
+            return this.resolveCircleObstacles(pos, radius, vel, charHeight);
+        }
+
+        pushOutOfObstacles(pos, radius, vel) {
+            return this.resolveCircleObstacles(pos, radius, vel, 1.75);
+        }
+
         moveCharacter(entity, params) {
             if (!entity || !entity.position || !entity.velocity) {
                 return { collidedWall: false, landed: false, groundY: 0 };
@@ -535,13 +798,28 @@
 
             const feetY = pos.y;
             const headY = pos.y + height;
+            const queryPad = radius + 0.5;
+            const candidates = this._spatialIndex.queryAABB(
+                pos.x - queryPad,
+                pos.z - queryPad,
+                pos.x + queryPad,
+                pos.z + queryPad,
+                this._queryBuffer
+            );
 
             const iterations = opts.iterations || PHYSICS_CONFIG.solverIterations;
             for (let iter = 0; iter < iterations; iter = iter + 1) {
                 let anyHit = false;
-                for (let i = 0; i < this.colliders.length; i = i + 1) {
-                    const box = this.colliders[i];
+                for (let i = 0; i < candidates.length; i = i + 1) {
+                    const box = candidates[i];
                     if (!box.blocksMovement) continue;
+
+                    if (box.ramp) {
+                        const rampY = evalRampSurfaceY(box, pos.x, pos.z);
+                        if (feetY >= rampY - stepHeight - 0.08 && feetY <= box.maxY + 0.2) {
+                            continue;
+                        }
+                    }
 
                     const boxHeight = box.maxY - box.minY;
                     const canStepOver = boxHeight <= stepHeight && feetY >= box.minY - 0.08 && feetY <= box.maxY;
@@ -608,8 +886,16 @@
             let bestDist = maxDist;
 
             if (checkWorld) {
-                for (let i = 0; i < this.colliders.length; i = i + 1) {
-                    const box = this.colliders[i];
+                const candidates = this._spatialIndex.querySegment(
+                    _tmpOrigin.x,
+                    _tmpOrigin.z,
+                    _tmpDir.x,
+                    _tmpDir.z,
+                    bestDist,
+                    this._rayBuffer
+                );
+                for (let i = 0; i < candidates.length; i = i + 1) {
+                    const box = candidates[i];
                     if (!box.blocksBullets) continue;
                     const t = intersectRayAABB(_tmpOrigin, _tmpDir, box);
                     if (t !== null && t < bestDist) {
@@ -715,9 +1001,19 @@
             const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
             if (dist < 1e-4) return true;
 
-            const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
-            for (let i = 0; i < this.colliders.length; i = i + 1) {
-                const box = this.colliders[i];
+            const invDist = 1.0 / dist;
+            const dir = { x: dx * invDist, y: dy * invDist, z: dz * invDist };
+            const candidates = this._spatialIndex.querySegment(
+                startPos.x,
+                startPos.z,
+                dir.x,
+                dir.z,
+                dist,
+                this._rayBuffer
+            );
+
+            for (let i = 0; i < candidates.length; i = i + 1) {
+                const box = candidates[i];
                 if (!box.blocksBullets) continue;
                 const t = intersectRayAABB(startPos, dir, box);
                 if (t !== null && t > 0.05 && t < dist - 0.05) {
@@ -768,7 +1064,7 @@
                 }
             }
             this._unsubscribers = [];
-            this.colliders.length = 0;
+            this.clearAllColliders();
             this.initialized = false;
         }
     }
@@ -777,6 +1073,7 @@
 
     const moduleExport = {
         PhysicsCollisionEngineClass: PhysicsCollisionEngine,
+        SpatialColliderIndex: SpatialColliderIndex,
         instance: physicsEngineInstance,
         PHYSICS_CONFIG: PHYSICS_CONFIG,
         intersectRayAABB: intersectRayAABB,
