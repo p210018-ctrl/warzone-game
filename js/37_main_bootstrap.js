@@ -226,7 +226,71 @@
         }
 
         _getPbrTextureFactory() {
-            return TacticalWarfare.PBRTextureFactory || TacticalWarfare.PbrMaterials || null;
+            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
+            return TacticalWarfare.PBRTextureFactory
+                || (mod07 && mod07.instance)
+                || TacticalWarfare.PbrMaterials
+                || null;
+        }
+
+        _getArchitectConstraints() {
+            const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && typeof pbrFactory.getArchitectConstraints === 'function') {
+                return pbrFactory.getArchitectConstraints();
+            }
+            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
+            return (mod07 && mod07.ARCHITECT_CONSTRAINTS) || null;
+        }
+
+        _getZonePbrPalettes() {
+            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
+            return (mod07 && mod07.ZONE_PBR_PALETTES) || null;
+        }
+
+        _getPbrMaterial(presetOrOptions) {
+            const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && typeof pbrFactory.getMaterial === 'function') {
+                return pbrFactory.getMaterial(presetOrOptions);
+            }
+            return null;
+        }
+
+        _getZonePbrMaterial(zoneId, role, customOpts) {
+            const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && typeof pbrFactory.getMaterialForZone === 'function') {
+                return pbrFactory.getMaterialForZone(zoneId, role, customOpts);
+            }
+            return this._getPbrMaterial(customOpts || role || 'concrete');
+        }
+
+        _syncPbrGraphicsQuality(quality) {
+            const pbrFactory = this._getPbrTextureFactory();
+            if (!pbrFactory) return;
+            const resolvedQuality = quality
+                || (GameState && typeof GameState.get === 'function' ? GameState.get('settings.graphicsQuality', 'high') : 'high');
+            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
+            const resMap = (mod07 && mod07.TEXTURE_RESOLUTIONS) || { low: 256, medium: 512, high: 512 };
+            const nextRes = resMap[resolvedQuality] || resMap.high || 512;
+            if (!pbrFactory.initialized && typeof pbrFactory.init === 'function') {
+                pbrFactory.init({ quality: resolvedQuality });
+                return;
+            }
+            if (pbrFactory.resolution !== nextRes) {
+                pbrFactory.resolution = nextRes;
+                if (typeof pbrFactory.clearCache === 'function') {
+                    pbrFactory.clearCache(false);
+                }
+            }
+        }
+
+        _disposePbrTextureFactory() {
+            const pbrFactory = this._getPbrTextureFactory();
+            if (!pbrFactory) return;
+            if (typeof pbrFactory.dispose === 'function') {
+                pbrFactory.dispose();
+            } else if (typeof pbrFactory.clearCache === 'function') {
+                pbrFactory.clearCache(true);
+            }
         }
 
         /**
@@ -1522,6 +1586,15 @@ _resolveCharacterEntityCollisions(moveRes) {
             if (!bldgMod && !terrainMod && !propsMod) return;
 
             const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && !pbrFactory.initialized && typeof pbrFactory.init === 'function') {
+                const quality = (GameState && typeof GameState.get === 'function')
+                    ? GameState.get('settings.graphicsQuality', 'high')
+                    : 'high';
+                pbrFactory.init({ quality: quality });
+            }
+
+            const architectConstraints = this._getArchitectConstraints();
+            const zonePalettes = this._getZonePbrPalettes();
             const rawMapId = GameState && typeof GameState.get === 'function'
                 ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
                 : DEFAULT_WARZONE_MAP_ID;
@@ -1542,14 +1615,21 @@ _resolveCharacterEntityCollisions(moveRes) {
             );
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
+                const mapPayload = {
+                    textureFactory: pbrFactory,
+                    pbrFactory: pbrFactory,
+                    architectConstraints: architectConstraints,
+                    zonePalettes: zonePalettes,
+                    mapSize: WARZONE_WORLD_SIZE
+                };
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
-                    terrainMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    terrainMod.setMap(targetMapId, mapPayload);
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId, { textureFactory: pbrFactory, pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    bldgMod.setMap(targetMapId, mapPayload);
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
-                    propsMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
+                    propsMod.setMap(targetMapId, mapPayload);
                 }
             }
         }
@@ -1893,6 +1973,8 @@ _resolveCharacterEntityCollisions(moveRes) {
                     : 'high';
                 pbrFactory.init({ scene: scene, quality: quality });
             }
+            const architectConstraints = this._getArchitectConstraints();
+            const zonePalettes = this._getZonePbrPalettes();
 
             // 2. 初始化大氣光影與距離霧效（Fog）
             const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
@@ -1921,7 +2003,10 @@ _resolveCharacterEntityCollisions(moveRes) {
             if (terrainMod && typeof terrainMod.init === 'function' && !terrainMod.initialized) {
                 terrainMod.init({
                     scene: scene,
+                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory,
+                    architectConstraints: architectConstraints,
+                    zonePalettes: zonePalettes,
                     physics: TacticalWarfare.PhysicsCollision,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
@@ -1936,6 +2021,8 @@ _resolveCharacterEntityCollisions(moveRes) {
                     terrain: terrainMod,
                     textureFactory: pbrFactory,
                     pbrFactory: pbrFactory,
+                    architectConstraints: architectConstraints,
+                    zonePalettes: zonePalettes,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
@@ -1947,15 +2034,19 @@ _resolveCharacterEntityCollisions(moveRes) {
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
+                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory,
+                    architectConstraints: architectConstraints,
+                    zonePalettes: zonePalettes,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
             }
 
-if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
+            if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
                 TacticalWarfare.DecalsBulletHoles.init({
                     scene: scene,
+                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory
                 });
             }
@@ -1966,6 +2057,7 @@ if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHole
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
+                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory
                 });
             }
@@ -2474,6 +2566,8 @@ if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHole
                             if (this._isFiringRangeMode()) {
                                 this._keepRangePlayerSafe();
                             }
+                        } else if (payload.path === 'settings.graphicsQuality') {
+                            this._syncPbrGraphicsQuality(payload.value);
                         } else if (payload.path === 'phase') {
                             const nextPhase = typeof payload.value === 'string' ? payload.value.toLowerCase() : '';
                             if (nextPhase === 'combat') {
@@ -3284,6 +3378,7 @@ if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHole
                 TacticalWarfare.disposeTacticalHandsController();
             }
             this._clearEventSubscriptions();
+            this._disposePbrTextureFactory();
             this.scene = null;
             this.initialized = false;
         }
