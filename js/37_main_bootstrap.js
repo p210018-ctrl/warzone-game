@@ -445,9 +445,34 @@
 
         _isEntityInTunnel(x, y, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
-            if (groundMod && typeof groundMod.isInsideTunnel === 'function') {
-                if (groundMod.isInsideTunnel(x, y, z)) {
+            if (groundMod) {
+                if (typeof groundMod.isInsideTunnel === 'function' && groundMod.isInsideTunnel(x, y, z)) {
                     return true;
+                }
+                const wt = groundMod.WEST_TUNNEL_LAYOUT;
+                const tCfg = groundMod.TERRAIN_CONFIG;
+                if (wt && typeof y === 'number') {
+                    const floorY = tCfg && typeof tCfg.tunnelFloorY === 'number' ? tCfg.tunnelFloorY : -5.6;
+                    const ceilY = tCfg && typeof tCfg.tunnelCeilingY === 'number' ? tCfg.tunnelCeilingY : -1.2;
+                    const halfW = tCfg && typeof tCfg.tunnelInnerHalfWidth === 'number' ? tCfg.tunnelInnerHalfWidth + 1.2 : 5.0;
+                    if (y >= floorY - 0.6 && y <= ceilY + 0.8) {
+                        const minX = typeof wt.transverseMinX === 'number' ? wt.transverseMinX : -970.0;
+                        const maxX = typeof wt.transverseMaxX === 'number' ? wt.transverseMaxX : -730.0;
+                        const zLines = Array.isArray(wt.transverseZ) ? wt.transverseZ : [-450.0, 0.0, 450.0];
+                        if (x >= minX - 18.0 && x <= maxX + 18.0) {
+                            for (let i = 0; i < zLines.length; i = i + 1) {
+                                if (Math.abs(z - zLines[i]) <= halfW) {
+                                    return true;
+                                }
+                            }
+                        }
+                        const spineX = typeof wt.spineX === 'number' ? wt.spineX : -850.0;
+                        const spineMinZ = typeof wt.spineMinZ === 'number' ? wt.spineMinZ : -480.0;
+                        const spineMaxZ = typeof wt.spineMaxZ === 'number' ? wt.spineMaxZ : 480.0;
+                        if (Math.abs(x - spineX) <= halfW && z >= spineMinZ && z <= spineMaxZ) {
+                            return true;
+                        }
+                    }
                 }
             }
 
@@ -953,6 +978,11 @@
                 if (isTunnelAnchor && !this._isEntityInTunnel(x, y + 0.5, z)) {
                     return false;
                 }
+                if (!isTunnelAnchor && groundMod && typeof groundMod.getSurfaceTypeAt === 'function') {
+                    if (groundMod.getSurfaceTypeAt(x, z) === 'water') {
+                        return false;
+                    }
+                }
                 const nearbyBoxes = this._collectCollisionBoxes(phys, { x: x, z: z, radius: 6.0 });
                 const feetY = y + 0.12;
                 const headY = y + 1.75;
@@ -991,15 +1021,22 @@
                     for (let p = 0; p < pts.length; p = p + 1) {
                         const rawPt = pts[p];
                         if (rawPt && typeof rawPt.x === 'number' && typeof rawPt.z === 'number') {
-                            const hintY = typeof rawPt.y === 'number' ? rawPt.y : 0;
-                            const resolvedY = typeof rawPt.y === 'number' && rawPt.y > 1.0
+                            const hasExplicitY = typeof rawPt.y === 'number' && !Number.isNaN(rawPt.y);
+                            const hintY = hasExplicitY ? rawPt.y : 0;
+                            const isTunnelPt = rawPt.sector === 'west_underground_tunnel' || (hasExplicitY && rawPt.y < -1.0);
+                            const resolvedY = isTunnelPt
                                 ? rawPt.y
-                                : this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z);
+                                : (hasExplicitY && rawPt.y > 1.0
+                                    ? rawPt.y
+                                    : this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z));
+                            const districtTag = rawPt.district ||
+                                (groundMod && typeof groundMod.getDistrictAt === 'function' ? groundMod.getDistrictAt(rawPt.x, rawPt.z) : null);
                             candidatePool.push({
                                 x: rawPt.x,
                                 y: resolvedY,
                                 z: rawPt.z,
-                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : (resolvedY > 8.0 ? 'gantry_sniper_deck' : 'map_anchor'))
+                                district: districtTag,
+                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : (resolvedY > 8.0 ? 'gantry_sniper_deck' : (districtTag || 'map_anchor')))
                             });
                         }
                     }
@@ -1608,14 +1645,19 @@
             const propsMismatch = Boolean(propsMod && propsMod.initialized && !this._isSameMapGroup(propsMod.currentMapId, targetMapId));
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
+                const terrainMeta = {
+                    architectConstraints: (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS) || pbrCtx.architectConstraints || null,
+                    districtTypes: (terrainMod && terrainMod.DISTRICT_TYPES) || null,
+                    landmarkSpecs: (terrainMod && terrainMod.LANDMARK_SPECS) || null
+                };
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
-                    terrainMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE }, pbrCtx));
+                    terrainMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE, buildings: bldgMod }, pbrCtx, terrainMeta));
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE }, pbrCtx));
+                    bldgMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE, terrain: terrainMod }, pbrCtx, terrainMeta));
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
-                    propsMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE }, pbrCtx));
+                    propsMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE, terrain: terrainMod, buildings: bldgMod }, pbrCtx, terrainMeta));
                 }
             }
         }
@@ -1967,10 +2009,13 @@
                 atmosMod.init({ scene: scene, mapSize: WARZONE_WORLD_SIZE });
             }
 
-            // 3. 初始化物理碰撞與射線檢測系統
+            // 3. 初始化物理碰撞與射線檢測系統（同步對接 09 地形、西側地下隧道與 20×20 都市街區規範常數）
             const terrainMod = TacticalWarfare.MapTerrainGround || null;
             const terrainConfig = (terrainMod && terrainMod.TERRAIN_CONFIG) || null;
             const tunnelLayout = (terrainMod && terrainMod.WEST_TUNNEL_LAYOUT) || null;
+            const terrainArchitectConstraints = (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS) || pbrCtx.architectConstraints || null;
+            const terrainDistrictTypes = (terrainMod && terrainMod.DISTRICT_TYPES) || null;
+            const terrainLandmarkSpecs = (terrainMod && terrainMod.LANDMARK_SPECS) || null;
 
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function' && !TacticalWarfare.PhysicsCollision.initialized) {
                 TacticalWarfare.PhysicsCollision.init({
@@ -1978,11 +2023,14 @@
                     mapSize: WARZONE_WORLD_SIZE,
                     terrainConfig: terrainConfig,
                     tunnelLayout: tunnelLayout,
+                    architectConstraints: terrainArchitectConstraints,
+                    districtTypes: terrainDistrictTypes,
+                    landmarkSpecs: terrainLandmarkSpecs,
                     getGroundHeight: (x, z, currentY) => this._resolveWalkableGroundY(x, currentY, z)
                 });
             }
 
-            // 4. 初始化 09 地形高度圖、西側地下混凝土隧道與靶場地坪（同時註冊邊界與隧道 AABB 碰撞）
+            // 4. 初始化 09 地形高度圖、20×20 都市街區網格、高架路網、西側地下混凝土隧道與靶場地坪（同時註冊邊界與隧道 AABB 碰撞）
             const initialMapId = this._normalizeMapId(
                 opts.mapId || (GameState && typeof GameState.get === 'function' ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID) : DEFAULT_WARZONE_MAP_ID)
             );
@@ -1990,6 +2038,7 @@
                 terrainMod.init(Object.assign({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
+                    buildings: TacticalWarfare.MapBuildings || null,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 }, pbrCtx));
@@ -2001,9 +2050,13 @@
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
+                    districtTypes: terrainDistrictTypes,
+                    landmarkSpecs: terrainLandmarkSpecs,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
-                }, pbrCtx));
+                }, pbrCtx, {
+                    architectConstraints: terrainArchitectConstraints
+                }));
             }
 
             if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.init === 'function' && !TacticalWarfare.MapPropsCovers.initialized) {
@@ -2012,9 +2065,13 @@
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
+                    districtTypes: terrainDistrictTypes,
+                    landmarkSpecs: terrainLandmarkSpecs,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
-                }, pbrCtx));
+                }, pbrCtx, {
+                    architectConstraints: terrainArchitectConstraints
+                }));
             }
 
             if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
