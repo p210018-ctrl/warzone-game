@@ -5,31 +5,44 @@
  * ============================================================================
  * 職責：
  * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞、09 地形與 10 程式化戰場建築系統
- * 2. 完整保留靶場（firing_range）與舊版街道獨立模式，並支援 2000x2000 三大幾何區塊戰區大地圖
- * 3. 對接 09 高度圖丘陵與 10 貨櫃樞紐／階梯建築／高架龍門吊／西側地下混凝土隧道，實現地表／高架／地下多層高度判定
- * 4. 整合 10 模組 2D 空間雜湊網格（Spatial Hash Grid）AABB 查詢、純 JS 射線檢測與全圖三區＋地下隧道敵軍點位採樣
+ * 2. 完整保留靶場（firing_range）獨立模式與經典街道（warzone_ruined_street_legacy），預設支援 2000×2000 三大幾何區塊戰場
+ * 3. 對接 09 高度圖與 10 模組化貨櫃樞紐／高架龍門吊／東側階梯式建築群／西側丘陵與對稱地下混凝土隧道網，實現多層立體高度與空間雜湊碰撞查詢
+ * 4. 提供全圖三區（含龍門吊狙擊高台與地下掩體隧道）隨機敵軍點位採樣與 AABB 避障驗證，協調 AI、IK 與主循環
  */
 (function (global) {
     'use strict';
 
-    const TacticalWarfare = global.TacticalWarfare = global.TacticalWarfare || {};
-    TacticalWarfare._modules = TacticalWarfare._modules || {};
-    TacticalWarfare.registerModule = TacticalWarfare.registerModule || function (name, mod) {
-        TacticalWarfare._modules[name] = mod;
-    };
+    const TacticalWarfare = global.TacticalWarfare;
+    if (!TacticalWarfare) {
+        throw new Error('37_main_bootstrap.js must load after 01_event_bus_state.js');
+    }
 
     const Events = TacticalWarfare.Events || {};
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // 與 09_map_terrain_ground.js 及 10_map_buildings.js BATTLEFIELD_BOUNDS 完全對齊的 2000x2000 固定座標系常數
+    // 與 09_map_terrain_ground.js 及 10_map_buildings.js 完全對齊的 2000×2000 固定座標系常數
     const DEFAULT_WARZONE_MAP_ID = 'warzone_industrial_2000';
     const PROCEDURAL_BATTLEFIELD_MAP_ID = 'procedural_industrial_battlefield';
     const LEGACY_WARZONE_MAP_ID = 'warzone_ruined_street_legacy';
     const WARZONE_WORLD_SIZE = 2000;
     const WARZONE_HALF_SIZE = WARZONE_WORLD_SIZE * 0.5;
     const WORLD_MIN_Y = -40;
-    const WORLD_MAX_Y = 220;
+    const WORLD_MAX_Y = 240;
+
+    // 與 27_enemy_upper_lower_ik.js UPPER_LOWER_IK_CONFIG 及 30_enemy_tactical_ai.js 完全對齊
+    const DEFAULT_CRAB_MIN_LATERAL_SPEED = 0.16;
+    const DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED = 0.14;
+    const DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO = 0.35;
+    const DEFAULT_WALK_TO_RUN_START_SPEED = 2.25;
+    const DEFAULT_WALK_TO_RUN_END_SPEED = 3.15;
+
+    const WEAPON_MODULES = Object.freeze([
+        { id: 'M4A1', keys: ['WeaponM4Urgi', 'WeaponM4A1', 'M4A1'] },
+        { id: 'MP5', keys: ['WeaponSmgMp5', 'WeaponMp5', 'MP5'] },
+        { id: 'AX50', keys: ['WeaponSniperAx50', 'WeaponAx50', 'AX50'] },
+        { id: 'X16', keys: ['WeaponPistolX16', 'WeaponX16', 'X16'] }
+    ]);
 
     function clamp(val, minVal, maxVal) {
         if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
@@ -38,148 +51,148 @@
         return val;
     }
 
-    function lerpAngleRad(from, to, alpha) {
-        let diff = to - from;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        return from + diff * alpha;
+    function lerp(a, b, t) {
+        return a + (b - a) * t;
+    }
+
+    function spearCycleWave(phase) {
+        const s = Math.sin(phase);
+        const sign = s >= 0 ? 1 : -1;
+        return sign * Math.pow(Math.abs(s), 0.78) * 0.5 + 0.5;
+    }
+
+    function isMainBattlefieldMapId(mapId) {
+        return mapId === DEFAULT_WARZONE_MAP_ID
+            || mapId === PROCEDURAL_BATTLEFIELD_MAP_ID
+            || mapId === 'warzone_ruined_street';
+    }
+
+    function resolveIkConfig() {
+        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+        if (ikMod && (ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG)) {
+            return ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG;
+        }
+        const regMod = (typeof TacticalWarfare.getModule === 'function'
+            ? TacticalWarfare.getModule('27_enemy_upper_lower_ik')
+            : (TacticalWarfare.modules && TacticalWarfare.modules['27_enemy_upper_lower_ik'])) || null;
+        if (regMod && (regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG)) {
+            return regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG;
+        }
+        return null;
+    }
+
+    function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing) {
+        if (!isMoving) return false;
+        const ikCfg = resolveIkConfig();
+        const minLateral = (ikCfg && typeof ikCfg.crabMinLateralSpeed === 'number')
+            ? ikCfg.crabMinLateralSpeed
+            : DEFAULT_CRAB_MIN_LATERAL_SPEED;
+        const explicitMinLateral = DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED;
+        const lateralRatio = (ikCfg && typeof ikCfg.crabLateralToForwardRatio === 'number')
+            ? ikCfg.crabLateralToForwardRatio
+            : DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO;
+
+        const absRight = Math.abs(rightSpeed);
+        const absForward = Math.abs(forwardSpeed);
+        const explicitStrafe = Boolean(forcedStrafing) && absRight >= explicitMinLateral;
+        const hasEnoughLateral = absRight >= minLateral;
+        const lateralRatioOk = absForward < 1e-4
+            ? hasEnoughLateral
+            : absRight >= absForward * lateralRatio;
+        return explicitStrafe || (hasEnoughLateral && lateralRatioOk);
+    }
+
+    function resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk) {
+        if (isCrouching) return 1.75;
+        const ikCfg = resolveIkConfig();
+        const walkStart = (ikCfg && typeof ikCfg.walkToRunStartSpeed === 'number')
+            ? ikCfg.walkToRunStartSpeed
+            : DEFAULT_WALK_TO_RUN_START_SPEED;
+        const runEnd = (ikCfg && typeof ikCfg.walkToRunEndSpeed === 'number')
+            ? ikCfg.walkToRunEndSpeed
+            : DEFAULT_WALK_TO_RUN_END_SPEED;
+        if (explicitRun && !explicitWalk) {
+            return runEnd + 0.35;
+        }
+        if (explicitWalk && !explicitRun) {
+            return Math.max(1.45, walkStart - 0.40);
+        }
+        return Math.max(1.65, walkStart - 0.25);
+    }
+
+    function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
+        if (!Array.isArray(soldiers)) return;
+        const activeIds = new Set();
+
+        for (let i = 0; i < soldiers.length; i = i + 1) {
+            const s = soldiers[i];
+            if (!s || s.alive === false) continue;
+            if (s.id) activeIds.add(s.id);
+
+            const lPivot = s.leftLegPivot || null;
+            const rPivot = s.rightLegPivot || null;
+            const lThigh = s.leftThighGroup || s.leftLegPivot || null;
+            const rThigh = s.rightThighGroup || s.rightLegPivot || null;
+            const lShin = s.leftShinGroup || s.leftKneePivot || null;
+            const rShin = s.rightShinGroup || s.rightKneePivot || null;
+
+            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊
+            if (lPivot && lPivot.rotation) {
+                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.78, 0.78);
+            }
+            if (rPivot && rPivot.rotation) {
+                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.78, 0.78);
+            }
+            if (lThigh && lThigh.rotation) {
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.85);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.58, 0.58);
+            }
+            if (rThigh && rThigh.rotation) {
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.85);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.58, 0.58);
+            }
+            if (lShin && lShin.rotation) {
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.20, 0.08);
+            }
+            if (rShin && rShin.rotation) {
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.20, 0.08);
+            }
+            if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
+                s.rootGroup.updateMatrixWorld(true);
+            }
+        }
+
+        if (baselineMap && typeof baselineMap.forEach === 'function') {
+            baselineMap.forEach((_, key) => {
+                if (!activeIds.has(key)) {
+                    baselineMap.delete(key);
+                }
+            });
+        }
     }
 
     function resolveNamespaceModule(keys) {
+        if (!TacticalWarfare || !Array.isArray(keys)) return null;
         for (let i = 0; i < keys.length; i = i + 1) {
             const k = keys[i];
-            if (TacticalWarfare[k]) {
+            if (k && TacticalWarfare[k]) {
                 return { key: k, mod: TacticalWarfare[k] };
             }
         }
         return null;
     }
 
-    function applyEnemyUpperLowerIkConfig() {
-        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
-        const regMod = TacticalWarfare._modules && TacticalWarfare._modules['27_enemy_upper_lower_ik'];
-        const cfgPatch = {
-            yawAlignSpeed: 28.0,
-            maxTurnAheadRad: 0.45,
-            aimElevationPitchGain: 0.88,
-            leanMaxRollRad: 0.14,
-            pelvisTurnLag: 0.35,
-            enableFootPlacement: true,
-            legStrideScale: 1.0,
-            legSwingGain: 1.0,
-            enableLegOscillation: true,
-            legStepFrequency: 2.35
-        };
-        if (ikMod && (ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG)) {
-            const target = ikMod.UPPER_LOWER_IK_CONFIG || ikMod.IK_CONFIG;
-            if (target && typeof target === 'object') {
-                Object.assign(target, cfgPatch);
-            }
+    function isSniperScopeActive(opticsMod, weaponId, isAiming) {
+        if (!isAiming || weaponId !== 'AX50' || !opticsMod) return false;
+        if (typeof opticsMod._isSniperScopeEquipped === 'function') {
+            return Boolean(opticsMod._isSniperScopeEquipped());
         }
-        if (regMod && (regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG)) {
-            const regTarget = regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG;
-            if (regTarget && typeof regTarget === 'object') {
-                Object.assign(regTarget, cfgPatch);
-            }
-        }
-    }
-
-    function hasLiveEnemies() {
-        const meshMgr = TacticalWarfare.EnemySoldierMesh;
-        if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return false;
-        const soldiers = meshMgr.getAllSoldiers();
-        if (!Array.isArray(soldiers) || soldiers.length === 0) return false;
-        for (let i = 0; i < soldiers.length; i = i + 1) {
-            if (soldiers[i] && soldiers[i].alive) return true;
-        }
-        return false;
-    }
-
-    function computeDesiredBodyYaw(soldier, playerPos) {
-        if (typeof soldier.desiredBodyYaw === 'number' && !Number.isNaN(soldier.desiredBodyYaw)) {
-            return soldier.desiredBodyYaw;
-        }
-        if (typeof soldier.facingYaw === 'number' && !Number.isNaN(soldier.facingYaw)) {
-            return soldier.facingYaw;
-        }
-        const pos = soldier.position;
-        if (!pos) return 0;
-
-        const explicitRun = Boolean(soldier.isRunning || soldier.isSprinting || soldier.locomotionState === 'run' || soldier.state === 'chase' || soldier.state === 'rush');
-        const explicitWalk = Boolean(soldier.isWalking || soldier.locomotionState === 'walk' || soldier.state === 'patrol' || soldier.state === 'advance');
-        const isMoving = Boolean(soldier.isMoving || explicitRun || explicitWalk);
-        const moveDir = soldier.moveDirection || soldier.velocity;
-
-        if (isMoving && moveDir && typeof moveDir.x === 'number' && typeof moveDir.z === 'number') {
-            const moveLen = Math.hypot(moveDir.x, moveDir.z);
-            if (moveLen > 0.08 && !soldier.isStrafing && !soldier.isAimingAtTarget) {
-                return Math.atan2(moveDir.x, moveDir.z);
-            }
-        }
-
-        if (playerPos && typeof playerPos.x === 'number' && typeof playerPos.z === 'number') {
-            return Math.atan2(playerPos.x - pos.x, playerPos.z - pos.z);
-        }
-
-        return typeof soldier.yaw === 'number' ? soldier.yaw : 0;
-    }
-
-    function collectLiveSoldierIds(meshMgr) {
-        const ids = new Set();
-        if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return ids;
-        const soldiers = meshMgr.getAllSoldiers();
-        if (!Array.isArray(soldiers)) return ids;
-        for (let i = 0; i < soldiers.length; i = i + 1) {
-            const s = soldiers[i];
-            if (s && s.alive && s.id !== undefined && s.id !== null) {
-                ids.add(s.id);
-            }
-        }
-        return ids;
-    }
-
-    function pruneStaleIkStates(liveIds) {
-        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
-        if (!ikMod || !ikMod._states || typeof ikMod._states.forEach !== 'function') return;
-        const toDelete = [];
-        ikMod._states.forEach((_val, key) => {
-            if (!liveIds.has(key)) {
-                toDelete.push(key);
-            }
-        });
-        for (let i = 0; i < toDelete.length; i = i + 1) {
-            ikMod._states.delete(toDelete[i]);
-        }
-    }
-
-    function pruneStaleBaselineCache(baselineMap, liveIds) {
-        if (!baselineMap || typeof baselineMap.forEach !== 'function') return;
-        const toDelete = [];
-        baselineMap.forEach((_val, key) => {
-            if (!liveIds.has(key)) {
-                toDelete.push(key);
-            }
-        });
-        for (let i = 0; i < toDelete.length; i = i + 1) {
-            baselineMap.delete(toDelete[i]);
-        }
-    }
-
-    function isAnyScopeActive() {
-        const opticsMod = TacticalWarfare.WeaponOpticsLaser;
-        if (!opticsMod) return false;
-        if (typeof opticsMod._isSniperScopeEquipped === 'function' && opticsMod._isSniperScopeEquipped()) {
-            return true;
-        }
-        const st = opticsMod._state;
-        if (st && st.active && st.opticType === 'scope') {
-            return true;
-        }
-        const ov = opticsMod._scopeOverlayEl;
-        if (ov && ov.style && ov.style.display !== 'none' && ov.style.display !== '') {
-            return true;
-        }
-        return false;
+        const opticId = String(opticsMod.opticId || '').toLowerCase();
+        return opticId.indexOf('sniper') !== -1
+            || opticId.indexOf('scope') !== -1
+            || opticId.indexOf('8x') !== -1
+            || opticId.indexOf('6x') !== -1
+            || opticId.indexOf('5-25') !== -1;
     }
 
     function clearSoldierManager(meshMgr) {
@@ -205,20 +218,26 @@
             this.initialized = false;
             this.running = false;
             this.paused = false;
+            this.scene = null;
+
             this._rafId = null;
-            this._lastTime = 0;
+            this._lastTimeMs = 0;
+            this._unsubscribers = [];
+
             this._activeWeaponId = 'M4A1';
+            this._lastOpticId = null;
+            this._lastLaserId = null;
             this._isAiming = false;
             this._baseFov = null;
-            this._unsubscribers = [];
-            this._grenades = [];
-            this._grenadeCounter = 0;
-            this._lastSprintKeyDown = false;
-            this._lastGrenadeKeyDown = false;
-            this._keyListenerAttached = false;
-            this._onKeyDownBound = null;
-            this._onKeyUpBound = null;
+            this._grenadeCooldown = 0;
+            this._activeGrenades = [];
+            this._grenadeGroup = null;
+            this._spearPhase = 0;
+            this._smoothSpeedRatio = 0;
+            this._lastPrimaryAmmo = null;
             this._legBaselineBySoldier = new Map();
+
+            // 敵軍閃光彈致盲覆蓋層與無線電播報狀態
             this._flashbangOverlayEl = null;
             this._flashbangTimer = 0;
             this._flashbangDuration = 0;
@@ -226,75 +245,11 @@
         }
 
         _getPbrTextureFactory() {
-            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
-            return TacticalWarfare.PBRTextureFactory
-                || (mod07 && mod07.instance)
-                || TacticalWarfare.PbrMaterials
-                || null;
-        }
-
-        _getArchitectConstraints() {
-            const pbrFactory = this._getPbrTextureFactory();
-            if (pbrFactory && typeof pbrFactory.getArchitectConstraints === 'function') {
-                return pbrFactory.getArchitectConstraints();
-            }
-            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
-            return (mod07 && mod07.ARCHITECT_CONSTRAINTS) || null;
-        }
-
-        _getZonePbrPalettes() {
-            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
-            return (mod07 && mod07.ZONE_PBR_PALETTES) || null;
-        }
-
-        _getPbrMaterial(presetOrOptions) {
-            const pbrFactory = this._getPbrTextureFactory();
-            if (pbrFactory && typeof pbrFactory.getMaterial === 'function') {
-                return pbrFactory.getMaterial(presetOrOptions);
-            }
-            return null;
-        }
-
-        _getZonePbrMaterial(zoneId, role, customOpts) {
-            const pbrFactory = this._getPbrTextureFactory();
-            if (pbrFactory && typeof pbrFactory.getMaterialForZone === 'function') {
-                return pbrFactory.getMaterialForZone(zoneId, role, customOpts);
-            }
-            return this._getPbrMaterial(customOpts || role || 'concrete');
-        }
-
-        _syncPbrGraphicsQuality(quality) {
-            const pbrFactory = this._getPbrTextureFactory();
-            if (!pbrFactory) return;
-            const resolvedQuality = quality
-                || (GameState && typeof GameState.get === 'function' ? GameState.get('settings.graphicsQuality', 'high') : 'high');
-            const mod07 = TacticalWarfare._modules && TacticalWarfare._modules['07_pbr_texture_factory'];
-            const resMap = (mod07 && mod07.TEXTURE_RESOLUTIONS) || { low: 256, medium: 512, high: 512 };
-            const nextRes = resMap[resolvedQuality] || resMap.high || 512;
-            if (!pbrFactory.initialized && typeof pbrFactory.init === 'function') {
-                pbrFactory.init({ quality: resolvedQuality });
-                return;
-            }
-            if (pbrFactory.resolution !== nextRes) {
-                pbrFactory.resolution = nextRes;
-                if (typeof pbrFactory.clearCache === 'function') {
-                    pbrFactory.clearCache(false);
-                }
-            }
-        }
-
-        _disposePbrTextureFactory() {
-            const pbrFactory = this._getPbrTextureFactory();
-            if (!pbrFactory) return;
-            if (typeof pbrFactory.dispose === 'function') {
-                pbrFactory.dispose();
-            } else if (typeof pbrFactory.clearCache === 'function') {
-                pbrFactory.clearCache(true);
-            }
+            return TacticalWarfare.PBRTextureFactory || TacticalWarfare.PbrMaterials || null;
         }
 
         /**
-         * 統一地圖 ID 正規化（對齊 09 地形與 10 程式化幾何陣列戰場、靶場與舊版街道）
+         * 統一地圖 ID 正規化（完整保留 firing_range 與 legacy 街道，預設對齊 2000×2000 戰場）
          */
         _normalizeMapId(rawMapId) {
             if (this._isFiringRangeMode() || rawMapId === 'firing_range') {
@@ -303,10 +258,15 @@
             if (rawMapId === LEGACY_WARZONE_MAP_ID) {
                 return LEGACY_WARZONE_MAP_ID;
             }
-            if (!rawMapId || rawMapId === 'warzone_ruined_street' || rawMapId === PROCEDURAL_BATTLEFIELD_MAP_ID) {
+            if (!rawMapId || isMainBattlefieldMapId(rawMapId)) {
                 return DEFAULT_WARZONE_MAP_ID;
             }
             return String(rawMapId);
+        }
+
+        _isSameMapGroup(currentId, targetId) {
+            if (currentId === targetId) return true;
+            return isMainBattlefieldMapId(currentId) && isMainBattlefieldMapId(targetId);
         }
 
         _setLobby3dActive(active, syncWeaponId) {
@@ -378,22 +338,22 @@
             this._flashbangDuration = dur;
             this._flashbangTimer = dur;
 
-            if (typeof document === 'undefined' || !document.body) return;
-            if (!this._flashbangOverlayEl) {
-                const el = document.createElement('div');
-                el.id = 'tw-flashbang-blind-overlay';
-                el.style.position = 'fixed';
-                el.style.inset = '0';
-                el.style.pointerEvents = 'none';
-                el.style.zIndex = '9998';
-                el.style.background = 'radial-gradient(circle, rgba(255,255,255,1) 0%, rgba(244,248,255,0.97) 68%, rgba(226,236,255,0.94) 100%)';
-                el.style.opacity = '0';
-                el.style.display = 'none';
-                document.body.appendChild(el);
-                this._flashbangOverlayEl = el;
+            if (typeof document !== 'undefined' && document.body) {
+                if (!this._flashbangOverlayEl) {
+                    const el = document.createElement('div');
+                    el.id = 'tw-flashbang-blind-overlay';
+                    el.style.position = 'fixed';
+                    el.style.inset = '0';
+                    el.style.pointerEvents = 'none';
+                    el.style.zIndex = '9998';
+                    el.style.backgroundColor = '#ffffff';
+                    el.style.opacity = '0';
+                    el.style.transition = 'opacity 0.04s linear';
+                    document.body.appendChild(el);
+                    this._flashbangOverlayEl = el;
+                }
+                this._flashbangOverlayEl.style.opacity = String(this._flashbangPeakAlpha.toFixed(3));
             }
-            this._flashbangOverlayEl.style.display = 'block';
-            this._flashbangOverlayEl.style.opacity = String(this._flashbangPeakAlpha);
         }
 
         _updateFlashbangBlindEffect(dt) {
@@ -401,14 +361,15 @@
             this._flashbangTimer = Math.max(0, this._flashbangTimer - dt);
             if (!this._flashbangOverlayEl) return;
 
-            if (this._flashbangTimer <= 0 || this._flashbangDuration <= 0) {
+            if (this._flashbangTimer <= 0) {
                 this._flashbangOverlayEl.style.opacity = '0';
-                this._flashbangOverlayEl.style.display = 'none';
                 return;
             }
-            const ratio = this._flashbangTimer / this._flashbangDuration;
-            const alpha = this._flashbangPeakAlpha * Math.pow(ratio, 0.72);
-            this._flashbangOverlayEl.style.opacity = alpha.toFixed(3);
+            const norm = clamp(this._flashbangTimer / Math.max(0.1, this._flashbangDuration), 0, 1);
+            const alpha = norm > 0.55
+                ? this._flashbangPeakAlpha
+                : this._flashbangPeakAlpha * Math.pow(norm / 0.55, 1.45);
+            this._flashbangOverlayEl.style.opacity = String(clamp(alpha, 0, 0.96).toFixed(3));
         }
 
         _clearFlashbangBlindEffect() {
@@ -417,7 +378,6 @@
             this._flashbangPeakAlpha = 0;
             if (this._flashbangOverlayEl) {
                 this._flashbangOverlayEl.style.opacity = '0';
-                this._flashbangOverlayEl.style.display = 'none';
             }
         }
 
@@ -426,17 +386,17 @@
             if (entity.position && typeof entity.position.x === 'number' && typeof entity.position.z === 'number') {
                 return entity.position;
             }
-            if (entity.pos && typeof entity.pos.x === 'number' && typeof entity.pos.z === 'number') {
-                return entity.pos;
-            }
             if (entity.rootGroup && entity.rootGroup.position && typeof entity.rootGroup.position.x === 'number') {
-                return entity.rootGroup.position;
-            }
-            if (entity.group && entity.group.position && typeof entity.group.position.x === 'number') {
-                return entity.group.position;
+                entity.position = {
+                    x: entity.rootGroup.position.x,
+                    y: entity.rootGroup.position.y,
+                    z: entity.rootGroup.position.z
+                };
+                return entity.position;
             }
             if (entity.mesh && entity.mesh.position && typeof entity.mesh.position.x === 'number') {
-                return entity.mesh.position;
+                entity.position = entity.mesh.position;
+                return entity.position;
             }
             return null;
         }
@@ -458,83 +418,147 @@
         _isEntityInTunnel(x, y, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
             if (groundMod && typeof groundMod.isInsideTunnel === 'function') {
-                return Boolean(groundMod.isInsideTunnel(x, y, z));
-            }
-            const bldgMod = TacticalWarfare.MapBuildings;
-            if (bldgMod && bldgMod.westHeightmap && typeof y === 'number') {
-                const tunnelFloor = typeof bldgMod.westHeightmap.tunnelFloorY === 'number' ? bldgMod.westHeightmap.tunnelFloorY : -5.55;
-                if (y < -1.0 && y >= tunnelFloor - 1.5 && x < -265 && x > -780 && z >= -420 && z <= 420) {
+                if (groundMod.isInsideTunnel(x, y, z)) {
                     return true;
                 }
             }
+
+            // 對接 10_map_buildings.js WestHillHeightmap 對稱地下混凝土隧道網（3 條東西向隧道 ＋ 1 條南北主幹隧道）
+            const bldgMod = TacticalWarfare.MapBuildings;
+            const wh = bldgMod && bldgMod.westHeightmap;
+            if (wh && typeof y === 'number') {
+                const floorY = typeof wh.tunnelFloorY === 'number' ? wh.tunnelFloorY : -5.6;
+                const ceilY = typeof wh.tunnelCeilingY === 'number' ? wh.tunnelCeilingY : -1.2;
+                if (y >= floorY - 0.6 && y <= ceilY + 0.35) {
+                    const eastX = typeof wh.portalEastX === 'number' ? wh.portalEastX : -286;
+                    const westX = typeof wh.portalWestX === 'number' ? wh.portalWestX : -754;
+                    const zLines = Array.isArray(wh.tunnelZLines) ? wh.tunnelZLines : [-480, 0, 480];
+                    if (x >= westX - 8 && x <= eastX + 8) {
+                        for (let i = 0; i < zLines.length; i = i + 1) {
+                            if (Math.abs(z - zLines[i]) <= 6.5) {
+                                return true;
+                            }
+                        }
+                    }
+                    const spineX = typeof wh.tunnelSpineX === 'number' ? wh.tunnelSpineX : -520;
+                    if (Math.abs(x - spineX) <= 6.5 && Math.abs(z) <= 545) {
+                        return true;
+                    }
+                }
+            }
+
             return false;
         }
 
         /**
-         * 多層立體高度查詢（對接 09 地形高度圖 ＋ 10 貨櫃頂／階梯建築樓板／懸空天橋／龍門吊狙擊平台／階梯斜坡／西側地下混凝土隧道）：
-         * 1. 優先向 09_map_terrain_ground.js 查詢地表高度圖與西側地下隧道高度
-         * 2. 同步向 10_map_buildings.js 的 getWalkableSurfaceHeightAt(x, z, currentY) 查詢建築樓板、貨櫃頂、斜坡與高架平台
+         * 多層立體高度查詢（對接 09_map_terrain_ground.js 與 10_map_buildings.js）：
+         * 1. 優先向 09_map_terrain_ground.js 查詢地表高度圖與西側地下混凝土隧道／斜坡入口高度
+         * 2. 向 10_map_buildings.js 查詢 WestHillHeightmap 丘陵、貨櫃頂、階梯式建築樓層、懸空天橋、龍門吊狙擊高台（y = 13.65）與階梯斜坡
          */
         _resolveWalkableGroundY(x, currentY, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
             const bldgMod = TacticalWarfare.MapBuildings;
-            const phys = TacticalWarfare.PhysicsCollision;
             let terrainY = 0;
+            let hasTerrainSample = false;
             let inTunnel = this._isEntityInTunnel(x, currentY, z);
 
             if (groundMod) {
+                if (typeof groundMod.isInsideTunnel === 'function' && groundMod.isInsideTunnel(x, currentY, z)) {
+                    inTunnel = true;
+                }
                 if (typeof groundMod.getSurfaceHeightAt === 'function') {
                     const sH = groundMod.getSurfaceHeightAt(x, currentY, z);
                     if (typeof sH === 'number' && !Number.isNaN(sH)) {
                         terrainY = clamp(sH, WORLD_MIN_Y, WORLD_MAX_Y);
+                        hasTerrainSample = true;
                     }
                 } else if (typeof groundMod.getHeightAt === 'function') {
                     const h = groundMod.getHeightAt(x, z);
                     if (typeof h === 'number' && !Number.isNaN(h)) {
                         terrainY = clamp(h, WORLD_MIN_Y, WORLD_MAX_Y);
+                        hasTerrainSample = true;
                     }
-                }
-            } else if (bldgMod && typeof bldgMod.getHeightAt === 'function') {
-                const bh = bldgMod.getHeightAt(x, z);
-                if (typeof bh === 'number' && !Number.isNaN(bh)) {
-                    terrainY = clamp(bh, WORLD_MIN_Y, WORLD_MAX_Y);
                 }
             }
 
-            if (inTunnel || terrainY < -0.15) {
-                if (bldgMod && typeof bldgMod.getWalkableSurfaceHeightAt === 'function' && currentY < -1.0) {
-                    const tunnelSurf = bldgMod.getWalkableSurfaceHeightAt(x, z, currentY);
-                    if (typeof tunnelSurf === 'number' && !Number.isNaN(tunnelSurf) && tunnelSurf < -0.5) {
-                        return clamp(Math.max(terrainY, tunnelSurf), WORLD_MIN_Y, WORLD_MAX_Y);
-                    }
+            // 地下隧道與斜坡壕溝直接採用地下地板高度，不被上方山脊或建築樓板覆蓋
+            if (inTunnel || (hasTerrainSample && terrainY < -0.15)) {
+                if (inTunnel && (!hasTerrainSample || terrainY >= -0.15)) {
+                    const whFloor = bldgMod && bldgMod.westHeightmap && typeof bldgMod.westHeightmap.tunnelFloorY === 'number'
+                        ? bldgMod.westHeightmap.tunnelFloorY
+                        : -5.6;
+                    return clamp(whFloor, WORLD_MIN_Y, WORLD_MAX_Y);
                 }
                 return terrainY;
             }
 
-            let resolvedY = terrainY;
-
             if (bldgMod) {
-                let bH = null;
+                // 10_map_buildings.js 最新多層可行走表面查詢（涵蓋 WestHillHeightmap、貨櫃頂、建築樓層、天橋、龍門吊、階梯斜坡）
                 if (typeof bldgMod.getWalkableSurfaceHeightAt === 'function') {
-                    bH = bldgMod.getWalkableSurfaceHeightAt(x, z, currentY);
-                } else if (typeof bldgMod.getWalkableHeightAt === 'function') {
+                    const surfH = bldgMod.getWalkableSurfaceHeightAt(x, z, currentY);
+                    if (typeof surfH === 'number' && !Number.isNaN(surfH)) {
+                        const baseCombined = hasTerrainSample ? Math.max(terrainY, surfH) : surfH;
+                        return clamp(baseCombined, WORLD_MIN_Y, WORLD_MAX_Y);
+                    }
+                }
+
+                // 向後相容備援介面
+                let bH = null;
+                if (typeof bldgMod.getWalkableHeightAt === 'function') {
                     bH = bldgMod.getWalkableHeightAt(x, currentY, z);
                 } else if (typeof bldgMod.getFloorHeightAt === 'function') {
                     bH = bldgMod.getFloorHeightAt(x, currentY, z);
+                } else if (typeof bldgMod.getHeightAt === 'function') {
+                    bH = bldgMod.getHeightAt(x, z);
                 }
                 if (typeof bH === 'number' && !Number.isNaN(bH)) {
-                    resolvedY = clamp(Math.max(resolvedY, bH), WORLD_MIN_Y, WORLD_MAX_Y);
+                    const combined = hasTerrainSample ? Math.max(terrainY, bH) : bH;
+                    return clamp(combined, WORLD_MIN_Y, WORLD_MAX_Y);
                 }
             }
 
-            if (phys && typeof phys.getGroundHeightAt === 'function') {
-                const pH = phys.getGroundHeightAt(x, z, currentY);
-                if (typeof pH === 'number' && !Number.isNaN(pH)) {
-                    resolvedY = clamp(Math.max(resolvedY, pH), WORLD_MIN_Y, WORLD_MAX_Y);
+            return terrainY;
+        }
+
+        /**
+         * 純 JS 世界射線檢測（結合 PhysicsCollision 與 10_map_buildings.js 2D 空間雜湊網格射線檢測）
+         */
+        raycastWorld(origin, direction, maxDistance) {
+            if (!origin || !direction) return null;
+            const phys = TacticalWarfare.PhysicsCollision;
+            const defaultMaxDist = (phys && phys.PHYSICS_CONFIG && typeof phys.PHYSICS_CONFIG.maxRayDistance === 'number')
+                ? phys.PHYSICS_CONFIG.maxRayDistance
+                : 1200;
+            const maxDist = maxDistance > 0 ? maxDistance : defaultMaxDist;
+            let bestHit = null;
+
+            if (phys && typeof phys.raycastCombat === 'function') {
+                const pHit = phys.raycastCombat(origin, direction, {
+                    maxDistance: maxDist,
+                    checkEnemies: false,
+                    checkExplosives: false,
+                    checkWorld: true
+                });
+                if (pHit && typeof pHit.distance === 'number' && pHit.distance < maxDist) {
+                    bestHit = Object.assign({ hit: true }, pHit);
+                }
+            } else if (phys && typeof phys.raycast === 'function') {
+                const pHit = phys.raycast(origin, direction, maxDist);
+                if (pHit && pHit.hit && typeof pHit.distance === 'number' && pHit.distance < maxDist) {
+                    bestHit = pHit;
                 }
             }
 
-            return resolvedY;
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod && typeof bldgMod.raycast === 'function') {
+                const limitDist = bestHit ? bestHit.distance : maxDist;
+                const bHit = bldgMod.raycast(origin, direction, limitDist);
+                if (bHit && bHit.hit && typeof bHit.distance === 'number' && (!bestHit || bHit.distance < bestHit.distance)) {
+                    bestHit = bHit;
+                }
+            }
+
+            return bestHit;
         }
 
         _syncEnemyMeshPosition(soldier, pos) {
@@ -547,76 +571,90 @@
 
             if (typeof soldier.setPose === 'function') {
                 soldier.setPose(
-                    { x: nextX, y: nextY, z: nextZ },
-                    typeof soldier.yaw === 'number' ? soldier.yaw : 0,
-                    Boolean(soldier.isCrouching),
-                    soldier.stance
+                    nextX,
+                    nextY,
+                    nextZ,
+                    typeof soldier.yaw === 'number' ? soldier.yaw : undefined,
+                    typeof soldier.isCrouching === 'boolean' ? soldier.isCrouching : undefined,
+                    typeof soldier.isPeeking === 'boolean' ? soldier.isPeeking : undefined,
+                    typeof soldier.peekSide === 'number' ? soldier.peekSide : undefined,
+                    typeof soldier.nvgDeployed === 'boolean' ? soldier.nvgDeployed : undefined
                 );
-            } else {
-                if (soldier.position) {
-                    if (typeof soldier.position.set === 'function') {
-                        soldier.position.set(nextX, nextY, nextZ);
-                    } else {
-                        soldier.position.x = nextX;
-                        soldier.position.y = nextY;
-                        soldier.position.z = nextZ;
-                    }
+            } else if (soldier.position && soldier.position !== pos) {
+                soldier.position.x = nextX;
+                soldier.position.y = nextY;
+                soldier.position.z = nextZ;
+            }
+
+            if (soldier.rootGroup && soldier.rootGroup.position) {
+                soldier.rootGroup.position.x = nextX;
+                soldier.rootGroup.position.y = nextY;
+                soldier.rootGroup.position.z = nextZ;
+                if (typeof soldier.yaw === 'number') {
+                    soldier.rootGroup.rotation.y = soldier.yaw;
                 }
-                if (soldier.rootGroup && soldier.rootGroup.position) {
-                    soldier.rootGroup.position.set(nextX, nextY, nextZ);
+                if (typeof soldier.rootGroup.updateMatrixWorld === 'function') {
+                    soldier.rootGroup.updateMatrixWorld(true);
                 }
-                if (soldier.group && soldier.group.position) {
-                    soldier.group.position.set(nextX, nextY, nextZ);
-                }
-                if (soldier.mesh && soldier.mesh.position) {
-                    soldier.mesh.position.set(nextX, nextY, nextZ);
-                }
+            }
+            if (soldier.mesh && soldier.mesh.position) {
+                soldier.mesh.position.x = nextX;
+                soldier.mesh.position.y = nextY;
+                soldier.mesh.position.z = nextZ;
+            }
+            if (soldier.group && soldier.group.position) {
+                soldier.group.position.x = nextX;
+                soldier.group.position.y = nextY;
+                soldier.group.position.z = nextZ;
             }
         }
 
         _writeBackEnemyPositionToSources(soldierId, pos) {
-            if (soldierId === undefined || soldierId === null || !pos) return;
-            const aiMod = TacticalWarfare.EnemyTacticalAI;
-            const sources = [];
-            if (aiMod) {
-                if (Array.isArray(aiMod.agents)) sources.push(aiMod.agents);
-                if (Array.isArray(aiMod._agents)) sources.push(aiMod._agents);
-                if (aiMod._agents && typeof aiMod._agents.get === 'function') {
-                    const a = aiMod._agents.get(soldierId);
-                    if (a) sources.push([a]);
+            if (!soldierId || !pos) return;
+            const sources = [TacticalWarfare.EnemyTacticalAI, TacticalWarfare.EnemyWarzoneLocomotion];
+            for (let i = 0; i < sources.length; i = i + 1) {
+                const src = sources[i];
+                if (!src) continue;
+                let rec = null;
+                if (typeof src.getEnemyState === 'function') {
+                    rec = src.getEnemyState(soldierId);
+                } else if (typeof src.getAgent === 'function') {
+                    rec = src.getAgent(soldierId);
+                } else if (src.states && typeof src.states.get === 'function') {
+                    rec = src.states.get(soldierId);
+                } else if (src.enemies && typeof src.enemies.get === 'function') {
+                    rec = src.enemies.get(soldierId);
+                } else if (Array.isArray(src.enemies)) {
+                    rec = src.enemies.find((item) => item && item.id === soldierId) || null;
                 }
-            }
-            for (let sIdx = 0; sIdx < sources.length; sIdx = sIdx + 1) {
-                const list = sources[sIdx];
-                for (let i = 0; i < list.length; i = i + 1) {
-                    const agent = list[i];
-                    if (!agent) continue;
-                    const aid = agent.id !== undefined ? agent.id : (agent.soldier && agent.soldier.id);
-                    if (aid !== soldierId) continue;
-                    const aPos = this._resolveEntityPos(agent);
-                    if (aPos && aPos !== pos) {
-                        aPos.x = pos.x;
-                        if (typeof pos.y === 'number') aPos.y = pos.y;
-                        aPos.z = pos.z;
+                if (rec) {
+                    const targetPos = rec.position || rec.pos || rec;
+                    if (targetPos && typeof targetPos.x === 'number' && typeof targetPos.z === 'number') {
+                        targetPos.x = pos.x;
+                        targetPos.z = pos.z;
+                        if (typeof pos.y === 'number' && !Number.isNaN(pos.y)) {
+                            targetPos.y = clamp(pos.y, WORLD_MIN_Y, WORLD_MAX_Y);
+                        }
                     }
                 }
             }
         }
 
-        /**
-         * 收集 AABB 碰撞盒（優先利用 10_map_buildings.js 的 O(1) 2D 空間雜湊網格 queryCollidersNear 局部查詢，避免全圖數千物件遍歷）
-         */
-        _collectCollisionBoxes(phys, centerX, centerZ, queryRadius) {
+        _collectCollisionBoxes(phys, spatialFilter) {
             const boxes = [];
             const seen = new Set();
-            const hasSpatialCenter = typeof centerX === 'number' && typeof centerZ === 'number' && !Number.isNaN(centerX) && !Number.isNaN(centerZ);
-            const radius = typeof queryRadius === 'number' && queryRadius > 0 ? queryRadius : 32;
 
             const addRawBox = (item) => {
                 if (!item || seen.has(item)) return;
                 seen.add(item);
 
-                if (item.active === false || item.enabled === false || item.isObstacle === false || item.blocksMovement === false) return;
+                if (item.active === false || item.enabled === false || item.isObstacle === false || item.blocksMovement === false) {
+                    return;
+                }
+                // 10_map_buildings.js 可行走階梯／斜坡由 getWalkableSurfaceHeightAt 處理高程抬升，不作為水平阻擋牆推開角色
+                if (item.ramp) {
+                    return;
+                }
 
                 const b = item.box || item.aabb || item.bounds || item;
                 if (typeof b.minX === 'number' && typeof b.maxX === 'number' && typeof b.minZ === 'number' && typeof b.maxZ === 'number') {
@@ -626,8 +664,7 @@
                         minY: typeof b.minY === 'number' ? b.minY : WORLD_MIN_Y,
                         maxY: typeof b.maxY === 'number' ? b.maxY : WORLD_MAX_Y,
                         minZ: b.minZ,
-                        maxZ: b.maxZ,
-                        ramp: item.ramp || b.ramp || (item.userData && item.userData.ramp) || null
+                        maxZ: b.maxZ
                     });
                     return;
                 }
@@ -646,8 +683,7 @@
                             minY: baseY,
                             maxY: baseY + hy,
                             minZ: pos.z - hz,
-                            maxZ: pos.z + hz,
-                            ramp: item.ramp || (item.userData && item.userData.ramp) || null
+                            maxZ: pos.z + hz
                         });
                         return;
                     }
@@ -660,8 +696,7 @@
                         minY: baseY,
                         maxY: baseY + h,
                         minZ: pos.z - rad,
-                        maxZ: pos.z + rad,
-                        ramp: item.ramp || (item.userData && item.userData.ramp) || null
+                        maxZ: pos.z + rad
                     });
                 }
             };
@@ -677,25 +712,16 @@
                 }
             };
 
-            const bldgMod = TacticalWarfare.MapBuildings;
-            const usedPhysSpatial = Boolean(hasSpatialCenter && phys && typeof phys.queryCollidersNear === 'function');
-            const usedBldgSpatial = Boolean(hasSpatialCenter && bldgMod && typeof bldgMod.queryCollidersNear === 'function');
-
-            if (usedPhysSpatial) {
-                addCollection(phys.queryCollidersNear(centerX, centerZ, radius));
-            }
-            if (usedBldgSpatial) {
-                addCollection(bldgMod.queryCollidersNear(centerX, centerZ, radius));
-            }
-
-            if (phys && !usedPhysSpatial && !usedBldgSpatial) {
-                if (typeof phys.getObstacles === 'function') addCollection(phys.getObstacles());
-                if (typeof phys.getColliders === 'function') addCollection(phys.getColliders());
-                if (typeof phys.getBoxes === 'function') addCollection(phys.getBoxes());
-                addCollection(phys.obstacles);
-                addCollection(phys.colliders);
-                addCollection(phys.boxes);
-                addCollection(phys.staticBoxes);
+            if (phys) {
+                if (spatialFilter && typeof phys.queryCollidersNear === 'function') {
+                    addCollection(phys.queryCollidersNear(spatialFilter.x, spatialFilter.z, spatialFilter.radius || 14));
+                } else if (typeof phys.getColliders === 'function') {
+                    addCollection(phys.getColliders());
+                } else if (typeof phys.getObstacles === 'function') {
+                    addCollection(phys.getObstacles());
+                } else {
+                    addCollection(phys.colliders);
+                }
             }
 
             const terrainMod = TacticalWarfare.MapTerrainGround;
@@ -703,13 +729,19 @@
                 addCollection(terrainMod.tunnelSegments);
             }
 
-            if (bldgMod && !usedBldgSpatial && !usedPhysSpatial) {
-                if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
-                if (typeof bldgMod.getObstacles === 'function') addCollection(bldgMod.getObstacles());
-                if (typeof bldgMod.getBuildings === 'function') addCollection(bldgMod.getBuildings());
-                addCollection(bldgMod.colliders);
-                addCollection(bldgMod.obstacles);
-                addCollection(bldgMod.buildings);
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod) {
+                // 若提供區域查詢座標，優先透過 10_map_buildings.js 2D 空間雜湊網格做 O(1) 局部檢索
+                if (spatialFilter && typeof bldgMod.queryCollidersNear === 'function') {
+                    addCollection(bldgMod.queryCollidersNear(spatialFilter.x, spatialFilter.z, spatialFilter.radius || 14));
+                } else {
+                    if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
+                    if (typeof bldgMod.getObstacles === 'function') addCollection(bldgMod.getObstacles());
+                    if (typeof bldgMod.getBuildings === 'function') addCollection(bldgMod.getBuildings());
+                    addCollection(bldgMod.colliders);
+                    addCollection(bldgMod.obstacles);
+                    addCollection(bldgMod.buildings);
+                }
             }
 
             const propsMod = TacticalWarfare.MapPropsCovers;
@@ -725,68 +757,20 @@
             return boxes;
         }
 
-        /**
-         * 統一空間射線檢測（優先調用 10_map_buildings.js 2D 空間雜湊射線檢測 ＋ PhysicsCollision 物理射線）
-         */
-        _raycastEnvironment(origin, direction, maxDistance) {
-            const phys = TacticalWarfare.PhysicsCollision;
-            const defaultMaxDist = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.maxRayDistance) || 1200.0;
-            const distLimit = typeof maxDistance === 'number' && maxDistance > 0 ? maxDistance : defaultMaxDist;
-            let bestHit = null;
-
-            const bldgMod = TacticalWarfare.MapBuildings;
-            if (bldgMod && typeof bldgMod.raycast === 'function') {
-                const bHit = bldgMod.raycast(origin, direction, distLimit);
-                if (bHit && typeof bHit.distance === 'number' && bHit.distance >= 0) {
-                    bestHit = bHit;
-                }
-            }
-
-            if (phys) {
-                const queryDist = bestHit ? bestHit.distance : distLimit;
-                let pHit = null;
-                if (typeof phys.raycastCombat === 'function') {
-                    pHit = phys.raycastCombat(origin, direction, {
-                        maxDistance: queryDist,
-                        checkEnemies: false,
-                        checkExplosives: false,
-                        checkWorld: true
-                    });
-                } else if (typeof phys.raycast === 'function') {
-                    pHit = phys.raycast(origin, direction, queryDist);
-                }
-                if (pHit && typeof pHit.distance === 'number' && pHit.distance >= 0) {
-                    if (!bestHit || pHit.distance < bestHit.distance) {
-                        bestHit = pHit;
-                    }
-                }
-            }
-
-            return bestHit;
-        }
-
         _pushCircleOutOfAabb(pos, vel, radius, height, boxes) {
             if (!pos || !Array.isArray(boxes) || boxes.length === 0) return false;
-            const phys = TacticalWarfare.PhysicsCollision;
-            const stepHeight = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.defaultStepHeight) || 0.34;
             let moved = false;
             const feetY = typeof pos.y === 'number' ? pos.y : 0;
-            const topY = feetY + (height || 1.75);
+            const topY = feetY + (height || 1.72);
+            const physCfg = TacticalWarfare.PhysicsCollision && TacticalWarfare.PhysicsCollision.PHYSICS_CONFIG;
+            const stepHeight = (physCfg && typeof physCfg.defaultStepHeight === 'number') ? physCfg.defaultStepHeight : 0.34;
 
             for (let pass = 0; pass < 2; pass = pass + 1) {
                 for (let i = 0; i < boxes.length; i = i + 1) {
                     const b = boxes[i];
-                    if (b.ramp) {
-                        const coord = b.ramp.axis === 'x' ? pos.x : pos.z;
-                        const span = b.ramp.maxCoord - b.ramp.minCoord;
-                        const t = Math.abs(span) > 1e-6 ? clamp((coord - b.ramp.minCoord) / span, 0, 1) : 0;
-                        const rampY = b.ramp.startY + (b.ramp.endY - b.ramp.startY) * t;
-                        if (feetY >= rampY - stepHeight - 0.08 && feetY <= b.maxY + 0.2) continue;
-                    }
-
                     const boxHeight = b.maxY - b.minY;
                     if (boxHeight <= stepHeight && feetY >= b.minY - 0.08 && feetY <= b.maxY) continue;
-                    if (topY <= b.minY + 0.04 || feetY >= b.maxY - 0.04) continue;
+                    if (topY <= b.minY + 0.08 || feetY >= b.maxY - 0.08) continue;
 
                     const closestX = clamp(pos.x, b.minX, b.maxX);
                     const closestZ = clamp(pos.z, b.minZ, b.maxZ);
@@ -827,8 +811,8 @@
                             }
                         }
 
-                        pos.x += nx * (pen + 0.002);
-                        pos.z += nz * (pen + 0.002);
+                        pos.x += nx * (pen + 0.004);
+                        pos.z += nz * (pen + 0.004);
 
                         if (vel && typeof vel.x === 'number' && typeof vel.z === 'number') {
                             const vn = vel.x * nx + vel.z * nz;
@@ -847,26 +831,18 @@
         _resolveObstacleCollisionForPos(phys, pos, vel, radius, height, boxes) {
             if (!pos) return false;
             let adjusted = false;
-            const charHeight = height || 1.75;
+            const charHeight = height || 1.72;
 
-            if (phys && typeof phys._getActivePlayBounds === 'function') {
-                const bounds = phys._getActivePlayBounds();
-                const clampedX = clamp(pos.x, bounds.minX + radius, bounds.maxX - radius);
-                const clampedZ = clamp(pos.z, bounds.minZ + radius, bounds.maxZ - radius);
-                if (clampedX !== pos.x || clampedZ !== pos.z) {
-                    pos.x = clampedX;
-                    pos.z = clampedZ;
-                    adjusted = true;
-                }
-            } else if (!this._isFiringRangeMode() && this._normalizeMapId(null) === DEFAULT_WARZONE_MAP_ID) {
+            // 限制在 2000×2000 戰場安全邊界內（靶場與舊版街道由各自邊界牆約束）
+            if (!this._isFiringRangeMode() && isMainBattlefieldMapId(this._normalizeMapId(null))) {
                 const groundMod = TacticalWarfare.MapTerrainGround;
                 const bldgMod = TacticalWarfare.MapBuildings;
                 const bBounds = bldgMod && bldgMod.BATTLEFIELD_BOUNDS ? bldgMod.BATTLEFIELD_BOUNDS : null;
                 const bounds = groundMod && typeof groundMod.getPlayBounds === 'function'
                     ? groundMod.getPlayBounds()
                     : (bBounds
-                        ? { minX: bBounds.minX + 6, maxX: bBounds.maxX - 6, minZ: bBounds.minZ + 6, maxZ: bBounds.maxZ - 6 }
-                        : { minX: -WARZONE_HALF_SIZE + 6, maxX: WARZONE_HALF_SIZE - 6, minZ: -WARZONE_HALF_SIZE + 6, maxZ: WARZONE_HALF_SIZE - 6 });
+                        ? { minX: bBounds.minX + 4, maxX: bBounds.maxX - 4, minZ: bBounds.minZ + 4, maxZ: bBounds.maxZ - 4 }
+                        : { minX: -WARZONE_HALF_SIZE + 4, maxX: WARZONE_HALF_SIZE - 4, minZ: -WARZONE_HALF_SIZE + 4, maxZ: WARZONE_HALF_SIZE - 4 });
                 const clampedX = clamp(pos.x, bounds.minX, bounds.maxX);
                 const clampedZ = clamp(pos.z, bounds.minZ, bounds.maxZ);
                 if (clampedX !== pos.x || clampedZ !== pos.z) {
@@ -876,8 +852,10 @@
                 }
             }
 
+            let handledByPhys = false;
             if (phys) {
                 if (typeof phys.resolveCircleObstacles === 'function') {
+                    handledByPhys = true;
                     const res = phys.resolveCircleObstacles(pos, radius, vel, charHeight);
                     if (res && typeof res.x === 'number' && typeof res.z === 'number') {
                         if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
@@ -889,6 +867,7 @@
                         adjusted = true;
                     }
                 } else if (typeof phys.resolveWorldCollision === 'function') {
+                    handledByPhys = true;
                     const res = phys.resolveWorldCollision(pos, radius, vel, charHeight);
                     if (res && typeof res.x === 'number' && typeof res.z === 'number') {
                         if (Math.abs(res.x - pos.x) > 1e-5 || Math.abs(res.z - pos.z) > 1e-5) {
@@ -900,6 +879,7 @@
                         adjusted = true;
                     }
                 } else if (typeof phys.pushOutOfObstacles === 'function') {
+                    handledByPhys = true;
                     const moved = phys.pushOutOfObstacles(pos, radius, vel);
                     if (moved) adjusted = true;
                 }
@@ -907,7 +887,8 @@
 
             const localBoxes = (Array.isArray(boxes) && boxes.length > 0)
                 ? boxes
-                : this._collectCollisionBoxes(phys, pos.x, pos.z, radius + 4.0);
+                : this._collectCollisionBoxes(handledByPhys ? null : phys, { x: pos.x, z: pos.z, radius: 12 });
+
             if (Array.isArray(localBoxes) && localBoxes.length > 0 && this._pushCircleOutOfAabb(pos, vel, radius, charHeight, localBoxes)) {
                 adjusted = true;
             }
@@ -923,9 +904,9 @@
         }
 
         /**
-         * 全圖三區、高架龍門吊狙擊平台與地下掩體隧道隨機敵軍出生點採樣器：
-         * 1. 優先讀取 09 地形與 10_map_buildings.js 的 getEnemySpawnCandidates() 戰術錨點（含龍門吊制高點與地下隧道十字交會點）
-         * 2. 不足時依據 10 BATTLEFIELD_BOUNDS / 09 TERRAIN_CONFIG 三大幾何分區進行空間拒絕採樣並用空間雜湊網格驗證 AABB 淨空
+         * 全圖三區、高架龍門吊與地下掩體隧道隨機敵軍出生點採樣器：
+         * 1. 優先讀取 09_map_terrain_ground.js 與 10_map_buildings.js（getEnemySpawnCandidates）註冊的三大區塊、龍門吊高台與地下隧道錨點
+         * 2. 不足時在 2000×2000 三大幾何分區進行隨機空間拒絕採樣並透過空間雜湊網格驗證 AABB 淨空
          */
         _sampleRandomWarzoneSpawns(count, playerPos) {
             const targetCount = Math.max(1, Math.floor(count || 12));
@@ -934,7 +915,7 @@
             const groundMod = TacticalWarfare.MapTerrainGround;
             const bldgMod = TacticalWarfare.MapBuildings;
             const pX = playerPos && typeof playerPos.x === 'number' ? playerPos.x : 0;
-            const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : 36.0;
+            const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : 0;
 
             const isPointClear = (x, y, z, isTunnelAnchor) => {
                 if (Math.hypot(x - pX, z - pZ) < 32.0) return false;
@@ -944,7 +925,7 @@
                 if (isTunnelAnchor && !this._isEntityInTunnel(x, y + 0.5, z)) {
                     return false;
                 }
-                const nearbyBoxes = this._collectCollisionBoxes(phys, x, z, 4.0);
+                const nearbyBoxes = this._collectCollisionBoxes(phys, { x: x, z: z, radius: 6.0 });
                 const feetY = y + 0.12;
                 const headY = y + 1.75;
                 const rad = 0.65;
@@ -958,11 +939,11 @@
                 return true;
             };
 
-            // 1. 收集 09 / 10 / 11 地圖模組註冊的戰術候選點位並打亂順序
+            // 1. 收集 09 / 10 / 11 地圖模組註冊的隨機與戰術錨點候選位置並打亂順序
             const candidatePool = [];
             const mapModules = [
-                bldgMod,
                 groundMod,
+                bldgMod,
                 TacticalWarfare.MapPropsCovers
             ];
             for (let m = 0; m < mapModules.length; m = m + 1) {
@@ -983,12 +964,14 @@
                         const rawPt = pts[p];
                         if (rawPt && typeof rawPt.x === 'number' && typeof rawPt.z === 'number') {
                             const hintY = typeof rawPt.y === 'number' ? rawPt.y : 0;
-                            const resolvedY = this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z);
+                            const resolvedY = typeof rawPt.y === 'number' && rawPt.y > 1.0
+                                ? rawPt.y
+                                : this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z);
                             candidatePool.push({
                                 x: rawPt.x,
                                 y: resolvedY,
                                 z: rawPt.z,
-                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : (resolvedY > 8.0 ? 'gantry_sniper_platform' : 'map_anchor'))
+                                sector: rawPt.sector || (resolvedY < -1.0 ? 'west_underground_tunnel' : (resolvedY > 8.0 ? 'gantry_sniper_deck' : 'map_anchor'))
                             });
                         }
                     }
@@ -1012,16 +995,17 @@
             }
 
             // 2. 不足數量時，依據 10 BATTLEFIELD_BOUNDS / 09 TERRAIN_CONFIG 三大分區 X 軸邊界進行隨機空間拒絕採樣
-            const bBounds = bldgMod && bldgMod.BATTLEFIELD_BOUNDS ? bldgMod.BATTLEFIELD_BOUNDS : null;
+            const bBounds = (bldgMod && bldgMod.BATTLEFIELD_BOUNDS) || null;
             const tCfg = (groundMod && groundMod.TERRAIN_CONFIG) || null;
             const westMaxX = bBounds && bBounds.westZone ? bBounds.westZone.maxX : (tCfg ? tCfg.westHillMaxX : -240.0);
             const eastMinX = bBounds && bBounds.eastZone ? bBounds.eastZone.minX : (tCfg ? tCfg.eastUrbanMinX : 240.0);
-            const centralMinX = bBounds && bBounds.centralZone ? bBounds.centralZone.minX : -220.0;
-            const centralMaxX = bBounds && bBounds.centralZone ? bBounds.centralZone.maxX : 220.0;
+            const centralMinX = bBounds && bBounds.centralZone ? bBounds.centralZone.minX : (westMaxX + 20);
+            const centralMaxX = bBounds && bBounds.centralZone ? bBounds.centralZone.maxX : (eastMinX - 20);
+
             const sectors = [
-                { id: 'central_container_hub', minX: centralMinX, maxX: centralMaxX, minZ: -880, maxZ: 880 },
-                { id: 'east_stepped_buildings', minX: eastMinX, maxX: 920, minZ: -860, maxZ: 860 },
-                { id: 'west_hills_bunkers', minX: -920, maxX: westMaxX, minZ: -860, maxZ: 860 }
+                { id: 'central_container_hub', minX: centralMinX + 10, maxX: centralMaxX - 10, minZ: -880, maxZ: 880 },
+                { id: 'east_stepped_buildings', minX: eastMinX + 15, maxX: 920, minZ: -860, maxZ: 860 },
+                { id: 'west_hills_bunkers', minX: -920, maxX: westMaxX - 15, minZ: -860, maxZ: 860 }
             ];
 
             let attempts = 0;
@@ -1050,7 +1034,7 @@
             return out;
         }
 
-_resolveCharacterEntityCollisions(moveRes) {
+        _resolveCharacterEntityCollisions(moveRes) {
             const phys = TacticalWarfare.PhysicsCollision;
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
             if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return false;
@@ -1586,50 +1570,24 @@ _resolveCharacterEntityCollisions(moveRes) {
             if (!bldgMod && !terrainMod && !propsMod) return;
 
             const pbrFactory = this._getPbrTextureFactory();
-            if (pbrFactory && !pbrFactory.initialized && typeof pbrFactory.init === 'function') {
-                const quality = (GameState && typeof GameState.get === 'function')
-                    ? GameState.get('settings.graphicsQuality', 'high')
-                    : 'high';
-                pbrFactory.init({ quality: quality });
-            }
-
-            const architectConstraints = this._getArchitectConstraints();
-            const zonePalettes = this._getZonePbrPalettes();
             const rawMapId = GameState && typeof GameState.get === 'function'
                 ? GameState.get('world.mapId', DEFAULT_WARZONE_MAP_ID)
                 : DEFAULT_WARZONE_MAP_ID;
             const targetMapId = this._normalizeMapId(rawMapId);
-            const isDefaultWarzone = (id) => id === DEFAULT_WARZONE_MAP_ID || id === PROCEDURAL_BATTLEFIELD_MAP_ID;
 
-            const bldgMismatch = Boolean(
-                bldgMod && bldgMod.initialized && bldgMod.currentMapId !== targetMapId &&
-                !(isDefaultWarzone(bldgMod.currentMapId) && isDefaultWarzone(targetMapId))
-            );
-            const terrainMismatch = Boolean(
-                terrainMod && terrainMod.initialized && terrainMod.currentMapId !== targetMapId &&
-                !(isDefaultWarzone(terrainMod.currentMapId) && isDefaultWarzone(targetMapId))
-            );
-            const propsMismatch = Boolean(
-                propsMod && propsMod.initialized && propsMod.currentMapId !== targetMapId &&
-                !(isDefaultWarzone(propsMod.currentMapId) && isDefaultWarzone(targetMapId))
-            );
+            const bldgMismatch = Boolean(bldgMod && bldgMod.initialized && !this._isSameMapGroup(bldgMod.currentMapId, targetMapId));
+            const terrainMismatch = Boolean(terrainMod && terrainMod.initialized && !this._isSameMapGroup(terrainMod.currentMapId, targetMapId));
+            const propsMismatch = Boolean(propsMod && propsMod.initialized && !this._isSameMapGroup(propsMod.currentMapId, targetMapId));
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
-                const mapPayload = {
-                    textureFactory: pbrFactory,
-                    pbrFactory: pbrFactory,
-                    architectConstraints: architectConstraints,
-                    zonePalettes: zonePalettes,
-                    mapSize: WARZONE_WORLD_SIZE
-                };
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
-                    terrainMod.setMap(targetMapId, mapPayload);
+                    terrainMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId, mapPayload);
+                    bldgMod.setMap(targetMapId, { pbrFactory: pbrFactory, textureFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
-                    propsMod.setMap(targetMapId, mapPayload);
+                    propsMod.setMap(targetMapId, { pbrFactory: pbrFactory, mapSize: WARZONE_WORLD_SIZE });
                 }
             }
         }
@@ -1973,8 +1931,6 @@ _resolveCharacterEntityCollisions(moveRes) {
                     : 'high';
                 pbrFactory.init({ scene: scene, quality: quality });
             }
-            const architectConstraints = this._getArchitectConstraints();
-            const zonePalettes = this._getZonePbrPalettes();
 
             // 2. 初始化大氣光影與距離霧效（Fog）
             const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
@@ -1992,7 +1948,8 @@ _resolveCharacterEntityCollisions(moveRes) {
                     scene: scene,
                     mapSize: WARZONE_WORLD_SIZE,
                     terrainConfig: terrainConfig,
-                    tunnelLayout: tunnelLayout
+                    tunnelLayout: tunnelLayout,
+                    getGroundHeight: (x, z, currentY) => this._resolveWalkableGroundY(x, currentY, z)
                 });
             }
 
@@ -2003,26 +1960,21 @@ _resolveCharacterEntityCollisions(moveRes) {
             if (terrainMod && typeof terrainMod.init === 'function' && !terrainMod.initialized) {
                 terrainMod.init({
                     scene: scene,
-                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory,
-                    architectConstraints: architectConstraints,
-                    zonePalettes: zonePalettes,
                     physics: TacticalWarfare.PhysicsCollision,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
             }
 
-            // 5. 初始化 10 2000x2000 程序化工業物流戰場建築、高架龍門吊、東側階梯建築與西側雙層地下隧道
+            // 5. 初始化 10 程式化幾何陣列戰場與建築系統（中央貨櫃物流樞紐＋高架龍門吊＋東側階梯式建築群＋西側丘陵與地下掩體隧道＋2D空間雜湊網格）
             if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
                 TacticalWarfare.MapBuildings.init({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory,
-                    architectConstraints: architectConstraints,
-                    zonePalettes: zonePalettes,
+                    textureFactory: pbrFactory,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
@@ -2034,10 +1986,7 @@ _resolveCharacterEntityCollisions(moveRes) {
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
-                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory,
-                    architectConstraints: architectConstraints,
-                    zonePalettes: zonePalettes,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 });
@@ -2046,7 +1995,6 @@ _resolveCharacterEntityCollisions(moveRes) {
             if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.init === 'function' && !TacticalWarfare.DecalsBulletHoles.initialized) {
                 TacticalWarfare.DecalsBulletHoles.init({
                     scene: scene,
-                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory
                 });
             }
@@ -2056,8 +2004,6 @@ _resolveCharacterEntityCollisions(moveRes) {
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    buildings: TacticalWarfare.MapBuildings,
-                    textureFactory: pbrFactory,
                     pbrFactory: pbrFactory
                 });
             }
@@ -2089,7 +2035,6 @@ _resolveCharacterEntityCollisions(moveRes) {
                     camera: camera,
                     inputSystem: inputCtrl,
                     physics: TacticalWarfare.PhysicsCollision,
-                    buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers || TacticalWarfare.MapExplosivesPickups
                 });
             }
@@ -2202,6 +2147,7 @@ _resolveCharacterEntityCollisions(moveRes) {
 
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.setProviders === 'function') {
                 TacticalWarfare.PhysicsCollision.setProviders({
+                    getGroundHeight: (x, z, currentY) => this._resolveWalkableGroundY(x, currentY, z),
                     getEnemyHitboxes: () => {
                         if (this._isFiringRangeMode()) return [];
                         const out = [];
@@ -2566,8 +2512,6 @@ _resolveCharacterEntityCollisions(moveRes) {
                             if (this._isFiringRangeMode()) {
                                 this._keepRangePlayerSafe();
                             }
-                        } else if (payload.path === 'settings.graphicsQuality') {
-                            this._syncPbrGraphicsQuality(payload.value);
                         } else if (payload.path === 'phase') {
                             const nextPhase = typeof payload.value === 'string' ? payload.value.toLowerCase() : '';
                             if (nextPhase === 'combat') {
@@ -2616,10 +2560,7 @@ _resolveCharacterEntityCollisions(moveRes) {
                 const p = TacticalWarfare.PlayerMovement.position;
                 origin.set(p.x || 0, (p.y || 0) + 1.5, p.z || 0);
             } else {
-                const sp = (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.getPlayerSpawnPoint === 'function')
-                    ? TacticalWarfare.MapBuildings.getPlayerSpawnPoint()
-                    : { x: 0, y: 0.05, z: 36.0 };
-                origin.set(sp.x, (sp.y || 0) + 1.5, sp.z);
+                origin.set(0, 1.5, 0);
             }
 
             forward.normalize();
@@ -2675,10 +2616,6 @@ _resolveCharacterEntityCollisions(moveRes) {
             }
             if (!this._activeGrenades.length) return;
 
-            const phys = TacticalWarfare.PhysicsCollision;
-            const bounds = phys && typeof phys._getActivePlayBounds === 'function'
-                ? phys._getActivePlayBounds()
-                : null;
             const remaining = [];
 
             for (let i = 0; i < this._activeGrenades.length; i = i + 1) {
@@ -2688,18 +2625,6 @@ _resolveCharacterEntityCollisions(moveRes) {
                 g.pos.x += g.vel.x * dt;
                 g.pos.y += g.vel.y * dt;
                 g.pos.z += g.vel.z * dt;
-
-                if (bounds) {
-                    if (g.pos.x < bounds.minX + 0.12) { g.pos.x = bounds.minX + 0.12; g.vel.x = Math.abs(g.vel.x) * 0.45; }
-                    if (g.pos.x > bounds.maxX - 0.12) { g.pos.x = bounds.maxX - 0.12; g.vel.x = -Math.abs(g.vel.x) * 0.45; }
-                    if (g.pos.z < bounds.minZ + 0.12) { g.pos.z = bounds.minZ + 0.12; g.vel.z = Math.abs(g.vel.z) * 0.45; }
-                    if (g.pos.z > bounds.maxZ - 0.12) { g.pos.z = bounds.maxZ - 0.12; g.vel.z = -Math.abs(g.vel.z) * 0.45; }
-                }
-
-                const nearBoxes = this._collectCollisionBoxes(phys, g.pos.x, g.pos.z, 2.5);
-                if (nearBoxes.length > 0) {
-                    this._pushCircleOutOfAabb(g.pos, g.vel, 0.12, 0.24, nearBoxes);
-                }
 
                 const groundY = this._resolveWalkableGroundY(g.pos.x, g.pos.y, g.pos.z);
                 const floorY = groundY + 0.085;
@@ -2735,20 +2660,9 @@ _resolveCharacterEntityCollisions(moveRes) {
         _detonateGrenade(pos) {
             const blastRadius = 7.5;
             const maxDamage = 140;
-            const phys = TacticalWarfare.PhysicsCollision;
 
             if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
                 TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, blastRadius);
-            }
-
-            if (phys && typeof phys.emitExplosion === 'function') {
-                phys.emitExplosion({
-                    position: { x: pos.x, y: pos.y, z: pos.z },
-                    radius: blastRadius,
-                    maxDamage: maxDamage,
-                    shakeRadius: 30,
-                    source: 'grenade'
-                });
             }
 
             if (EventBus && Events.EXPLOSION) {
@@ -2776,16 +2690,12 @@ _resolveCharacterEntityCollisions(moveRes) {
                     for (let i = 0; i < soldiers.length; i = i + 1) {
                         const s = soldiers[i];
                         if (!s || !s.alive || !s.position) continue;
-                        const targetCenter = { x: s.position.x, y: s.position.y + 0.85, z: s.position.z };
-                        const dx = targetCenter.x - pos.x;
-                        const dy = targetCenter.y - pos.y;
-                        const dz = targetCenter.z - pos.z;
+                        const dx = s.position.x - pos.x;
+                        const dy = (s.position.y + 0.85) - pos.y;
+                        const dz = s.position.z - pos.z;
                         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
                         if (dist <= blastRadius) {
-                            const falloff = (phys && typeof phys.computeExplosionFalloff === 'function')
-                                ? phys.computeExplosionFalloff(pos, targetCenter, blastRadius, true)
-                                : Math.max(0.15, 1 - dist / blastRadius);
-                            if (falloff <= 0) continue;
+                            const falloff = Math.max(0.15, 1 - dist / blastRadius);
                             const dmg = Math.round(maxDamage * falloff);
                             const safeDist = Math.max(dist, 0.001);
                             if (EventBus && Events.ENEMY_HIT) {
@@ -2795,7 +2705,7 @@ _resolveCharacterEntityCollisions(moveRes) {
                                     damage: dmg,
                                     isHeadshot: false,
                                     hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
-                                    point: targetCenter,
+                                    point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
                                     distance: dist,
                                     weaponId: 'GRENADE'
                                 });
@@ -2887,11 +2797,19 @@ _resolveCharacterEntityCollisions(moveRes) {
                 || this._getSelectedWeaponId('M4A1');
             this._applyActiveWeaponVisibility(activeId);
 
-            const bldgSpawn = (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.getPlayerSpawnPoint === 'function')
-                ? TacticalWarfare.MapBuildings.getPlayerSpawnPoint()
+            const bldgMod = TacticalWarfare.MapBuildings;
+            const preferredSpawn = (bldgMod && typeof bldgMod.getPlayerSpawnPoint === 'function')
+                ? bldgMod.getPlayerSpawnPoint()
                 : null;
-            if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
-                TacticalWarfare.PlayerMovement.resetToSpawn(bldgSpawn || undefined);
+
+            if (TacticalWarfare.PlayerMovement) {
+                if (typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
+                    TacticalWarfare.PlayerMovement.resetToSpawn(preferredSpawn);
+                } else if (preferredSpawn && TacticalWarfare.PlayerMovement.position) {
+                    TacticalWarfare.PlayerMovement.position.x = preferredSpawn.x;
+                    TacticalWarfare.PlayerMovement.position.y = preferredSpawn.y;
+                    TacticalWarfare.PlayerMovement.position.z = preferredSpawn.z;
+                }
             }
 
             if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function' && !TacticalWarfare.EnemySoldierMesh.initialized) {
@@ -2924,8 +2842,7 @@ _resolveCharacterEntityCollisions(moveRes) {
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 clearEnemyIKStates();
                 this._legBaselineBySoldier.clear();
-                const fallbackSpawn = bldgSpawn || { x: 0, y: 0.05, z: 36.0 };
-                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || fallbackSpawn;
+                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || preferredSpawn || { x: 0, y: 0, z: 36 };
                 const randomSpawns = this._sampleRandomWarzoneSpawns(24, playerPos);
                 if (typeof TacticalWarfare.GameModeManager.setSpawnPoints === 'function') {
                     TacticalWarfare.GameModeManager.setSpawnPoints(randomSpawns);
@@ -3274,10 +3191,7 @@ _resolveCharacterEntityCollisions(moveRes) {
                     ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
                     : true;
 
-                const defaultPos = (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.getPlayerSpawnPoint === 'function')
-                    ? TacticalWarfare.MapBuildings.getPlayerSpawnPoint()
-                    : { x: 0, y: 0.05, z: 36.0 };
-                const pPos = moveRes ? moveRes.position : defaultPos;
+                const pPos = moveRes ? moveRes.position : { x: 0, y: 0, z: 36 };
                 const playerInTunnel = !isFiringRange && pPos
                     ? this._isEntityInTunnel(pPos.x, pPos.y, pPos.z)
                     : false;
@@ -3295,7 +3209,7 @@ _resolveCharacterEntityCollisions(moveRes) {
 
                 const playerCtx = {
                     position: pPos,
-                    eyePosition: moveRes ? moveRes.eyePosition : { x: pPos.x, y: (pPos.y || 0) + 1.68, z: pPos.z },
+                    eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 36 },
                     velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
                     isMoving: syncedMove.isMoving,
                     isSprinting: syncedMove.isSprinting,
@@ -3378,7 +3292,6 @@ _resolveCharacterEntityCollisions(moveRes) {
                 TacticalWarfare.disposeTacticalHandsController();
             }
             this._clearEventSubscriptions();
-            this._disposePbrTextureFactory();
             this.scene = null;
             this.initialized = false;
         }
@@ -3396,5 +3309,4 @@ _resolveCharacterEntityCollisions(moveRes) {
     };
 
     TacticalWarfare.MainBootstrap = mainBootstrapInstance;
-    TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
-})(window);
+    TacticalWar
