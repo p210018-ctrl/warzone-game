@@ -1,29 +1,36 @@
+/**
+ * ============================================================================
+ * 09_map_terrain_ground.js
+ * 五張原創緊湊戰術地圖：網格座標系、多層樓板地坪、地面標線與出生點系統
+ * ============================================================================
+ * 支援地圖：
+ * 1. firing_range (black_ops_tactical_range) : 60 × 80  (6 × 8 網格) 【黑色行動戰術評估靶場】
+ * 2. zero_degree_server_vault (tactical_depot): 100 × 100 (10 × 10 網格) 【極地數據中心：零度伺服器機房】
+ * 3. pier_24_rain_terminal                    : 120 × 90  (12 × 9 網格) 【暴雨貨運站：24號高架月台】
+ * 4. midnight_broadcast_studio                : 110 × 110 (11 × 11 網格) 【廢棄電視台演播廳：午夜頻道】
+ * 5. outpost_lone_wolf (outpost_ridge)        : 130 × 130 (13 × 13 網格) 【沙漠前線雷達哨站：孤狼陣地】
+ * ============================================================================
+ */
 (function (global) {
     'use strict';
 
     const TacticalWarfare = global.TacticalWarfare;
     if (!TacticalWarfare) {
-        throw new Error('09_map_terrain_ground.js requires 01_event_bus_state.js');
+        throw new Error('09_map_terrain_ground.js 必須在 01_event_bus_state.js 之後載入');
     }
 
     const Events = TacticalWarfare.Events || {};
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
+    // ------------------------------------------------------------------------
+    // 1. 建築與網格統一模數常數
+    // ------------------------------------------------------------------------
     const ARCHITECT_CONSTRAINTS = Object.freeze({
-        blockSize: 100.0,
-        gridCount: 20,
-        roadWidth: 12.0,
-        sidewalkWidth: 4.0,
-        buildableSize: 68.0,
-        moduleSize: 4.0,
-        structuralCells: 17,
+        blockSize: 10.0,
         wallThickness: 0.4,
-        columnSize: 0.6,
         floorHeight: 3.6,
-        shopFloorHeight: 4.2,
-        coreCells: 2,
-        coreSize: 8.0,
+        doubleHeight: 7.2,
         stairStepRise: 0.2,
         stairStepRun: 0.3,
         doorWidth: 1.2,
@@ -32,699 +39,442 @@
         windowWidth: 2.4,
         windowHeight: 1.8,
         parapetHeight: 1.2,
-        glassRailHeight: 1.1,
-        balconyDepth: 1.2,
-        mixedInnerAlleyWidth: 8.0,
-        setbackIntervalFloors: 3,
-        garageRampAngleDeg: 15.0,
-        containerLength: 12.0,
-        containerWidth: 2.4,
-        containerHeight: 2.6,
-        containerAisleWidth: 3.2,
-        containerMaxStack: 4,
-        gantryRailGauge: 24.0,
-        warehouseWidth: 60.0,
-        warehouseDepth: 40.0,
-        viaductHeight: 10.8,
-        viaductWidth: 16.0,
-        viaductBarrierHeight: 1.1,
-        viaductPierSpacing: 32.0,
-        viaductRampSpacing: 300.0,
-        perimeterWallHeight: 14.4
+        railHeight: 1.1
+    });
+
+    const MAP_CATALOG = Object.freeze({
+        firing_range: {
+            id: 'firing_range',
+            codeName: 'BLACK_OPS_TACTICAL_RANGE',
+            title: '黑色行動戰術評估靶場',
+            width: 60.0,
+            depth: 80.0,
+            gridCols: 6,
+            gridRows: 8,
+            blockSize: 10.0,
+            ceilingHeight: 7.2,
+            floorHex: 0x262a2e,
+            roughness: 0.72,
+            metalness: 0.14,
+            surfaceType: 'concrete',
+            playerSpawn: { x: 10.0, y: 0.0, z: 6.0, yaw: Math.PI }
+        },
+        zero_degree_server_vault: {
+            id: 'zero_degree_server_vault',
+            codeName: 'ZERO_DEGREE_SERVER_VAULT',
+            title: '極地數據中心：零度伺服器機房',
+            width: 100.0,
+            depth: 100.0,
+            gridCols: 10,
+            gridRows: 10,
+            blockSize: 10.0,
+            ceilingHeight: 7.2,
+            floorHex: 0x1f262e,
+            roughness: 0.45,
+            metalness: 0.35,
+            surfaceType: 'metal',
+            playerSpawn: { x: 50.0, y: 0.0, z: 6.0, yaw: Math.PI }
+        },
+        pier_24_rain_terminal: {
+            id: 'pier_24_rain_terminal',
+            codeName: 'PIER_24_RAIN_TERMINAL',
+            title: '暴雨貨運站：24號高架月台',
+            width: 120.0,
+            depth: 90.0,
+            gridCols: 12,
+            gridRows: 9,
+            blockSize: 10.0,
+            ceilingHeight: 14.0,
+            floorHex: 0x23272c,
+            roughness: 0.24,
+            metalness: 0.42,
+            surfaceType: 'concrete',
+            playerSpawn: { x: 6.0, y: 0.0, z: 45.0, yaw: -Math.PI * 0.5 }
+        },
+        midnight_broadcast_studio: {
+            id: 'midnight_broadcast_studio',
+            codeName: 'MIDNIGHT_BROADCAST_STUDIO',
+            title: '廢棄電視台演播廳：午夜頻道',
+            width: 110.0,
+            depth: 110.0,
+            gridCols: 11,
+            gridRows: 11,
+            blockSize: 10.0,
+            ceilingHeight: 7.2,
+            floorHex: 0x2e3136,
+            roughness: 0.58,
+            metalness: 0.12,
+            surfaceType: 'concrete',
+            playerSpawn: { x: 55.0, y: 0.0, z: 12.0, yaw: Math.PI }
+        },
+        outpost_lone_wolf: {
+            id: 'outpost_lone_wolf',
+            codeName: 'OUTPOST_LONE_WOLF',
+            title: '沙漠前線雷達哨站：孤狼陣地',
+            width: 130.0,
+            depth: 130.0,
+            gridCols: 13,
+            gridRows: 13,
+            blockSize: 10.0,
+            ceilingHeight: 16.0,
+            floorHex: 0x7c6d58,
+            roughness: 0.92,
+            metalness: 0.04,
+            surfaceType: 'gravel',
+            playerSpawn: { x: 65.0, y: 0.0, z: 8.0, yaw: Math.PI }
+        }
     });
 
     const DISTRICT_TYPES = Object.freeze({
-        CORE_LANDMARK: 'core_skyline_landmark',
-        FINANCIAL_CBD: 'skyscraper_financial_cbd',
-        MIXED_COMMERCIAL: 'high_density_mixed_use',
-        TECH_TERRACED: 'modern_tech_terraced_park',
-        CONTAINER_PORT: 'coastal_container_port',
-        VIADUCT_CORRIDOR: 'urban_viaduct_corridor',
-        CIVIC_PLAZA: 'civic_center_plaza'
-    });
-
-    const LANDMARK_SPECS = Object.freeze({
-        centerX: 0.0,
-        centerZ: 0.0,
-        footprintSize: 200.0,
-        atriumOuterRadius: 72.0,
-        atriumInnerRadius: 32.0,
-        atriumSunkenY: -1.8,
-        mallFloors: 3,
-        mallHeight: 10.8,
-        diagonalTrussCount: 16,
-        towerHeight: 180.0,
-        towerFloors: 50,
-        skybridgeHeights: Object.freeze([54.0, 108.0, 151.2])
+        RANGE_GALLERY: 'range_shooting_gallery',
+        RANGE_CORRIDOR: 'range_observation_corridor',
+        RANGE_KILLHOUSE: 'range_cqb_killhouse',
+        RANGE_AGILITY: 'range_agility_course',
+        SERVER_COOLING_CORE: 'server_cooling_core',
+        SERVER_ARRAY: 'server_rack_array',
+        SERVER_CATWALK: 'server_upper_catwalk',
+        SERVER_SPAWN_LOBBY: 'server_security_lobby',
+        SERVER_MAINTENANCE: 'server_pipe_corridor',
+        PIER_RAIL_YARD: 'pier_dual_rail_yard',
+        PIER_NORTH_PLATFORM: 'pier_north_platform_warehouse',
+        PIER_SOUTH_CONTAINER: 'pier_south_container_gantry',
+        PIER_TERMINAL_PLAZA: 'pier_terminal_plaza',
+        STUDIO_MAIN_STAGE: 'studio_main_news_stage',
+        STUDIO_RING_HALL: 'studio_ring_corridor',
+        STUDIO_NEWSROOM: 'studio_newsroom_cubicles',
+        STUDIO_BACKSTAGE: 'studio_makeup_prop_storage',
+        STUDIO_LOBBY: 'studio_entrance_security',
+        OUTPOST_RADAR_HQ: 'outpost_central_radar_hq',
+        OUTPOST_PATROL_YARD: 'outpost_patrol_twall_yard',
+        OUTPOST_GARAGE: 'outpost_vehicle_workshop',
+        OUTPOST_BARRACKS: 'outpost_medical_barracks',
+        OUTPOST_AMMO_GEN: 'outpost_ammo_generator',
+        OUTPOST_HELIPAD: 'outpost_helipad',
+        OUTPOST_PERIMETER: 'outpost_perimeter_wall'
     });
 
     const TERRAIN_CONFIG = Object.freeze({
-        worldSize: 2000.0,
-        worldHalfSize: 1000.0,
-        heightmapCols: 251,
-        heightmapRows: 251,
-        heightmapCellSize: 8.0,
-        gridCount: 20,
-        blockSize: 100.0,
-
-        westHillMinX: -1000.0,
-        westHillMaxX: -700.0,
-        portZoneMaxX: -400.0,
-        centralHubMinX: -400.0,
-        centralHubMaxX: 400.0,
-        eastUrbanMinX: 400.0,
-        eastUrbanMaxX: 1000.0,
-        coastWaterEdgeX: -984.0,
-
-        viaductAxisCoords: Object.freeze([-500.0, 500.0]),
-        viaductDeckY: 10.8,
-        viaductHalfWidth: 8.0,
-        viaductRampLength: 72.0,
-
-        tunnelFloorY: -5.6,
-        tunnelCeilingY: -1.2,
-        tunnelClearHeight: 4.4,
-        tunnelInnerHalfWidth: 3.8,
-        tunnelWallThickness: 1.2,
-        tunnelRampLength: 18.0,
-
-        rangeHalfWidth: 11.2,
-        rangeFrontZ: 17.5,
-        rangeBackZ: -43.5,
-
-        legacyPlayHalfSize: 38.0,
-        legacyGroundHalfSize: 120.0,
-        legacyGridSegments: 72
+        blockSize: 10.0,
+        defaultMapId: 'firing_range'
     });
 
-    const WEST_TUNNEL_LAYOUT = Object.freeze({
-        transverseZ: Object.freeze([-450.0, 0.0, 450.0]),
-        transverseMinX: -970.0,
-        transverseMaxX: -730.0,
-        spineX: -850.0,
-        spineMinZ: -480.0,
-        spineMaxZ: 480.0
-    });
+    const LANDMARK_SPECS = Object.freeze({});
+    const WEST_TUNNEL_LAYOUT = Object.freeze({});
 
     function clamp(val, minVal, maxVal) {
-        if (typeof val !== 'number' || Number.isNaN(val)) return minVal;
         if (val < minVal) return minVal;
         if (val > maxVal) return maxVal;
         return val;
     }
 
-    function lerp(a, b, t) {
-        return a + (b - a) * t;
+    function normalizeMapId(rawId) {
+        const key = String(rawId || '').trim().toLowerCase();
+        if (!key || key === 'firing_range' || key === 'black_ops_tactical_range') {
+            return 'firing_range';
+        }
+        if (key === 'zero_degree_server_vault' || key === 'tactical_depot' || key === 'server_vault') {
+            return 'zero_degree_server_vault';
+        }
+        if (key === 'pier_24_rain_terminal' || key === 'pier_24' || key === 'rain_terminal') {
+            return 'pier_24_rain_terminal';
+        }
+        if (key === 'midnight_broadcast_studio' || key === 'broadcast_studio') {
+            return 'midnight_broadcast_studio';
+        }
+        if (key === 'outpost_lone_wolf' || key === 'outpost_ridge' || key === 'lone_wolf') {
+            return 'outpost_lone_wolf';
+        }
+        return 'firing_range';
     }
 
-    function smoothstep(edge0, edge1, x) {
-        const t = clamp((x - edge0) / Math.max(1e-6, edge1 - edge0), 0, 1);
-        return t * t * (3 - 2 * t);
+    function classifyGridCell(gx, gz, mapId) {
+        const id = normalizeMapId(mapId);
+
+        if (id === 'firing_range') {
+            if (gx <= 1) return DISTRICT_TYPES.RANGE_GALLERY;
+            if (gx === 2) return DISTRICT_TYPES.RANGE_CORRIDOR;
+            if (gz <= 4) return DISTRICT_TYPES.RANGE_KILLHOUSE;
+            return DISTRICT_TYPES.RANGE_AGILITY;
+        }
+
+        if (id === 'zero_degree_server_vault') {
+            if (gz === 0 || gz === 9) return DISTRICT_TYPES.SERVER_SPAWN_LOBBY;
+            if (gx === 0 || gx === 9) return DISTRICT_TYPES.SERVER_MAINTENANCE;
+            if (gx >= 4 && gx <= 5 && gz >= 4 && gz <= 5) return DISTRICT_TYPES.SERVER_COOLING_CORE;
+            return DISTRICT_TYPES.SERVER_ARRAY;
+        }
+
+        if (id === 'pier_24_rain_terminal') {
+            if (gx === 0 || gx === 11) return DISTRICT_TYPES.PIER_TERMINAL_PLAZA;
+            if (gz >= 3 && gz <= 5) return DISTRICT_TYPES.PIER_RAIL_YARD;
+            if (gz <= 2) return DISTRICT_TYPES.PIER_NORTH_PLATFORM;
+            return DISTRICT_TYPES.PIER_SOUTH_CONTAINER;
+        }
+
+        if (id === 'midnight_broadcast_studio') {
+            if (gx >= 4 && gx <= 6 && gz >= 4 && gz <= 6) return DISTRICT_TYPES.STUDIO_MAIN_STAGE;
+            if (gx >= 3 && gx <= 7 && gz >= 3 && gz <= 7) return DISTRICT_TYPES.STUDIO_RING_HALL;
+            if (gx >= 3 && gx <= 7 && (gz <= 2 || gz >= 8)) return DISTRICT_TYPES.STUDIO_LOBBY;
+            if (gz <= 4) return DISTRICT_TYPES.STUDIO_NEWSROOM;
+            return DISTRICT_TYPES.STUDIO_BACKSTAGE;
+        }
+
+        // outpost_lone_wolf (13 x 13)
+        if (gx === 0 || gx === 12 || gz === 0 || gz === 12) return DISTRICT_TYPES.OUTPOST_PERIMETER;
+        if (gx >= 5 && gx <= 7 && gz >= 5 && gz <= 7) return DISTRICT_TYPES.OUTPOST_RADAR_HQ;
+        if (gx >= 3 && gx <= 9 && gz >= 3 && gz <= 9) return DISTRICT_TYPES.OUTPOST_PATROL_YARD;
+        if (gx <= 2 && gz <= 3) return DISTRICT_TYPES.OUTPOST_GARAGE;
+        if (gx >= 10 && gz <= 3) return DISTRICT_TYPES.OUTPOST_BARRACKS;
+        if (gx <= 2 && gz >= 9) return DISTRICT_TYPES.OUTPOST_AMMO_GEN;
+        if (gx >= 10 && gz >= 9) return DISTRICT_TYPES.OUTPOST_HELIPAD;
+        return DISTRICT_TYPES.OUTPOST_PATROL_YARD;
     }
 
-    function snapToModule(val, moduleStep) {
-        const step = moduleStep || ARCHITECT_CONSTRAINTS.moduleSize;
-        return Math.round(val / step) * step;
-    }
-
-    function classifyGridCell(gx, gz) {
-        const cx = clamp(Math.floor(gx), 0, 19);
-        const cz = clamp(Math.floor(gz), 0, 19);
-
-        if ((cx === 9 || cx === 10) && (cz === 9 || cz === 10)) {
-            return DISTRICT_TYPES.CORE_LANDMARK;
-        }
-
-        const isViaductX = cx === 4 || cx === 5 || cx === 14 || cx === 15;
-        const isViaductZ = cz === 4 || cz === 5 || cz === 14 || cz === 15;
-        if (isViaductX && isViaductZ) {
-            return DISTRICT_TYPES.CIVIC_PLAZA;
-        }
-        if ((cx === 9 || cx === 10) && (cz === 6 || cz === 13)) {
-            return DISTRICT_TYPES.CIVIC_PLAZA;
-        }
-        if ((cz === 9 || cz === 10) && (cx === 6 || cx === 13)) {
-            return DISTRICT_TYPES.CIVIC_PLAZA;
-        }
-
-        if (cx <= 5) {
-            return DISTRICT_TYPES.CONTAINER_PORT;
-        }
-
-        if (cx >= 7 && cx <= 12 && cz >= 7 && cz <= 12) {
-            return DISTRICT_TYPES.FINANCIAL_CBD;
-        }
-
-        if (cz <= 6 && cx >= 6) {
-            return DISTRICT_TYPES.TECH_TERRACED;
-        }
-
-        return DISTRICT_TYPES.MIXED_COMMERCIAL;
-    }
-
-    function getBlockMetadata(gx, gz) {
-        const cx = clamp(Math.floor(gx), 0, 19);
-        const cz = clamp(Math.floor(gz), 0, 19);
-        const minX = -TERRAIN_CONFIG.worldHalfSize + cx * ARCHITECT_CONSTRAINTS.blockSize;
-        const minZ = -TERRAIN_CONFIG.worldHalfSize + cz * ARCHITECT_CONSTRAINTS.blockSize;
-        const maxX = minX + ARCHITECT_CONSTRAINTS.blockSize;
-        const maxZ = minZ + ARCHITECT_CONSTRAINTS.blockSize;
-        const inset = ARCHITECT_CONSTRAINTS.roadWidth * 0.5 + ARCHITECT_CONSTRAINTS.sidewalkWidth;
-        const district = classifyGridCell(cx, cz);
-
+    function getBlockMetadata(gx, gz, mapId) {
+        const id = normalizeMapId(mapId);
+        const spec = MAP_CATALOG[id] || MAP_CATALOG.firing_range;
+        const clampedGx = clamp(Math.floor(gx), 0, spec.gridCols - 1);
+        const clampedGz = clamp(Math.floor(gz), 0, spec.gridRows - 1);
+        const size = spec.blockSize;
+        const minX = clampedGx * size;
+        const minZ = clampedGz * size;
         return {
-            gx: cx,
-            gz: cz,
-            mapX0: cx * 100.0,
-            mapZ0: cz * 100.0,
+            mapId: id,
+            gx: clampedGx,
+            gz: clampedGz,
+            district: classifyGridCell(clampedGx, clampedGz, id),
             minX: minX,
-            maxX: maxX,
+            maxX: minX + size,
             minZ: minZ,
-            maxZ: maxZ,
-            centerX: (minX + maxX) * 0.5,
-            centerZ: (minZ + maxZ) * 0.5,
-            buildMinX: minX + inset,
-            buildMaxX: maxX - inset,
-            buildMinZ: minZ + inset,
-            buildMaxZ: maxZ - inset,
-            buildableSize: ARCHITECT_CONSTRAINTS.buildableSize,
-            structuralCells: ARCHITECT_CONSTRAINTS.structuralCells,
-            district: district,
-            isPerimeterBlock: cx === 0 || cx === 19 || cz === 0 || cz === 19,
-            hasViaduct: cx === 4 || cx === 5 || cx === 14 || cx === 15 || cz === 4 || cz === 5 || cz === 14 || cz === 15
+            maxZ: minZ + size,
+            centerX: minX + size * 0.5,
+            centerZ: minZ + size * 0.5
         };
     }
 
-    function evaluateTunnelPortalAndShaft(x, z) {
-        const halfWidth = TERRAIN_CONFIG.tunnelInnerHalfWidth;
-        const wallOut = halfWidth + TERRAIN_CONFIG.tunnelWallThickness;
-        const rampLength = TERRAIN_CONFIG.tunnelRampLength;
-        const floorY = TERRAIN_CONFIG.tunnelFloorY;
+    // ------------------------------------------------------------------------
+    // 2. 程序化地坪與標線貼圖輔助（免外部貼圖，低記憶體佔用）
+    // ------------------------------------------------------------------------
+    function createGridFloorTexture(THREE, spec, disposables) {
+        const doc = global.document;
+        if (!doc) return null;
 
-        const transverseZ = WEST_TUNNEL_LAYOUT.transverseZ;
-        const transverseMinX = WEST_TUNNEL_LAYOUT.transverseMinX;
-        const transverseMaxX = WEST_TUNNEL_LAYOUT.transverseMaxX;
-        const spineX = WEST_TUNNEL_LAYOUT.spineX;
-        const spineMinZ = WEST_TUNNEL_LAYOUT.spineMinZ;
-        const spineMaxZ = WEST_TUNNEL_LAYOUT.spineMaxZ;
-
-        for (let i = 0; i < transverseZ.length; i += 1) {
-            const tunnelZ = transverseZ[i];
-            if (Math.abs(z - tunnelZ) <= halfWidth && x >= transverseMinX && x <= transverseMaxX) {
-                return { kind: 'shaft', floorY: floorY, ceilingY: TERRAIN_CONFIG.tunnelCeilingY };
-            }
-        }
-
-        if (Math.abs(x - spineX) <= halfWidth && z >= spineMinZ && z <= spineMaxZ) {
-            return { kind: 'shaft', floorY: floorY, ceilingY: TERRAIN_CONFIG.tunnelCeilingY };
-        }
-
-        for (let i = 0; i < transverseZ.length; i += 1) {
-            const tunnelZ = transverseZ[i];
-            if (Math.abs(z - tunnelZ) > wallOut + 1.0) continue;
-
-            if (x > transverseMaxX && x <= transverseMaxX + rampLength) {
-                const t = clamp((x - transverseMaxX) / rampLength, 0, 1);
-                return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
-            }
-            if (x < transverseMinX && x >= transverseMinX - rampLength) {
-                const t = clamp((transverseMinX - x) / rampLength, 0, 1);
-                return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
-            }
-        }
-
-        if (z < spineMinZ && z >= spineMinZ - rampLength && Math.abs(x - spineX) <= wallOut + 1.0) {
-            const t = clamp((spineMinZ - z) / rampLength, 0, 1);
-            return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
-        }
-
-        if (z > spineMaxZ && z <= spineMaxZ + rampLength && Math.abs(x - spineX) <= wallOut + 1.0) {
-            const t = clamp((z - spineMaxZ) / rampLength, 0, 1);
-            return { kind: 'portal', t: t, floorY: lerp(floorY, 0.0, t) };
-        }
-
-        for (let i = 0; i < transverseZ.length; i += 1) {
-            const tunnelZ = transverseZ[i];
-            if (x >= transverseMinX - 4.0 && x <= transverseMaxX + 4.0 && Math.abs(z - tunnelZ) <= wallOut + 6.0) {
-                return { kind: 'overpass', minSurfaceY: 2.6 };
-            }
-        }
-
-        if (z >= spineMinZ - 4.0 && z <= spineMaxZ + 4.0 && Math.abs(x - spineX) <= wallOut + 6.0) {
-            return { kind: 'overpass', minSurfaceY: 2.6 };
-        }
-
-        return null;
-    }
-
-    function evaluateViaductElevation(x, currentY, z) {
-        const deckY = TERRAIN_CONFIG.viaductDeckY;
-        const halfW = TERRAIN_CONFIG.viaductHalfWidth;
-        const rampStep = ARCHITECT_CONSTRAINTS.viaductRampSpacing;
-        const rampLen = TERRAIN_CONFIG.viaductRampLength;
-
-        const onNsDeck = (Math.abs(x + 500.0) <= halfW || Math.abs(x - 500.0) <= halfW) && Math.abs(z) <= 984.0;
-        const onEwDeck = (Math.abs(z + 500.0) <= halfW || Math.abs(z - 500.0) <= halfW) && Math.abs(x) <= 984.0;
-
-        if ((onNsDeck || onEwDeck) && typeof currentY === 'number' && currentY >= deckY - 1.6) {
-            return deckY;
-        }
-
-        const rampAnchors = [-600.0, -300.0, 0.0, 300.0, 600.0];
-        for (let a = 0; a < TERRAIN_CONFIG.viaductAxisCoords.length; a += 1) {
-            const vx = TERRAIN_CONFIG.viaductAxisCoords[a];
-            const rampX = vx + halfW + 2.4;
-            if (Math.abs(x - rampX) <= 2.4) {
-                for (let r = 0; r < rampAnchors.length; r += 1) {
-                    const rz = rampAnchors[r];
-                    if (z >= rz && z <= rz + rampLen) {
-                        const t = clamp((z - rz) / rampLen, 0, 1);
-                        const slopeY = t * deckY;
-                        if (typeof currentY === 'number' && Math.abs(currentY - slopeY) <= 1.8) {
-                            return slopeY;
-                        }
-                    }
-                }
-            }
-
-            const vz = TERRAIN_CONFIG.viaductAxisCoords[a];
-            const rampZ = vz + halfW + 2.4;
-            if (Math.abs(z - rampZ) <= 2.4) {
-                for (let r = 0; r < rampAnchors.length; r += 1) {
-                    const rx = rampAnchors[r];
-                    if (x >= rx && x <= rx + rampLen) {
-                        const t = clamp((x - rx) / rampLen, 0, 1);
-                        const slopeY = t * deckY;
-                        if (typeof currentY === 'number' && Math.abs(currentY - slopeY) <= 1.8) {
-                            return slopeY;
-                        }
-                    }
-                }
-            }
-        }
-
-        void rampStep;
-        return null;
-    }
-
-    function evaluateDistrictPlazaElevation(x, currentY, z) {
-        const ax = Math.abs(x);
-        const az = Math.abs(z);
-        if (ax <= 100.0 && az <= 100.0) {
-            const octDist = Math.max(ax, az, (ax + az) * 0.70710678);
-            if (octDist <= LANDMARK_SPECS.atriumInnerRadius) {
-                if (typeof currentY === 'number' && currentY <= 0.4) {
-                    return LANDMARK_SPECS.atriumSunkenY;
-                }
-            } else if (octDist <= LANDMARK_SPECS.atriumInnerRadius + 6.0) {
-                if (typeof currentY === 'number' && currentY <= 0.4) {
-                    const t = clamp((octDist - LANDMARK_SPECS.atriumInnerRadius) / 6.0, 0, 1);
-                    return lerp(LANDMARK_SPECS.atriumSunkenY, 0.0, t);
-                }
-            }
-            return 0.0;
-        }
-
-        const gx = Math.floor((x + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-        const gz = Math.floor((z + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-        if (gx >= 0 && gx < 20 && gz >= 0 && gz < 20) {
-            const district = classifyGridCell(gx, gz);
-            if (district === DISTRICT_TYPES.TECH_TERRACED) {
-                const localX = x - (-TERRAIN_CONFIG.worldHalfSize + gx * 100.0 + 50.0);
-                const localZ = z - (-TERRAIN_CONFIG.worldHalfSize + gz * 100.0 + 50.0);
-                if (Math.abs(localX) <= 10.0 && Math.abs(localZ) <= 10.0) {
-                    if (typeof currentY === 'number' && currentY <= 0.3) {
-                        return -1.8;
-                    }
-                }
-                if (Math.abs(localX + 14.0) <= 2.4 && localZ >= -16.0 && localZ <= -8.0) {
-                    const tan15 = 0.26794919;
-                    const rampDrop = clamp((localZ + 16.0) * tan15, 0, 2.2);
-                    if (typeof currentY === 'number' && currentY <= 0.3) {
-                        return -rampDrop;
-                    }
-                }
-            }
-        }
-
-        return null;
-    }
-
-    function computeWarzone2000SurfaceHeight(x, z) {
-        if (x < TERRAIN_CONFIG.westHillMinX || x > TERRAIN_CONFIG.westHillMaxX) {
-            return 0.0;
-        }
-
-        const gridZ = Math.floor((z + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-        const isPortWharfBlock = (gridZ % 2 === 0) && x > -880.0;
-        if (isPortWharfBlock) {
-            return 0.0;
-        }
-
-        const edgeBlend = smoothstep(-710.0, -760.0, x) * (1.0 - smoothstep(-955.0, -990.0, x));
-        const ridge1 = Math.sin(x * 0.018 + 0.4) * Math.cos(z * 0.012) * 3.8;
-        const ridge2 = Math.cos(x * 0.008 + z * 0.009) * 3.2;
-
-        let height = Math.max(0.0, (4.2 + ridge1 + ridge2) * edgeBlend);
-
-        const tunnelInfo = evaluateTunnelPortalAndShaft(x, z);
-        if (tunnelInfo) {
-            if (tunnelInfo.kind === 'portal') return tunnelInfo.floorY;
-            if (tunnelInfo.kind === 'overpass') height = Math.max(height, tunnelInfo.minSurfaceY);
-        }
-
-        return clamp(height, 0.0, 12.0);
-    }
-
-    function computeStreetGroundHeight(x, z) {
-        const streetMask = 1 - smoothstep(6.5, 13.5, Math.abs(x));
-        const radialDist = Math.sqrt(x * x + z * z);
-        const outerBlend = smoothstep(20.0, TERRAIN_CONFIG.legacyPlayHalfSize + 14.0, radialDist);
-        const wave = Math.sin(x * 0.14 + 0.5) * Math.cos(z * 0.11 - 0.3) * 0.55;
-        const microRubble = Math.sin((x - z) * 0.28) * 0.18;
-        return (wave * outerBlend + microRubble * (1 - streetMask * 0.85)) * 1.4;
-    }
-
-    function createEpoxyFloorTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 512;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
+        const canvas = doc.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
-        ctx.fillStyle = '#171a1e';
-        ctx.fillRect(0, 0, size, size);
+        const baseColor = '#' + spec.floorHex.toString(16).padStart(6, '0');
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(0, 0, 512, 512);
 
-        for (let i = 0; i < 42; i += 1) {
-            const gx = (i * 97 + 23) % size;
-            const gy = (i * 131 + 47) % size;
-            const radius = 28 + (i % 5) * 18;
-            const gradient = ctx.createRadialGradient(gx, gy, 2, gx, gy, radius);
-            gradient.addColorStop(0, i % 2 === 0 ? 'rgba(68, 76, 86, 0.11)' : 'rgba(10, 12, 15, 0.14)');
-            gradient.addColorStop(1, 'rgba(23, 26, 30, 0)');
-            ctx.fillStyle = gradient;
-            ctx.beginPath();
-            ctx.arc(gx, gy, radius, 0, Math.PI * 2);
-            ctx.fill();
+        // 微細噪點質感
+        for (let i = 0; i < 1800; i += 1) {
+            const px = (i * 73) % 512;
+            const py = (i * 139) % 512;
+            ctx.fillStyle = (i % 2 === 0) ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.06)';
+            ctx.fillRect(px, py, 2, 2);
         }
 
-        for (let s = 0; s < 900; s += 1) {
-            const sx = (s * 73) % size;
-            const sy = (s * 149) % size;
-            const length = 4 + (s % 16);
-            const angle = ((s * 37) % 180) * (Math.PI / 180);
-            ctx.strokeStyle = s % 4 === 0 ? 'rgba(165, 175, 188, 0.08)' : 'rgba(8, 10, 12, 0.22)';
-            ctx.lineWidth = s % 7 === 0 ? 1.2 : 0.7;
+        // 10×10 區塊分割線與 2.0 單位子網格暗線
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.lineWidth = 1;
+        const subStep = 512 / 5;
+        for (let s = 1; s < 5; s += 1) {
+            const p = Math.round(s * subStep);
             ctx.beginPath();
-            ctx.moveTo(sx, sy);
-            ctx.lineTo(sx + Math.cos(angle) * length, sy + Math.sin(angle) * length);
+            ctx.moveTo(p, 0);
+            ctx.lineTo(p, 512);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(0, p);
+            ctx.lineTo(512, p);
             ctx.stroke();
         }
 
-        const texture = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
-        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-        texture.repeat.set(6, 14);
-        disposables.push(texture);
-        return texture;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(1.5, 1.5, 509, 509);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(spec.gridCols, spec.gridRows);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+        } else if (THREE.sRGBEncoding) {
+            tex.encoding = THREE.sRGBEncoding;
+        }
+        tex.needsUpdate = true;
+        if (disposables) disposables.push(tex);
+        return tex;
     }
 
-    function createRuinedAsphaltTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 512;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
+    function createDistanceLineTexture(THREE, labelText, disposables) {
+        const doc = global.document;
+        if (!doc) return null;
+
+        const canvas = doc.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 64;
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
-        ctx.fillStyle = '#2b2e33';
-        ctx.fillRect(0, 0, size, size);
+        ctx.clearRect(0, 0, 512, 64);
+        ctx.fillStyle = 'rgba(236, 240, 241, 0.88)';
+        ctx.fillRect(0, 28, 512, 6);
 
-        for (let i = 0; i < 2400; i += 1) {
-            const x = (i * 67) % size;
-            const y = (i * 113) % size;
-            ctx.fillStyle = i % 3 === 0 ? 'rgba(120,126,134,0.14)' : 'rgba(14,16,19,0.25)';
-            ctx.fillRect(x, y, 2, 2);
+        ctx.font = 'bold 24px monospace';
+        ctx.fillStyle = 'rgba(245, 200, 75, 0.95)';
+        ctx.textAlign = 'left';
+        ctx.fillText(labelText, 16, 22);
+        ctx.textAlign = 'right';
+        ctx.fillText(labelText, 496, 22);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
         }
-
-        ctx.strokeStyle = 'rgba(12, 14, 16, 0.65)';
-        ctx.lineWidth = 2;
-        for (let c = 0; c < 18; c += 1) {
-            let cx = (c * 59 + 17) % size;
-            let cy = (c * 83 + 29) % size;
-            ctx.beginPath();
-            ctx.moveTo(cx, cy);
-            for (let k = 0; k < 6; k += 1) {
-                cx += (((c + k) * 23) % 28) - 14;
-                cy += (((c * 2 + k) * 31) % 26) - 10;
-                ctx.lineTo(cx, cy);
-            }
-            ctx.stroke();
-        }
-
-        const texture = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
-        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-        texture.repeat.set(16, 16);
-        disposables.push(texture);
-        return texture;
+        tex.needsUpdate = true;
+        if (disposables) disposables.push(tex);
+        return tex;
     }
 
-    function createModernCityMasterGroundTexture(THREE, disposables) {
-        if (!THREE || typeof document === 'undefined') return null;
-        const size = 2048;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
+    function createHelipadMarkTexture(THREE, disposables) {
+        const doc = global.document;
+        if (!doc) return null;
+
+        const canvas = doc.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
         const ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
-        const scale = size / TERRAIN_CONFIG.worldSize;
-        ctx.fillStyle = '#2c3138';
-        ctx.fillRect(0, 0, size, size);
+        ctx.fillStyle = '#4e4c47';
+        ctx.fillRect(0, 0, 512, 512);
 
-        for (let gz = 0; gz < 20; gz += 1) {
-            for (let gx = 0; gx < 20; gx += 1) {
-                const district = classifyGridCell(gx, gz);
-                const bx = gx * 100 * scale;
-                const bz = gz * 100 * scale;
-                const bSize = 100 * scale;
+        // 黃黑警示外框
+        ctx.strokeStyle = '#d9a438';
+        ctx.lineWidth = 18;
+        ctx.strokeRect(20, 20, 472, 472);
 
-                const roadPad = 6 * scale;
-                const walkPad = 10 * scale;
-                const plotSize = 68 * scale;
-                const plotX = gx * 100 * scale + walkPad;
-                const plotZ = gz * 100 * scale + walkPad;
+        // 白色圓環與大型 H 標誌
+        ctx.strokeStyle = '#f2f3f0';
+        ctx.lineWidth = 16;
+        ctx.beginPath();
+        ctx.arc(256, 256, 175, 0, Math.PI * 2);
+        ctx.stroke();
 
-                ctx.fillStyle = '#4e545e';
-                ctx.fillRect(bx + roadPad, bz + roadPad, bSize - roadPad * 2, bSize - roadPad * 2);
+        ctx.fillStyle = '#f2f3f0';
+        ctx.fillRect(184, 150, 32, 212);
+        ctx.fillRect(296, 150, 32, 212);
+        ctx.fillRect(184, 240, 144, 32);
 
-                if (district === DISTRICT_TYPES.CORE_LANDMARK) {
-                    ctx.fillStyle = '#5f6874';
-                } else if (district === DISTRICT_TYPES.FINANCIAL_CBD) {
-                    ctx.fillStyle = '#434b56';
-                } else if (district === DISTRICT_TYPES.MIXED_COMMERCIAL) {
-                    ctx.fillStyle = '#53575d';
-                } else if (district === DISTRICT_TYPES.TECH_TERRACED) {
-                    ctx.fillStyle = '#495651';
-                } else if (district === DISTRICT_TYPES.CONTAINER_PORT) {
-                    ctx.fillStyle = '#484d52';
-                } else {
-                    ctx.fillStyle = '#60666f';
-                }
-                ctx.fillRect(plotX, plotZ, plotSize, plotSize);
-
-                if (district === DISTRICT_TYPES.MIXED_COMMERCIAL) {
-                    ctx.fillStyle = '#2b3036';
-                    const midX = (gx * 100 + 46) * scale;
-                    const midZ = (gz * 100 + 46) * scale;
-                    const alleyW = 8 * scale;
-                    ctx.fillRect(midX, plotZ, alleyW, plotSize);
-                    ctx.fillRect(plotX, midZ, plotSize, alleyW);
-                }
-
-                if (district === DISTRICT_TYPES.TECH_TERRACED) {
-                    ctx.fillStyle = '#36443d';
-                    const atriumX = (gx * 100 + 40) * scale;
-                    const atriumZ = (gz * 100 + 40) * scale;
-                    ctx.fillRect(atriumX, atriumZ, 20 * scale, 20 * scale);
-                }
-
-                if (district === DISTRICT_TYPES.CONTAINER_PORT && gx === 0) {
-                    ctx.fillStyle = '#183244';
-                    ctx.fillRect(0, bz, 16 * scale, bSize);
-                    ctx.fillStyle = '#c89b2b';
-                    ctx.fillRect(16 * scale, bz, 1.5 * scale, bSize);
-                }
-
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-                ctx.lineWidth = 0.6;
-                for (let m = 1; m < 17; m += 1) {
-                    const offset = m * 4 * scale;
-                    ctx.beginPath();
-                    ctx.moveTo(plotX + offset, plotZ);
-                    ctx.lineTo(plotX + offset, plotZ + plotSize);
-                    ctx.moveTo(plotX, plotZ + offset);
-                    ctx.lineTo(plotX + plotSize, plotZ + offset);
-                    ctx.stroke();
-                }
-
-                ctx.strokeStyle = 'rgba(220, 190, 95, 0.34)';
-                ctx.lineWidth = 1.0;
-                ctx.setLineDash([4 * scale, 4 * scale]);
-                ctx.beginPath();
-                ctx.moveTo(bx, bz);
-                ctx.lineTo(bx + bSize, bz);
-                ctx.moveTo(bx, bz);
-                ctx.lineTo(bx, bz + bSize);
-                ctx.stroke();
-                ctx.setLineDash([]);
-            }
+        const tex = new THREE.CanvasTexture(canvas);
+        if (THREE.SRGBColorSpace) {
+            tex.colorSpace = THREE.SRGBColorSpace;
         }
-
-        const cx = 1000 * scale;
-        const cz = 1000 * scale;
-        ctx.fillStyle = '#384654';
-        ctx.beginPath();
-        ctx.arc(cx, cz, 72 * scale, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#24303c';
-        ctx.beginPath();
-        ctx.arc(cx, cz, 32 * scale, 0, Math.PI * 2);
-        ctx.fill();
-
-        const texture = new THREE.CanvasTexture(canvas);
-        if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = 8;
-        disposables.push(texture);
-        return texture;
+        tex.needsUpdate = true;
+        if (disposables) disposables.push(tex);
+        return tex;
     }
 
+    // ------------------------------------------------------------------------
+    // 3. MapTerrainGround 主類別（專責地面、樓板與網格分區建模）
+    // ------------------------------------------------------------------------
     class MapTerrainGround {
         constructor() {
             this.initialized = false;
             this.scene = null;
             this.physics = null;
-            this.textureFactory = null;
-            this.currentMapId = 'warzone_industrial_2000';
+            this.buildings = null;
+            this.pbrFactory = null;
 
+            // 依要求：先專注地圖純建模，預設關閉 05 物理碰撞註冊（後續接 05 時設為 true 即可）
+            this.enablePhysicsColliders = false;
+
+            this.currentMapId = 'firing_range';
             this.rootGroup = null;
             this.groundMesh = null;
             this.groundGeometry = null;
+
             this.platformMeshes = [];
             this.perimeterMeshes = [];
-            this.registeredColliderIds = [];
-
-            this.heightmap = null;
             this.tunnelSegments = [];
             this.spawnPoints = [];
             this.gridBlocks = [];
+            this.registeredColliderIds = [];
+            this.heightmap = null;
 
             this._disposables = [];
             this._unsubscribers = [];
         }
 
         _resolveMapId(optsMapId) {
-            if (optsMapId && typeof optsMapId === 'string') {
-                return optsMapId;
+            if (optsMapId) {
+                return normalizeMapId(optsMapId);
             }
             if (GameState && typeof GameState.get === 'function') {
-                const isRange = Boolean(GameState.get('match.isFiringRange', false));
-                const stateMap = GameState.get('world.mapId', null);
-                if (isRange || stateMap === 'firing_range') return 'firing_range';
-                if (stateMap === 'warzone_ruined_street_legacy') return 'warzone_ruined_street_legacy';
-                if (stateMap && typeof stateMap === 'string') return stateMap;
+                if (GameState.get('match.isFiringRange', false)) {
+                    return 'firing_range';
+                }
+                const stored = GameState.get('world.mapId', '');
+                if (stored) {
+                    return normalizeMapId(stored);
+                }
             }
-            return 'warzone_industrial_2000';
+            return 'firing_range';
         }
 
         _resolvePbrFactory(explicitFactory) {
-            return explicitFactory
-                || this.textureFactory
-                || TacticalWarfare.PBRTextureFactory
-                || TacticalWarfare.PbrMaterials
-                || null;
+            if (explicitFactory) return explicitFactory;
+            return TacticalWarfare.PbrTextureFactory || TacticalWarfare.TextureFactory || null;
         }
 
         _getPbrMaterial(presetName, customOpts, fallbackHex, fallbackRough, fallbackMetal) {
-            const factory = this._resolvePbrFactory();
-            if (factory && typeof factory.getMaterial === 'function') {
-                if (customOpts) {
-                    return factory.getMaterial(Object.assign({ preset: presetName }, customOpts));
-                }
-                return factory.getMaterial(presetName);
-            }
-
             const THREE = global.THREE;
-            const material = new THREE.MeshStandardMaterial({
-                color: fallbackHex || 0x4b525a,
-                roughness: typeof fallbackRough === 'number' ? fallbackRough : 0.88,
-                metalness: typeof fallbackMetal === 'number' ? fallbackMetal : 0.08
+            if (this.pbrFactory && typeof this.pbrFactory.getMaterial === 'function') {
+                try {
+                    const mat = this.pbrFactory.getMaterial(presetName, customOpts || {});
+                    if (mat) return mat;
+                } catch (_err) {
+                    // 回退標準 PBR 材質
+                }
+            }
+            const mat = new THREE.MeshStandardMaterial({
+                color: fallbackHex !== undefined ? fallbackHex : 0x33373d,
+                roughness: typeof fallbackRough === 'number' ? fallbackRough : 0.75,
+                metalness: typeof fallbackMetal === 'number' ? fallbackMetal : 0.15
             });
-            this._disposables.push(material);
-            return material;
+            this._disposables.push(mat);
+            return mat;
         }
 
         init(options) {
-            const THREE = global.THREE;
-            if (!THREE) {
-                throw new Error('09_map_terrain_ground.js requires global THREE');
-            }
-
             const opts = options || {};
             this.scene = opts.scene || (TacticalWarfare.RendererCore && TacticalWarfare.RendererCore.getScene()) || null;
             this.physics = opts.physics || TacticalWarfare.PhysicsCollision || null;
-            this.textureFactory = this._resolvePbrFactory(opts.pbrFactory || opts.textureFactory);
-            this.currentMapId = this._resolveMapId(opts.mapId);
+            this.buildings = opts.buildings || TacticalWarfare.MapBuildings || null;
+            this.pbrFactory = this._resolvePbrFactory(opts.pbrFactory || opts.textureFactory);
 
-            if (!this.scene) {
-                throw new Error('09_map_terrain_ground.js cannot find valid Three.js Scene');
+            if (typeof opts.enablePhysicsColliders === 'boolean') {
+                this.enablePhysicsColliders = opts.enablePhysicsColliders;
             }
 
-            this.setMap(this.currentMapId, opts);
+            if (!this.scene) {
+                throw new Error('09_map_terrain_ground.js 缺少 Three.js scene');
+            }
+
+            const targetId = this._resolveMapId(opts.mapId);
+            this.setMap(targetId, opts);
 
             if (!this.initialized) {
                 this._bindEvents();
                 this.initialized = true;
             }
 
-            return this;
-        }
-
-        setMap(mapId, opts) {
-            const THREE = global.THREE;
-            const nextId = this._resolveMapId(mapId);
-            if (!this.scene) return this;
-
-            if (opts && (opts.pbrFactory || opts.textureFactory)) {
-                this.textureFactory = this._resolvePbrFactory(opts.pbrFactory || opts.textureFactory);
-            }
-
-            this.currentMapId = nextId;
-            this.clear();
-
-            this.rootGroup = new THREE.Group();
-            if (this.currentMapId === 'firing_range') {
-                this.rootGroup.name = 'RangeEpoxyGroundGroup';
-            } else if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                this.rootGroup.name = 'WarzoneRuinedStreetLegacyGroup';
-            } else {
-                this.rootGroup.name = 'Warzone2000ModernCityTerrainGroup';
-            }
-            this.scene.add(this.rootGroup);
-
-            if (this.currentMapId === 'firing_range') {
-                this._buildRangeEpoxyFloor();
-            } else if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                this._buildLegacyStreetGround();
-            } else {
-                this._buildWarzone2000Terrain();
-            }
-
-            this._registerWithPhysics();
             return this;
         }
 
@@ -754,636 +504,383 @@
             }
         }
 
-        _buildGridBlockRegistry() {
+        setMap(mapId) {
+            const THREE = global.THREE;
+            const resolvedId = normalizeMapId(mapId);
+            this.currentMapId = resolvedId;
+
+            this.clear();
+
+            const spec = MAP_CATALOG[resolvedId] || MAP_CATALOG.firing_range;
+            this.rootGroup = new THREE.Group();
+            this.rootGroup.name = 'MapGround_' + spec.id;
+            this.scene.add(this.rootGroup);
+
+            this._buildGridBlockRegistry(spec);
+            this._buildBaseFloorSlab(spec);
+
+            if (resolvedId === 'firing_range') {
+                this._buildBlackOpsRangeGroundDetails(spec);
+            } else if (resolvedId === 'zero_degree_server_vault') {
+                this._buildServerVaultGroundDetails(spec);
+            } else if (resolvedId === 'pier_24_rain_terminal') {
+                this._buildPier24GroundDetails(spec);
+            } else if (resolvedId === 'midnight_broadcast_studio') {
+                this._buildBroadcastStudioGroundDetails(spec);
+            } else if (resolvedId === 'outpost_lone_wolf') {
+                this._buildOutpostLoneWolfGroundDetails(spec);
+            }
+
+            this._populateSpawnPointsForMap(resolvedId);
+            return this;
+        }
+
+        _buildGridBlockRegistry(spec) {
             const list = [];
-            for (let gz = 0; gz < 20; gz += 1) {
-                for (let gx = 0; gx < 20; gx += 1) {
-                    list.push(getBlockMetadata(gx, gz));
+            for (let gz = 0; gz < spec.gridRows; gz += 1) {
+                for (let gx = 0; gx < spec.gridCols; gx += 1) {
+                    list.push(getBlockMetadata(gx, gz, spec.id));
                 }
             }
             this.gridBlocks = list;
             return list;
         }
 
-        _generateHeightmapArray() {
-            const cols = TERRAIN_CONFIG.heightmapCols;
-            const rows = TERRAIN_CONFIG.heightmapRows;
-            const cell = TERRAIN_CONFIG.heightmapCellSize;
-            const half = TERRAIN_CONFIG.worldHalfSize;
-            const data = new Float32Array(cols * rows);
+        _buildBaseFloorSlab(spec) {
+            const THREE = global.THREE;
+            const geo = new THREE.PlaneGeometry(spec.width, spec.depth, 1, 1);
+            geo.rotateX(-Math.PI * 0.5);
+            this._disposables.push(geo);
 
-            for (let row = 0; row < rows; row += 1) {
-                const worldZ = -half + row * cell;
-                const rowOffset = row * cols;
-                for (let col = 0; col < cols; col += 1) {
-                    const worldX = -half + col * cell;
-                    data[rowOffset + col] = computeWarzone2000SurfaceHeight(worldX, worldZ);
-                }
-            }
+            const gridTex = createGridFloorTexture(THREE, spec, this._disposables);
+            const mat = new THREE.MeshStandardMaterial({
+                color: gridTex ? 0xffffff : spec.floorHex,
+                map: gridTex || null,
+                roughness: spec.roughness,
+                metalness: spec.metalness
+            });
+            this._disposables.push(mat);
 
-            this.heightmap = data;
-            return data;
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = 'BaseFloor_' + spec.id;
+            // 座標原點對齊 (0, 0, 0) ~ (width, 0, depth)
+            mesh.position.set(spec.width * 0.5, 0.0, spec.depth * 0.5);
+            mesh.receiveShadow = true;
+            mesh.castShadow = false;
+
+            this.groundGeometry = geo;
+            this.groundMesh = mesh;
+            this.rootGroup.add(mesh);
         }
 
-        _sampleHeightmapBilinear(x, z) {
-            if (!this.heightmap) {
-                return computeWarzone2000SurfaceHeight(x, z);
-            }
+        _addFloorOverlayPlane(name, centerX, y, centerZ, w, d, colorHex, roughness, metalness, customMap) {
+            const THREE = global.THREE;
+            const geo = new THREE.PlaneGeometry(w, d, 1, 1);
+            geo.rotateX(-Math.PI * 0.5);
+            this._disposables.push(geo);
 
-            const half = TERRAIN_CONFIG.worldHalfSize;
-            const cell = TERRAIN_CONFIG.heightmapCellSize;
-            const cols = TERRAIN_CONFIG.heightmapCols;
-            const rows = TERRAIN_CONFIG.heightmapRows;
+            const mat = new THREE.MeshStandardMaterial({
+                color: customMap ? 0xffffff : colorHex,
+                map: customMap || null,
+                roughness: typeof roughness === 'number' ? roughness : 0.7,
+                metalness: typeof metalness === 'number' ? metalness : 0.15,
+                transparent: Boolean(customMap),
+                polygonOffset: true,
+                polygonOffsetFactor: -1,
+                polygonOffsetUnits: -1
+            });
+            this._disposables.push(mat);
 
-            const fx = clamp((x + half) / cell, 0, cols - 1.0001);
-            const fz = clamp((z + half) / cell, 0, rows - 1.0001);
-
-            const c0 = Math.floor(fx);
-            const r0 = Math.floor(fz);
-            const c1 = Math.min(cols - 1, c0 + 1);
-            const r1 = Math.min(rows - 1, r0 + 1);
-
-            const tx = fx - c0;
-            const tz = fz - r0;
-
-            const h00 = this.heightmap[r0 * cols + c0];
-            const h10 = this.heightmap[r0 * cols + c1];
-            const h01 = this.heightmap[r1 * cols + c0];
-            const h11 = this.heightmap[r1 * cols + c1];
-
-            return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = name;
+            mesh.position.set(centerX, y, centerZ);
+            mesh.receiveShadow = true;
+            this.platformMeshes.push(mesh);
+            this.rootGroup.add(mesh);
+            return mesh;
         }
 
-        _buildWarzone2000Terrain() {
+        _addElevatedSlab(name, centerX, topY, centerZ, w, thickness, d, colorHex, roughness, metalness) {
+            const THREE = global.THREE;
+            const geo = new THREE.BoxGeometry(w, thickness, d);
+            this._disposables.push(geo);
+
+            const mat = new THREE.MeshStandardMaterial({
+                color: colorHex,
+                roughness: typeof roughness === 'number' ? roughness : 0.65,
+                metalness: typeof metalness === 'number' ? metalness : 0.25
+            });
+            this._disposables.push(mat);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = name;
+            mesh.position.set(centerX, topY - thickness * 0.5, centerZ);
+            mesh.receiveShadow = true;
+            mesh.castShadow = true;
+            this.platformMeshes.push(mesh);
+            this.rootGroup.add(mesh);
+            return mesh;
+        }
+
+        // --------------------------------------------------------------------
+        // 地圖 0：【黑色行動戰術評估靶場】地坪細節（60 × 80）
+        // --------------------------------------------------------------------
+        _buildBlackOpsRangeGroundDetails() {
             const THREE = global.THREE;
 
-            this._buildGridBlockRegistry();
-            this._generateHeightmapArray();
-            this.tunnelSegments = [];
-            this.spawnPoints = [];
-
-            const size = TERRAIN_CONFIG.worldSize;
-            const geometry = new THREE.PlaneGeometry(size, size, 1, 1);
-            geometry.rotateX(-Math.PI * 0.5);
-            this._disposables.push(geometry);
-
-            const masterTex = createModernCityMasterGroundTexture(THREE, this._disposables);
-            const baseMaterial = this._getPbrMaterial(
-                'asphalt',
-                { cacheKey: 'warzone2000_modern_city_base', repeatX: 40, repeatY: 40 },
-                0x3b4047,
-                0.90,
-                0.06
-            );
-
-            let groundMat = baseMaterial;
-            if (masterTex && baseMaterial && typeof baseMaterial.clone === 'function') {
-                groundMat = baseMaterial.clone();
-                groundMat.map = masterTex;
-                groundMat.color = new THREE.Color(0xffffff);
-                groundMat.needsUpdate = true;
-                this._disposables.push(groundMat);
+            // 西側 50 公尺核心射擊靶道區（X: 0~20, Z: 20~60）距離標線：10M ~ 50M
+            const markers = [
+                { z: 20.0, label: '10M' },
+                { z: 30.0, label: '20M' },
+                { z: 40.0, label: '30M' },
+                { z: 50.0, label: '40M' },
+                { z: 60.0, label: '50M' }
+            ];
+            for (let i = 0; i < markers.length; i += 1) {
+                const m = markers[i];
+                const tex = createDistanceLineTexture(THREE, m.label, this._disposables);
+                this._addFloorOverlayPlane(
+                    'RangeDistanceMark_' + m.label,
+                    10.0,
+                    0.008,
+                    m.z,
+                    18.4,
+                    1.1,
+                    0xffffff,
+                    0.5,
+                    0.1,
+                    tex
+                );
             }
 
-            const ground = new THREE.Mesh(geometry, groundMat);
-            ground.name = 'Warzone2000ModernCityGround';
-            ground.position.set(0, -0.08, 0);
-            ground.receiveShadow = true;
-            ground.castShadow = false;
-            if (ground.material) {
-                ground.material.polygonOffset = true;
-                ground.material.polygonOffsetFactor = 2;
-                ground.material.polygonOffsetUnits = 2;
-            }
+            // 中央觀察長廊（X: 20~30, Z: 0~80）地面導引中線
+            this._addFloorOverlayPlane('CentralCorridorFloor', 25.0, 0.004, 40.0, 9.2, 79.2, 0x2f343a, 0.65, 0.2, null);
 
-            this.groundGeometry = geometry;
-            this.groundMesh = ground;
-            this.rootGroup.add(ground);
+            // 東側 CQB 模擬屋（X: 30~60, Z: 0~50）防滑膠合板模組化地坪
+            this._addFloorOverlayPlane('KillhouseFloorZone', 45.0, 0.004, 25.0, 29.2, 49.2, 0x2a2723, 0.82, 0.08, null);
 
-            this._buildCoastalSeaStrip();
-            this._populateTerrainSpawnAnchors();
+            // 東南側身法測試場（X: 30~60, Z: 50~80）黃黑安全測試區地坪
+            this._addFloorOverlayPlane('AgilityTestFloorZone', 45.0, 0.004, 65.0, 29.2, 29.2, 0x24292e, 0.68, 0.22, null);
         }
 
-        _buildCoastalSeaStrip() {
+        // --------------------------------------------------------------------
+        // 地圖 1：【極地數據中心：零度伺服器機房】地坪細節（100 × 100）
+        // --------------------------------------------------------------------
+        _buildServerVaultGroundDetails() {
+            // 中央反應冷卻井底座（Grid [4,4],[5,4],[4,5],[5,5] -> X: 40~60, Z: 40~60）
+            this._addFloorOverlayPlane('ServerCoolingCorePad', 50.0, 0.006, 50.0, 18.0, 18.0, 0x162b38, 0.35, 0.55, null);
+
+            // 二層高空鋼格柵維修天橋（Y = 3.6，覆蓋 [2, 1~8]、[7, 1~8]、[2~7, 2]、[2~7, 7]）
+            this._addElevatedSlab('ServerCatwalkWest', 25.0, 3.6, 50.0, 2.4, 0.16, 80.0, 0x3b4652, 0.45, 0.72);
+            this._addElevatedSlab('ServerCatwalkEast', 75.0, 3.6, 50.0, 2.4, 0.16, 80.0, 0x3b4652, 0.45, 0.72);
+            this._addElevatedSlab('ServerCatwalkNorth', 50.0, 3.6, 25.0, 52.4, 0.16, 2.4, 0x3b4652, 0.45, 0.72);
+            this._addElevatedSlab('ServerCatwalkSouth', 50.0, 3.6, 75.0, 52.4, 0.16, 2.4, 0x3b4652, 0.45, 0.72);
+        }
+
+        // --------------------------------------------------------------------
+        // 地圖 2：【暴雨貨運站：24號高架月台】地坪細節（120 × 90）
+        // --------------------------------------------------------------------
+        _buildPier24GroundDetails() {
+            // 北側 1 號高架混凝土月台（Grid [1~10, 0~2] -> X: 10~110, Z: 0~30，高出路軌 1.2 單位）
+            this._addElevatedSlab('PierNorthPlatform', 60.0, 1.2, 15.0, 100.0, 1.2, 30.0, 0x3a3e44, 0.52, 0.18);
+
+            // 中央雙軌碎石路軌交火帶（Grid [1~10, 3~5] -> X: 10~110, Z: 30~60）
+            this._addFloorOverlayPlane('PierRailGravelBed', 60.0, 0.005, 45.0, 100.0, 30.0, 0x2d2b28, 0.92, 0.06, null);
+
+            // 兩組鐵軌鋼軌條（Z = 35 與 Z = 55）
+            this._addElevatedSlab('PierTrack1NorthRail', 60.0, 0.14, 34.25, 100.0, 0.14, 0.15, 0x626870, 0.35, 0.85);
+            this._addElevatedSlab('PierTrack1SouthRail', 60.0, 0.14, 35.75, 100.0, 0.14, 0.15, 0x626870, 0.35, 0.85);
+            this._addElevatedSlab('PierTrack2NorthRail', 60.0, 0.14, 54.25, 100.0, 0.14, 0.15, 0x626870, 0.35, 0.85);
+            this._addElevatedSlab('PierTrack2SouthRail', 60.0, 0.14, 55.75, 100.0, 0.14, 0.15, 0x626870, 0.35, 0.85);
+        }
+
+        // --------------------------------------------------------------------
+        // 地圖 3：【廢棄電視台演播廳：午夜頻道】地坪細節（110 × 110）
+        // --------------------------------------------------------------------
+        _buildBroadcastStudioGroundDetails() {
+            // 中央 1 號主新聞演播廳（Grid [4~6, 4~6] -> X: 40~70, Z: 40~70）深色攝影棚地坪
+            this._addFloorOverlayPlane('StudioMainStageFloor', 55.0, 0.006, 55.0, 30.0, 30.0, 0x1d2026, 0.42, 0.25, null);
+
+            // 北側二樓總導播控制室懸掛樓板（Grid [5,3] -> X: 50~60, Z: 30~40, Y = 3.6）
+            this._addElevatedSlab('StudioControlRoomDeck', 55.0, 3.6, 35.0, 12.0, 0.25, 8.0, 0x363b42, 0.5, 0.3);
+        }
+
+        // --------------------------------------------------------------------
+        // 地圖 4：【沙漠前線雷達哨站：孤狼陣地】地坪細節（130 × 130）
+        // --------------------------------------------------------------------
+        _buildOutpostLoneWolfGroundDetails(spec) {
             const THREE = global.THREE;
-            const seaGeo = new THREE.PlaneGeometry(16.0, TERRAIN_CONFIG.worldSize, 1, 1);
-            seaGeo.rotateX(-Math.PI * 0.5);
-            this._disposables.push(seaGeo);
 
-            const seaMat = new THREE.MeshStandardMaterial({
-                color: 0x163347,
-                roughness: 0.22,
-                metalness: 0.65
-            });
-            this._disposables.push(seaMat);
+            // 中央硬化砂石巡邏廣場（X: 30~100, Z: 30~100）
+            this._addFloorOverlayPlane('OutpostCentralYard', 65.0, 0.005, 65.0, 70.0, 70.0, 0x6c6150, 0.88, 0.05, null);
 
-            const seaMesh = new THREE.Mesh(seaGeo, seaMat);
-            seaMesh.name = 'WestCoastalHarborWater';
-            seaMesh.position.set(-992.0, -0.35, 0.0);
-            seaMesh.receiveShadow = true;
-            this.platformMeshes.push(seaMesh);
-            this.rootGroup.add(seaMesh);
+            // 東南直升機起降坪（Grid [10~12, 9~12] -> 24 × 24 硬化混凝土停機坪）
+            const helipadTex = createHelipadMarkTexture(THREE, this._disposables);
+            this._addFloorOverlayPlane('OutpostHelipadConcrete', 114.0, 0.012, 110.0, 24.0, 24.0, 0x55534e, 0.78, 0.08, helipadTex);
         }
 
-        _getAlignedBuildingHeight(x, z) {
-            const buildings = TacticalWarfare.MapBuildings;
-            if (!buildings || !buildings.westHeightmap) return null;
+        // --------------------------------------------------------------------
+        // 出生點配置（Player + Enemy 波次刷新安全座標）
+        // --------------------------------------------------------------------
+        _populateSpawnPointsForMap(mapId) {
+            const list = [];
 
-            const heightmap = buildings.westHeightmap;
-            if (
-                x < heightmap.minX ||
-                x > heightmap.maxX ||
-                z < heightmap.minZ ||
-                z > heightmap.maxZ ||
-                typeof heightmap.sampleHeight !== 'function'
-            ) {
-                return null;
+            if (mapId === 'firing_range') {
+                list.push(
+                    { x: 35.0, y: 0.0, z: 45.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 52.0, y: 0.0, z: 45.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 36.0, y: 0.0, z: 34.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 46.0, y: 0.0, z: 24.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 54.0, y: 1.8, z: 32.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 36.0, y: 0.0, z: 14.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 54.0, y: 0.0, z: 14.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
+                    { x: 45.0, y: 0.0, z: 55.0, sector: DISTRICT_TYPES.RANGE_AGILITY },
+                    { x: 45.0, y: 0.0, z: 65.0, sector: DISTRICT_TYPES.RANGE_AGILITY }
+                );
+            } else if (mapId === 'zero_degree_server_vault') {
+                list.push(
+                    { x: 50.0, y: 0.0, z: 92.0, sector: DISTRICT_TYPES.SERVER_SPAWN_LOBBY },
+                    { x: 25.0, y: 0.0, z: 92.0, sector: DISTRICT_TYPES.SERVER_SPAWN_LOBBY },
+                    { x: 75.0, y: 0.0, z: 92.0, sector: DISTRICT_TYPES.SERVER_SPAWN_LOBBY },
+                    { x: 5.0,  y: 0.0, z: 50.0, sector: DISTRICT_TYPES.SERVER_MAINTENANCE },
+                    { x: 95.0, y: 0.0, z: 50.0, sector: DISTRICT_TYPES.SERVER_MAINTENANCE },
+                    { x: 36.0, y: 0.0, z: 50.0, sector: DISTRICT_TYPES.SERVER_COOLING_CORE },
+                    { x: 64.0, y: 0.0, z: 50.0, sector: DISTRICT_TYPES.SERVER_COOLING_CORE },
+                    { x: 25.0, y: 3.6, z: 50.0, sector: DISTRICT_TYPES.SERVER_CATWALK },
+                    { x: 75.0, y: 3.6, z: 50.0, sector: DISTRICT_TYPES.SERVER_CATWALK }
+                );
+            } else if (mapId === 'pier_24_rain_terminal') {
+                list.push(
+                    { x: 114.0, y: 0.0, z: 45.0, sector: DISTRICT_TYPES.PIER_TERMINAL_PLAZA },
+                    { x: 114.0, y: 0.0, z: 20.0, sector: DISTRICT_TYPES.PIER_TERMINAL_PLAZA },
+                    { x: 114.0, y: 0.0, z: 72.0, sector: DISTRICT_TYPES.PIER_TERMINAL_PLAZA },
+                    { x: 60.0,  y: 0.0, z: 45.0, sector: DISTRICT_TYPES.PIER_RAIL_YARD },
+                    { x: 35.0,  y: 1.2, z: 22.0, sector: DISTRICT_TYPES.PIER_NORTH_PLATFORM },
+                    { x: 85.0,  y: 1.2, z: 22.0, sector: DISTRICT_TYPES.PIER_NORTH_PLATFORM },
+                    { x: 40.0,  y: 0.0, z: 75.0, sector: DISTRICT_TYPES.PIER_SOUTH_CONTAINER },
+                    { x: 80.0,  y: 0.0, z: 75.0, sector: DISTRICT_TYPES.PIER_SOUTH_CONTAINER }
+                );
+            } else if (mapId === 'midnight_broadcast_studio') {
+                list.push(
+                    { x: 55.0, y: 0.0, z: 98.0, sector: DISTRICT_TYPES.STUDIO_LOBBY },
+                    { x: 35.0, y: 0.0, z: 95.0, sector: DISTRICT_TYPES.STUDIO_LOBBY },
+                    { x: 75.0, y: 0.0, z: 95.0, sector: DISTRICT_TYPES.STUDIO_LOBBY },
+                    { x: 15.0, y: 0.0, z: 25.0, sector: DISTRICT_TYPES.STUDIO_NEWSROOM },
+                    { x: 95.0, y: 0.0, z: 25.0, sector: DISTRICT_TYPES.STUDIO_NEWSROOM },
+                    { x: 15.0, y: 0.0, z: 85.0, sector: DISTRICT_TYPES.STUDIO_BACKSTAGE },
+                    { x: 95.0, y: 0.0, z: 85.0, sector: DISTRICT_TYPES.STUDIO_BACKSTAGE },
+                    { x: 55.0, y: 0.0, z: 55.0, sector: DISTRICT_TYPES.STUDIO_MAIN_STAGE }
+                );
+            } else {
+                // outpost_lone_wolf (130 × 130)
+                list.push(
+                    { x: 65.0,  y: 0.0, z: 122.0, sector: DISTRICT_TYPES.OUTPOST_PERIMETER },
+                    { x: 35.0,  y: 0.0, z: 118.0, sector: DISTRICT_TYPES.OUTPOST_PERIMETER },
+                    { x: 95.0,  y: 0.0, z: 118.0, sector: DISTRICT_TYPES.OUTPOST_PERIMETER },
+                    { x: 18.0,  y: 0.0, z: 22.0,  sector: DISTRICT_TYPES.OUTPOST_GARAGE },
+                    { x: 112.0, y: 0.0, z: 22.0,  sector: DISTRICT_TYPES.OUTPOST_BARRACKS },
+                    { x: 18.0,  y: 0.0, z: 108.0, sector: DISTRICT_TYPES.OUTPOST_AMMO_GEN },
+                    { x: 112.0, y: 0.0, z: 108.0, sector: DISTRICT_TYPES.OUTPOST_HELIPAD },
+                    { x: 65.0,  y: 3.6, z: 65.0,  sector: DISTRICT_TYPES.OUTPOST_RADAR_HQ }
+                );
             }
 
-            const height = heightmap.sampleHeight(x, z);
-            return typeof height === 'number' && Number.isFinite(height) ? height : null;
+            this.spawnPoints = list;
         }
 
-        _populateTerrainSpawnAnchors() {
-            const points = [];
-
-            // 0. 中央 2×2 核心地標【蒼穹通訊塔與環形金融中心】
-            points.push(
-                { x: -48.0, y: 0.0, z: -24.0, sector: DISTRICT_TYPES.CORE_LANDMARK },
-                { x: 48.0,  y: 0.0, z: -24.0, sector: DISTRICT_TYPES.CORE_LANDMARK },
-                { x: 0.0,   y: 3.6, z: -52.0, sector: DISTRICT_TYPES.CORE_LANDMARK },
-                { x: 0.0,   y: 54.0, z: 0.0,  sector: DISTRICT_TYPES.CORE_LANDMARK }
-            );
-
-            // 1. 摩天商業金融區
-            const cbdCoords = [
-                [-200, -200], [200, -200], [-200, 200], [200, 200],
-                [-150, -300], [150, -300], [-150, 300], [150, 300],
-                [-300, -100], [300, -100], [-300, 100], [300, 100]
-            ];
-            for (let i = 0; i < cbdCoords.length; i += 1) {
-                points.push({ x: cbdCoords[i][0], y: 0.0, z: cbdCoords[i][1], sector: DISTRICT_TYPES.FINANCIAL_CBD });
-            }
-
-            // 2. 高密度商住混合區（東側與南側）
-            const mixedCoords = [
-                [450, 250], [650, 350], [850, 250],
-                [450, 650], [650, 750], [850, 650],
-                [-150, 650], [150, 650], [-250, 850], [250, 850]
-            ];
-            for (let i = 0; i < mixedCoords.length; i += 1) {
-                points.push({ x: mixedCoords[i][0], y: 0.0, z: mixedCoords[i][1], sector: DISTRICT_TYPES.MIXED_COMMERCIAL });
-            }
-
-            // 3. 現代科技園區與退台式公寓（北側）
-            const techCoords = [
-                [-250, -650], [0, -650], [250, -650],
-                [-150, -850], [150, -850], [550, -650], [750, -750]
-            ];
-            for (let i = 0; i < techCoords.length; i += 1) {
-                points.push({ x: techCoords[i][0], y: 0.0, z: techCoords[i][1], sector: DISTRICT_TYPES.TECH_TERRACED });
-            }
-
-            // 4. 臨海自動化貨櫃港口與工業倉儲區（西側）
-            const portCoords = [
-                [-550, -350], [-550, 150], [-650, -150], [-650, 350],
-                [-750, -250], [-750, 250], [-900, -650], [-900, 650]
-            ];
-            for (let i = 0; i < portCoords.length; i += 1) {
-                const px = portCoords[i][0];
-                const pz = portCoords[i][1];
-                points.push({
-                    x: px,
-                    y: computeWarzone2000SurfaceHeight(px, pz),
-                    z: pz,
-                    sector: DISTRICT_TYPES.CONTAINER_PORT
-                });
-            }
-
-            // 4b. 西側地下隧道網
-            const tunnelCoords = [
-                [-850, -450], [-850, 0], [-850, 450],
-                [-930, -450], [-770, -450],
-                [-930, 0], [-770, 0],
-                [-930, 450], [-770, 450],
-                [-850, -320], [-850, 320]
-            ];
-            for (let i = 0; i < tunnelCoords.length; i += 1) {
-                points.push({
-                    x: tunnelCoords[i][0],
-                    y: TERRAIN_CONFIG.tunnelFloorY,
-                    z: tunnelCoords[i][1],
-                    sector: 'west_underground_tunnel'
-                });
-            }
-
-            // 5. 都市高架橋（X = ±500, Z = ±500，高 10.8m）
-            points.push(
-                { x: -500.0, y: 10.85, z: -150.0, sector: DISTRICT_TYPES.VIADUCT_CORRIDOR },
-                { x: 500.0,  y: 10.85, z: -150.0, sector: DISTRICT_TYPES.VIADUCT_CORRIDOR },
-                { x: -150.0, y: 10.85, z: -500.0, sector: DISTRICT_TYPES.VIADUCT_CORRIDOR },
-                { x: 150.0,  y: 10.85, z: 500.0,  sector: DISTRICT_TYPES.VIADUCT_CORRIDOR }
-            );
-
-            // 6. 市政中心廣場
-            points.push(
-                { x: -500.0, y: 0.0, z: -500.0, sector: DISTRICT_TYPES.CIVIC_PLAZA },
-                { x: 500.0,  y: 0.0, z: -500.0, sector: DISTRICT_TYPES.CIVIC_PLAZA },
-                { x: -500.0, y: 0.0, z: 500.0,  sector: DISTRICT_TYPES.CIVIC_PLAZA },
-                { x: 500.0,  y: 0.0, z: 500.0,  sector: DISTRICT_TYPES.CIVIC_PLAZA },
-                { x: 0.0,    y: 0.0, z: -350.0, sector: DISTRICT_TYPES.CIVIC_PLAZA },
-                { x: 0.0,    y: 0.0, z: 350.0,  sector: DISTRICT_TYPES.CIVIC_PLAZA }
-            );
-
-            this.spawnPoints = points;
-        }
-
-        // ====================================================================
-        // 既有室內靶場與舊版微型街道完整保留
-        // ====================================================================
-        _buildRangeEpoxyFloor() {
-            const THREE = global.THREE;
-            const epoxyTexture = createEpoxyFloorTexture(THREE, this._disposables);
-
-            const width = TERRAIN_CONFIG.rangeHalfWidth * 2;
-            const length = TERRAIN_CONFIG.rangeFrontZ - TERRAIN_CONFIG.rangeBackZ;
-            const centerZ = (TERRAIN_CONFIG.rangeFrontZ + TERRAIN_CONFIG.rangeBackZ) * 0.5;
-
-            const geometry = new THREE.PlaneGeometry(width, length);
-            geometry.rotateX(-Math.PI * 0.5);
-            this._disposables.push(geometry);
-
-            const material = new THREE.MeshStandardMaterial({
-                color: 0x1c2026,
-                map: epoxyTexture,
-                roughness: 0.34,
-                metalness: 0.42
-            });
-            this._disposables.push(material);
-
-            const ground = new THREE.Mesh(geometry, material);
-            ground.name = 'IndoorRangeEpoxyFloor';
-            ground.position.set(0, 0, centerZ);
-            ground.receiveShadow = true;
-
-            this.groundGeometry = geometry;
-            this.groundMesh = ground;
-            this.rootGroup.add(ground);
-
-            const stripeMaterial = new THREE.MeshStandardMaterial({
-                color: 0x383e46,
-                roughness: 0.5,
-                metalness: 0.3
-            });
-            this._disposables.push(stripeMaterial);
-
-            const markerZList = [-5.0, -15.0, -25.0, -35.0];
-            for (let i = 0; i < markerZList.length; i += 1) {
-                const stripeGeometry = new THREE.PlaneGeometry(width - 0.8, 0.08);
-                stripeGeometry.rotateX(-Math.PI * 0.5);
-                this._disposables.push(stripeGeometry);
-
-                const stripe = new THREE.Mesh(stripeGeometry, stripeMaterial);
-                stripe.position.set(0, 0.004, markerZList[i]);
-                stripe.receiveShadow = true;
-                this.rootGroup.add(stripe);
-            }
-        }
-
-        _buildLegacyStreetGround() {
-            const THREE = global.THREE;
-            const size = TERRAIN_CONFIG.legacyGroundHalfSize * 2;
-            const segments = TERRAIN_CONFIG.legacyGridSegments;
-
-            const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
-            geometry.rotateX(-Math.PI * 0.5);
-
-            const position = geometry.attributes.position;
-            const vertexCount = position.count;
-            const colors = new Float32Array(vertexCount * 3);
-
-            const roadColor = new THREE.Color(0x9ea4ad);
-            const rubbleColor = new THREE.Color(0x7c8187);
-            const tempColor = new THREE.Color();
-
-            for (let i = 0; i < vertexCount; i += 1) {
-                const x = position.getX(i);
-                const z = position.getZ(i);
-                const y = computeStreetGroundHeight(x, z);
-
-                position.setY(i, y);
-
-                const roadFactor = smoothstep(5.5, 13.0, Math.abs(x));
-                tempColor.copy(roadColor).lerp(rubbleColor, roadFactor);
-
-                colors[i * 3] = tempColor.r;
-                colors[i * 3 + 1] = tempColor.g;
-                colors[i * 3 + 2] = tempColor.b;
-            }
-
-            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-            geometry.computeVertexNormals();
-            this._disposables.push(geometry);
-
-            const asphaltTexture = createRuinedAsphaltTexture(THREE, this._disposables);
-
-            const material = new THREE.MeshStandardMaterial({
-                color: 0xffffff,
-                map: asphaltTexture,
-                vertexColors: true,
-                roughness: 0.86,
-                metalness: 0.12
-            });
-            this._disposables.push(material);
-
-            const ground = new THREE.Mesh(geometry, material);
-            ground.name = 'WarzoneRuinedStreetGround';
-            ground.receiveShadow = true;
-
-            this.groundGeometry = geometry;
-            this.groundMesh = ground;
-            this.rootGroup.add(ground);
-
-            const dashMaterial = new THREE.MeshStandardMaterial({
-                color: 0x8e8664,
-                roughness: 0.85,
-                metalness: 0.05
-            });
-            this._disposables.push(dashMaterial);
-
-            const dashGeometry = new THREE.PlaneGeometry(0.18, 2.4);
-            dashGeometry.rotateX(-Math.PI * 0.5);
-            this._disposables.push(dashGeometry);
-
-            for (let z = 14; z >= -28; z -= 6) {
-                if (z === -2) continue;
-                const dash = new THREE.Mesh(dashGeometry, dashMaterial);
-                dash.position.set(0, computeStreetGroundHeight(0, z) + 0.015, z);
-                dash.receiveShadow = true;
-                this.rootGroup.add(dash);
-            }
-        }
-
-        // ====================================================================
-        // 物理碰撞箱註冊（AABB）
-        // ====================================================================
-        _registerWithPhysics() {
-            if (!this.physics || typeof this.physics.addBoxCollider !== 'function') {
-                return;
-            }
-
-            if (typeof this.physics.removeColliderById === 'function') {
-                for (let i = 0; i < this.registeredColliderIds.length; i += 1) {
-                    this.physics.removeColliderById(this.registeredColliderIds[i]);
-                }
-            }
-            this.registeredColliderIds = [];
-
-            if (this.currentMapId === 'firing_range') {
-                const halfWidth = TERRAIN_CONFIG.rangeHalfWidth;
-                const frontZ = TERRAIN_CONFIG.rangeFrontZ;
-                const backZ = TERRAIN_CONFIG.rangeBackZ;
-
-                const bounds = [
-                    { id: 'range_bound_n', minX: -halfWidth, maxX: halfWidth, minY: -1, maxY: 6, minZ: backZ - 1, maxZ: backZ },
-                    { id: 'range_bound_s', minX: -halfWidth, maxX: halfWidth, minY: -1, maxY: 6, minZ: frontZ, maxZ: frontZ + 1 },
-                    { id: 'range_bound_w', minX: -halfWidth - 1, maxX: -halfWidth, minY: -1, maxY: 6, minZ: backZ, maxZ: frontZ },
-                    { id: 'range_bound_e', minX: halfWidth, maxX: halfWidth + 1, minY: -1, maxY: 6, minZ: backZ, maxZ: frontZ }
-                ];
-
-                for (let i = 0; i < bounds.length; i += 1) {
-                    const bound = bounds[i];
-                    this.physics.addBoxCollider({
-                        id: bound.id,
-                        minX: bound.minX,
-                        maxX: bound.maxX,
-                        minY: bound.minY,
-                        maxY: bound.maxY,
-                        minZ: bound.minZ,
-                        maxZ: bound.maxZ,
-                        surfaceType: 'concrete',
-                        blocksMovement: true,
-                        blocksBullets: false,
-                        isDynamic: false
-                    });
-                    this.registeredColliderIds.push(bound.id);
-                }
-                return;
-            }
-
-            if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                const half = 26.0;
-                const height = 6.0;
-                const thickness = 1.2;
-
-                const wallBoxes = [
-                    { id: 'street_bound_n', minX: -half, maxX: half, minY: -1, maxY: height, minZ: -34 - thickness, maxZ: -34 },
-                    { id: 'street_bound_s', minX: -half, maxX: half, minY: -1, maxY: height, minZ: 24, maxZ: 24 + thickness },
-                    { id: 'street_bound_w', minX: -half - thickness, maxX: -half, minY: -1, maxY: height, minZ: -34, maxZ: 24 },
-                    { id: 'street_bound_e', minX: half, maxX: half + thickness, minY: -1, maxY: height, minZ: -34, maxZ: 24 }
-                ];
-
-                for (let i = 0; i < wallBoxes.length; i += 1) {
-                    const wall = wallBoxes[i];
-                    this.physics.addBoxCollider({
-                        id: wall.id,
-                        minX: wall.minX,
-                        maxX: wall.maxX,
-                        minY: wall.minY,
-                        maxY: wall.maxY,
-                        minZ: wall.minZ,
-                        maxZ: wall.maxZ,
-                        surfaceType: 'concrete',
-                        blocksMovement: true,
-                        blocksBullets: false,
-                        isDynamic: false
-                    });
-                    this.registeredColliderIds.push(wall.id);
-                }
-                return;
-            }
-
-            const half = TERRAIN_CONFIG.worldHalfSize;
-            const height = 220.0;
-            const thickness = 4.0;
-
-            const perimeterBoxes = [
-                { id: 'wz2000_bound_n', minX: -half, maxX: half, minY: -20, maxY: height, minZ: -half - thickness, maxZ: -half },
-                { id: 'wz2000_bound_s', minX: -half, maxX: half, minY: -20, maxY: height, minZ: half, maxZ: half + thickness },
-                { id: 'wz2000_bound_w', minX: -half - thickness, maxX: -half, minY: -20, maxY: height, minZ: -half, maxZ: half },
-                { id: 'wz2000_bound_e', minX: half, maxX: half + thickness, minY: -20, maxY: height, minZ: -half, maxZ: half }
-            ];
-
-            for (let i = 0; i < perimeterBoxes.length; i += 1) {
-                const bound = perimeterBoxes[i];
-                this.physics.addBoxCollider({
-                    id: bound.id,
-                    minX: bound.minX,
-                    maxX: bound.maxX,
-                    minY: bound.minY,
-                    maxY: bound.maxY,
-                    minZ: bound.minZ,
-                    maxZ: bound.maxZ,
-                    surfaceType: 'concrete',
-                    blocksMovement: true,
-                    blocksBullets: false,
-                    isDynamic: false
-                });
-                this.registeredColliderIds.push(bound.id);
-            }
-        }
-
-        // ====================================================================
-        // 公開空間查詢、分區查詢與隨機刷怪點位介面
-        // ====================================================================
+        // --------------------------------------------------------------------
+        // 公開查詢介面（完全相容 25 / 30 / 36 / 37 號模組）
+        // --------------------------------------------------------------------
         getHeightAt(x, z) {
-            if (this.currentMapId === 'firing_range') {
-                return 0.0;
+            if (this.currentMapId === 'pier_24_rain_terminal') {
+                // 北側 1 號高架裝卸月台（X: 10~110, Z: 0~30）高出路軌 1.2 單位
+                if (x >= 10.0 && x <= 110.0 && z >= 0.0 && z <= 30.0) {
+                    return 1.2;
+                }
             }
-            if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                return computeStreetGroundHeight(x, z);
-            }
-
-            const buildingHeight = this._getAlignedBuildingHeight(x, z);
-            if (buildingHeight !== null) {
-                return buildingHeight;
-            }
-
-            return this._sampleHeightmapBilinear(x, z);
+            return 0.0;
         }
 
         getSurfaceHeightAt(x, currentY, z) {
-            if (this.currentMapId === 'firing_range') {
-                return 0.0;
-            }
-            if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                return computeStreetGroundHeight(x, z);
-            }
+            const baseY = this.getHeightAt(x, z);
+            if (typeof currentY !== 'number') return baseY;
 
-            const tunnelInfo = evaluateTunnelPortalAndShaft(x, z);
-            if (tunnelInfo) {
-                if (tunnelInfo.kind === 'portal') {
-                    return tunnelInfo.floorY;
-                }
-                if (tunnelInfo.kind === 'shaft' && typeof currentY === 'number' && currentY < -1.1) {
-                    return tunnelInfo.floorY;
-                }
-                if (tunnelInfo.kind === 'overpass') {
-                    return Math.max(this.getHeightAt(x, z), tunnelInfo.minSurfaceY);
+            // 多層建築樓板高度支援（當角色位於上層時穩定貼合樓板，消除高度抖動）
+            if (this.currentMapId === 'zero_degree_server_vault' && currentY >= 3.1) {
+                const onWestCatwalk = x >= 23.6 && x <= 26.4 && z >= 10.0 && z <= 90.0;
+                const onEastCatwalk = x >= 73.6 && x <= 76.4 && z >= 10.0 && z <= 90.0;
+                const onNorthCatwalk = x >= 23.6 && x <= 76.4 && z >= 23.6 && z <= 26.4;
+                const onSouthCatwalk = x >= 23.6 && x <= 76.4 && z >= 73.6 && z <= 76.4;
+                if (onWestCatwalk || onEastCatwalk || onNorthCatwalk || onSouthCatwalk) {
+                    return 3.6;
                 }
             }
 
-            const viaductY = evaluateViaductElevation(x, currentY, z);
-            if (viaductY !== null) {
-                return viaductY;
+            if (this.currentMapId === 'midnight_broadcast_studio' && currentY >= 3.1) {
+                if (x >= 49.0 && x <= 61.0 && z >= 31.0 && z <= 39.0) {
+                    return 3.6;
+                }
             }
 
-            const plazaY = evaluateDistrictPlazaElevation(x, currentY, z);
-            if (plazaY !== null) {
-                return plazaY;
+            if (this.currentMapId === 'outpost_lone_wolf') {
+                if (x >= 50.0 && x <= 80.0 && z >= 50.0 && z <= 80.0) {
+                    if (currentY >= 6.8) return 7.2;
+                    if (currentY >= 3.1) return 3.6;
+                }
             }
 
-            return this.getHeightAt(x, z);
+            return baseY;
         }
 
-        isInsideTunnel(x, y, z) {
-            if (this.currentMapId === 'firing_range' || this.currentMapId === 'warzone_ruined_street_legacy') {
-                return false;
-            }
-
-            const tunnelInfo = evaluateTunnelPortalAndShaft(x, z);
-            if (!tunnelInfo || tunnelInfo.kind !== 'shaft') {
-                return false;
-            }
-
-            return typeof y === 'number'
-                && y >= TERRAIN_CONFIG.tunnelFloorY - 0.5
-                && y <= TERRAIN_CONFIG.tunnelCeilingY + 0.8;
+        isInsideTunnel() {
+            return false;
         }
 
-        getSurfaceTypeAt(x, z) {
-            if (this.currentMapId === 'firing_range') {
-                return 'concrete';
-            }
-            if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                return Math.abs(x) <= 7.5 ? 'concrete' : 'dirt';
-            }
-
-            const tunnelInfo = evaluateTunnelPortalAndShaft(x, z);
-            if (tunnelInfo && (tunnelInfo.kind === 'shaft' || tunnelInfo.kind === 'portal')) {
-                return 'concrete';
-            }
-
-            if (x < TERRAIN_CONFIG.coastWaterEdgeX) {
-                return 'water';
-            }
-
-            if (x < TERRAIN_CONFIG.westHillMaxX) {
-                const gridZ = Math.floor((z + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-                const isPortWharfBlock = (gridZ % 2 === 0) && x > -880.0;
-                return isPortWharfBlock ? 'concrete' : 'dirt';
-            }
-
-            return 'concrete';
+        getSurfaceTypeAt() {
+            const spec = MAP_CATALOG[this.currentMapId] || MAP_CATALOG.firing_range;
+            return spec.surfaceType || 'concrete';
         }
 
         getDistrictAt(x, z) {
-            if (this.currentMapId === 'firing_range' || this.currentMapId === 'warzone_ruined_street_legacy') {
-                return this.currentMapId;
-            }
-            const gx = Math.floor((x + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-            const gz = Math.floor((z + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-            return classifyGridCell(gx, gz);
+            const spec = MAP_CATALOG[this.currentMapId] || MAP_CATALOG.firing_range;
+            const gx = Math.floor(x / spec.blockSize);
+            const gz = Math.floor(z / spec.blockSize);
+            return classifyGridCell(gx, gz, spec.id);
         }
 
         getBlockInfoAt(x, z) {
-            const gx = Math.floor((x + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-            const gz = Math.floor((z + TERRAIN_CONFIG.worldHalfSize) / ARCHITECT_CONSTRAINTS.blockSize);
-            return getBlockMetadata(gx, gz);
+            const spec = MAP_CATALOG[this.currentMapId] || MAP_CATALOG.firing_range;
+            const gx = Math.floor(x / spec.blockSize);
+            const gz = Math.floor(z / spec.blockSize);
+            return getBlockMetadata(gx, gz, spec.id);
         }
 
         getArchitectConstraints() {
             return ARCHITECT_CONSTRAINTS;
         }
 
+        getMapSpec(mapId) {
+            const id = normalizeMapId(mapId || this.currentMapId);
+            return MAP_CATALOG[id] || MAP_CATALOG.firing_range;
+        }
+
         getPlayBounds() {
-            if (this.currentMapId === 'firing_range') {
-                return {
-                    minX: -TERRAIN_CONFIG.rangeHalfWidth,
-                    maxX: TERRAIN_CONFIG.rangeHalfWidth,
-                    minZ: TERRAIN_CONFIG.rangeBackZ,
-                    maxZ: TERRAIN_CONFIG.rangeFrontZ
-                };
-            }
-            if (this.currentMapId === 'warzone_ruined_street_legacy') {
-                return {
-                    minX: -24.0,
-                    maxX: 24.0,
-                    minZ: -32.0,
-                    maxZ: 22.0
-                };
-            }
-            const limit = TERRAIN_CONFIG.worldHalfSize - 4.0;
+            const spec = MAP_CATALOG[this.currentMapId] || MAP_CATALOG.firing_range;
             return {
-                minX: -limit,
-                maxX: limit,
-                minZ: -limit,
-                maxZ: limit
+                minX: 0.4,
+                maxX: spec.width - 0.4,
+                minZ: 0.4,
+                maxZ: spec.depth - 0.4
             };
         }
 
+        getPlayerSpawnPoint() {
+            const spec = MAP_CATALOG[this.currentMapId] || MAP_CATALOG.firing_range;
+            return Object.assign({}, spec.playerSpawn);
+        }
+
         getHeightmapData() {
-            if (!this.heightmap) return null;
-            return {
-                grid: this.heightmap,
-                cols: TERRAIN_CONFIG.heightmapCols,
-                rows: TERRAIN_CONFIG.heightmapRows,
-                cellSize: TERRAIN_CONFIG.heightmapCellSize,
-                minX: -TERRAIN_CONFIG.worldHalfSize,
-                maxX: TERRAIN_CONFIG.worldHalfSize,
-                minZ: -TERRAIN_CONFIG.worldHalfSize,
-                maxZ: TERRAIN_CONFIG.worldHalfSize
-            };
+            return null;
         }
 
         getSpawnPoints() {
@@ -1398,17 +895,15 @@
             const pool = this.spawnPoints.slice();
             for (let i = pool.length - 1; i > 0; i -= 1) {
                 const j = Math.floor(Math.random() * (i + 1));
-                const temp = pool[i];
+                const tmp = pool[i];
                 pool[i] = pool[j];
-                pool[j] = temp;
+                pool[j] = tmp;
             }
-
             if (!playerPos || typeof playerPos.x !== 'number') {
                 return pool.slice(0, count || pool.length);
             }
-
-            const filtered = pool.filter((point) => Math.hypot(point.x - playerPos.x, point.z - playerPos.z) >= 35.0);
-            return filtered.slice(0, count || filtered.length);
+            const filtered = pool.filter((pt) => Math.hypot(pt.x - playerPos.x, pt.z - playerPos.z) >= 16.0);
+            return (filtered.length > 0 ? filtered : pool).slice(0, count || pool.length);
         }
 
         clear() {
@@ -1420,9 +915,9 @@
             this.registeredColliderIds = [];
 
             for (let i = 0; i < this._disposables.length; i += 1) {
-                const disposable = this._disposables[i];
-                if (disposable && typeof disposable.dispose === 'function') {
-                    disposable.dispose();
+                const res = this._disposables[i];
+                if (res && typeof res.dispose === 'function') {
+                    res.dispose();
                 }
             }
             this._disposables = [];
@@ -1449,7 +944,6 @@
             }
             this._unsubscribers = [];
             this.clear();
-            this.heightmap = null;
             this.initialized = false;
         }
     }
@@ -1460,18 +954,14 @@
         MapTerrainGroundClass: MapTerrainGround,
         instance: mapTerrainGroundInstance,
         ARCHITECT_CONSTRAINTS: ARCHITECT_CONSTRAINTS,
+        MAP_CATALOG: MAP_CATALOG,
         DISTRICT_TYPES: DISTRICT_TYPES,
         LANDMARK_SPECS: LANDMARK_SPECS,
         TERRAIN_CONFIG: TERRAIN_CONFIG,
         WEST_TUNNEL_LAYOUT: WEST_TUNNEL_LAYOUT,
-        snapToModule: snapToModule,
+        normalizeMapId: normalizeMapId,
         classifyGridCell: classifyGridCell,
-        getBlockMetadata: getBlockMetadata,
-        computeWarzone2000SurfaceHeight: computeWarzone2000SurfaceHeight,
-        computeStreetGroundHeight: computeStreetGroundHeight,
-        evaluateTunnelPortalAndShaft: evaluateTunnelPortalAndShaft,
-        evaluateViaductElevation: evaluateViaductElevation,
-        evaluateDistrictPlazaElevation: evaluateDistrictPlazaElevation
+        getBlockMetadata: getBlockMetadata
     };
 
     TacticalWarfare.MapTerrainGround = mapTerrainGroundInstance;
