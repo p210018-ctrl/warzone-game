@@ -50,9 +50,14 @@
         const ramp = box.ramp || (box.userData && box.userData.ramp);
         if (!ramp) return box.maxY;
         const coord = ramp.axis === 'x' ? x : z;
-        const span = ramp.maxCoord - ramp.minCoord;
-        const t = Math.abs(span) > 1e-6 ? clamp((coord - ramp.minCoord) / span, 0, 1) : 0;
-        return ramp.startY + (ramp.endY - ramp.startY) * t;
+        const minC = typeof ramp.minCoord === 'number' ? ramp.minCoord : ramp.start;
+        const maxC = typeof ramp.maxCoord === 'number' ? ramp.maxCoord : ramp.end;
+        if (typeof minC !== 'number' || typeof maxC !== 'number') return box.maxY;
+        const span = maxC - minC;
+        const t = Math.abs(span) > 1e-6 ? clamp((coord - minC) / span, 0, 1) : 0;
+        const sY = typeof ramp.startY === 'number' ? ramp.startY : box.minY;
+        const eY = typeof ramp.endY === 'number' ? ramp.endY : box.maxY;
+        return sY + (eY - sY) * t;
     }
 
     function intersectRayAABB(origin, dir, box) {
