@@ -4,10 +4,10 @@
  * 主啟動引導與全系統幀循環協調器（Main Bootstrap & Runtime Coordinator）
  * ============================================================================
  * 職責：
- * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞、09 地形與 10 工程級都市戰場建築系統
- * 2. 完整保留靶場（firing_range）獨立模式與經典街道（warzone_ruined_street_legacy），預設支援 2000×2000 20×20 街區七大都市分區戰場
- * 3. 對接 09 高度圖與 10 七大都市分區（蒼穹通訊塔與環形金融中心、摩天商業金融區、高密度商住混合區、現代科技園區退台公寓、臨海自動化貨櫃港口、都市高架橋立體交通網、市政中心廣場與防爆隔離外牆）及西側地下混凝土隧道與豎井網
- * 4. 提供全圖七大都市分區（含高空連廊、高架橋面、龍門吊狙擊高台與地下掩體隧道）隨機敵軍點位採樣與 AABB 避障驗證，協調 AI、IK 與主循環
+ * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞、09 地形與 10 程式化戰場建築系統
+ * 2. 完整保留靶場（firing_range）獨立模式與經典街道（warzone_ruined_street_legacy），預設支援 2000×2000 三大幾何區塊戰場
+ * 3. 對接 09 高度圖與 10 模組化貨櫃樞紐／高架龍門吊／東側階梯式建築群／西側丘陵與對稱地下混凝土隧道網，實現多層立體高度與空間雜湊碰撞查詢
+ * 4. 提供全圖三區（含龍門吊狙擊高台與地下掩體隧道）隨機敵軍點位採樣與 AABB 避障驗證，協調 AI、IK 與主循環
  */
 (function (global) {
     'use strict';
@@ -75,137 +75,141 @@
         const regMod = (typeof TacticalWarfare.getModule === 'function'
             ? TacticalWarfare.getModule('27_enemy_upper_lower_ik')
             : (TacticalWarfare.modules && TacticalWarfare.modules['27_enemy_upper_lower_ik'])) || null;
-        return (regMod && (regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG)) || null;
+        if (regMod && (regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG)) {
+            return regMod.UPPER_LOWER_IK_CONFIG || regMod.IK_CONFIG;
+        }
+        return null;
     }
 
     function classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing) {
         if (!isMoving) return false;
-        if (forcedStrafing === true) return true;
-        const cfg = resolveIkConfig();
-        const minLat = cfg && typeof cfg.crabMinLateralSpeed === 'number'
-            ? cfg.crabMinLateralSpeed
+        const ikCfg = resolveIkConfig();
+        const minLateral = (ikCfg && typeof ikCfg.crabMinLateralSpeed === 'number')
+            ? ikCfg.crabMinLateralSpeed
             : DEFAULT_CRAB_MIN_LATERAL_SPEED;
-        const explicitMinLat = cfg && typeof cfg.crabExplicitStrafeMinLateralSpeed === 'number'
-            ? cfg.crabExplicitStrafeMinLateralSpeed
-            : DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED;
-        const latRatio = cfg && typeof cfg.crabLateralToForwardRatio === 'number'
-            ? cfg.crabLateralToForwardRatio
+        const explicitMinLateral = DEFAULT_CRAB_EXPLICIT_STRAFE_MIN_LATERAL_SPEED;
+        const lateralRatio = (ikCfg && typeof ikCfg.crabLateralToForwardRatio === 'number')
+            ? ikCfg.crabLateralToForwardRatio
             : DEFAULT_CRAB_LATERAL_TO_FORWARD_RATIO;
 
-        const absFwd = Math.abs(forwardSpeed || 0);
-        const absRight = Math.abs(rightSpeed || 0);
-        const threshold = forcedStrafing === true ? explicitMinLat : minLat;
-        return absRight > threshold && absRight >= absFwd * latRatio;
+        const absRight = Math.abs(rightSpeed);
+        const absForward = Math.abs(forwardSpeed);
+        const explicitStrafe = Boolean(forcedStrafing) && absRight >= explicitMinLateral;
+        const hasEnoughLateral = absRight >= minLateral;
+        const lateralRatioOk = absForward < 1e-4
+            ? hasEnoughLateral
+            : absRight >= absForward * lateralRatio;
+        return explicitStrafe || (hasEnoughLateral && lateralRatioOk);
     }
 
     function resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk) {
-        if (isCrouching) return 2.15;
-        if (explicitRun === true) return 4.85;
-        if (explicitWalk === true) return 1.85;
-        const cfg = resolveIkConfig();
-        const runStart = cfg && typeof cfg.walkToRunStartSpeed === 'number'
-            ? cfg.walkToRunStartSpeed
+        if (isCrouching) return 1.75;
+        const ikCfg = resolveIkConfig();
+        const walkStart = (ikCfg && typeof ikCfg.walkToRunStartSpeed === 'number')
+            ? ikCfg.walkToRunStartSpeed
             : DEFAULT_WALK_TO_RUN_START_SPEED;
-        const runEnd = cfg && typeof cfg.walkToRunEndSpeed === 'number'
-            ? cfg.walkToRunEndSpeed
+        const runEnd = (ikCfg && typeof ikCfg.walkToRunEndSpeed === 'number')
+            ? ikCfg.walkToRunEndSpeed
             : DEFAULT_WALK_TO_RUN_END_SPEED;
-        return Math.min(2.15, Math.max(1.85, (runStart + runEnd) * 0.38));
+        if (explicitRun && !explicitWalk) {
+            return runEnd + 0.35;
+        }
+        if (explicitWalk && !explicitRun) {
+            return Math.max(1.45, walkStart - 0.40);
+        }
+        return Math.max(1.65, walkStart - 0.25);
     }
 
     function syncCompactEnemyGaitAfterStep(soldiers, baselineMap) {
-        if (!Array.isArray(soldiers) || soldiers.length === 0) return;
+        if (!Array.isArray(soldiers)) return;
+        const activeIds = new Set();
 
         for (let i = 0; i < soldiers.length; i = i + 1) {
             const s = soldiers[i];
-            if (!s) continue;
+            if (!s || s.alive === false) continue;
+            if (s.id) activeIds.add(s.id);
 
-            const id = s.id || ('enemy_' + i);
-            const base = baselineMap.get(id);
-            if (!base) continue;
+            const lPivot = s.leftLegPivot || null;
+            const rPivot = s.rightLegPivot || null;
+            const lThigh = s.leftThighGroup || s.leftLegPivot || null;
+            const rThigh = s.rightThighGroup || s.rightLegPivot || null;
+            const lShin = s.leftShinGroup || s.leftKneePivot || null;
+            const rShin = s.rightShinGroup || s.rightKneePivot || null;
 
-            const curSpeed = typeof s.moveSpeed === 'number' ? s.moveSpeed : 0;
-            const curForward = typeof s.forwardSpeed === 'number' ? s.forwardSpeed : 0;
-            const curRight = typeof s.rightSpeed === 'number' ? s.rightSpeed : 0;
-            const curMoving = Boolean(s.isMoving || curSpeed > 0.08);
-            const curCrab = classifyCrabFromSpeeds(curMoving, curForward, curRight, Boolean(s.isStrafing));
-            s.isCrabWalking = curCrab;
-
-            if (s.gaitState && typeof s.gaitState === 'object') {
-                s.gaitState.isCrabWalking = curCrab;
-                s.gaitState.isStrafing = curCrab || Boolean(s.isStrafing);
+            // 與 27_enemy_upper_lower_ik.js 關節夾限完全對齊
+            if (lPivot && lPivot.rotation) {
+                lPivot.rotation.z = clamp(lPivot.rotation.z, -0.78, 0.78);
             }
+            if (rPivot && rPivot.rotation) {
+                rPivot.rotation.z = clamp(rPivot.rotation.z, -0.78, 0.78);
+            }
+            if (lThigh && lThigh.rotation) {
+                lThigh.rotation.x = clamp(lThigh.rotation.x, -0.55, 1.85);
+                lThigh.rotation.y = clamp(lThigh.rotation.y, -0.58, 0.58);
+            }
+            if (rThigh && rThigh.rotation) {
+                rThigh.rotation.x = clamp(rThigh.rotation.x, -0.55, 1.85);
+                rThigh.rotation.y = clamp(rThigh.rotation.y, -0.58, 0.58);
+            }
+            if (lShin && lShin.rotation) {
+                lShin.rotation.x = clamp(lShin.rotation.x, -2.20, 0.08);
+            }
+            if (rShin && rShin.rotation) {
+                rShin.rotation.x = clamp(rShin.rotation.x, -2.20, 0.08);
+            }
+            if (s.rootGroup && typeof s.rootGroup.updateMatrixWorld === 'function') {
+                s.rootGroup.updateMatrixWorld(true);
+            }
+        }
 
-            if (s.ikState && typeof s.ikState === 'object') {
-                s.ikState.isCrabWalking = curCrab;
-                s.ikState.isStrafing = curCrab || Boolean(s.isStrafing);
-                const maxDiff = Math.max(
-                    Math.abs((s.ikState.leftThighPitch || 0) - base.leftThighPitch),
-                    Math.abs((s.ikState.rightThighPitch || 0) - base.rightThighPitch),
-                    Math.abs((s.ikState.leftKneePitch || 0) - base.leftKneePitch),
-                    Math.abs((s.ikState.rightKneePitch || 0) - base.rightKneePitch)
-                );
-
-                if (maxDiff < 1e-4) {
-                    const phase = s.ikState.gaitPhase || 0;
-                    const waveL = spearCycleWave(phase);
-                    const waveR = spearCycleWave(phase + Math.PI);
-                    const ampScale = curMoving ? clamp(curSpeed / 3.8, 0.35, 1.0) : 0;
-                    const thighAmp = (curCrab ? 0.58 : 0.72) * ampScale;
-                    const kneeAmp = (curCrab ? 0.68 : 0.85) * ampScale;
-
-                    s.ikState.leftThighPitch = (waveL - 0.5) * 2.0 * thighAmp;
-                    s.ikState.rightThighPitch = (waveR - 0.5) * 2.0 * thighAmp;
-                    s.ikState.leftKneePitch = Math.max(0, waveL) * kneeAmp;
-                    s.ikState.rightKneePitch = Math.max(0, waveR) * kneeAmp;
+        if (baselineMap && typeof baselineMap.forEach === 'function') {
+            baselineMap.forEach((_, key) => {
+                if (!activeIds.has(key)) {
+                    baselineMap.delete(key);
                 }
-            }
+            });
         }
     }
 
     function resolveNamespaceModule(keys) {
-        if (!Array.isArray(keys)) return null;
+        if (!TacticalWarfare || !Array.isArray(keys)) return null;
         for (let i = 0; i < keys.length; i = i + 1) {
             const k = keys[i];
-            if (TacticalWarfare[k]) return TacticalWarfare[k];
-            if (TacticalWarfare.modules && TacticalWarfare.modules[k]) return TacticalWarfare.modules[k];
-            if (typeof TacticalWarfare.getModule === 'function') {
-                const mod = TacticalWarfare.getModule(k);
-                if (mod) return mod;
+            if (k && TacticalWarfare[k]) {
+                return { key: k, mod: TacticalWarfare[k] };
             }
         }
         return null;
     }
 
     function isSniperScopeActive(opticsMod, weaponId, isAiming) {
-        if (!isAiming || weaponId !== 'AX50') return false;
-        if (!opticsMod) return true;
-        if (typeof opticsMod.isScopeOverlayActive === 'function') {
-            return Boolean(opticsMod.isScopeOverlayActive());
+        if (!isAiming || weaponId !== 'AX50' || !opticsMod) return false;
+        if (typeof opticsMod._isSniperScopeEquipped === 'function') {
+            return Boolean(opticsMod._isSniperScopeEquipped());
         }
-        if (typeof opticsMod.isScopedIn === 'function') {
-            return Boolean(opticsMod.isScopedIn());
-        }
-        return true;
+        const opticId = String(opticsMod.opticId || '').toLowerCase();
+        return opticId.indexOf('sniper') !== -1
+            || opticId.indexOf('scope') !== -1
+            || opticId.indexOf('8x') !== -1
+            || opticId.indexOf('6x') !== -1
+            || opticId.indexOf('5-25') !== -1;
     }
 
     function clearSoldierManager(meshMgr) {
         if (!meshMgr) return;
         if (typeof meshMgr.clearAll === 'function') {
             meshMgr.clearAll();
+        } else if (typeof meshMgr.clearAllSoldiers === 'function') {
+            meshMgr.clearAllSoldiers();
         } else if (typeof meshMgr.clear === 'function') {
             meshMgr.clear();
-        } else if (Array.isArray(meshMgr.soldiers)) {
-            meshMgr.soldiers.length = 0;
         }
     }
 
     function clearEnemyIKStates() {
         const ikMod = TacticalWarfare.EnemyUpperLowerIK;
-        if (!ikMod) return;
-        if (typeof ikMod.clearAll === 'function') {
-            ikMod.clearAll();
-        } else if (typeof ikMod.reset === 'function') {
-            ikMod.reset();
+        if (ikMod && ikMod._states && typeof ikMod._states.clear === 'function') {
+            ikMod._states.clear();
         }
     }
 
@@ -214,30 +218,30 @@
             this.initialized = false;
             this.running = false;
             this.paused = false;
+            this.scene = null;
 
             this._rafId = null;
             this._lastTimeMs = 0;
-            this._elapsedTime = 0;
-            this._frameCount = 0;
             this._unsubscribers = [];
 
             this._activeWeaponId = 'M4A1';
-            this._lastAmmoCount = null;
-            this._handsController = null;
-            this._handsVisible = false;
-
-            this._grenades = [];
-            this._grenadeCounter = 0;
-            this._flashbangOverlayEl = null;
-            this._flashbangState = {
-                active: false,
-                remaining: 0,
-                duration: 0,
-                intensity: 0
-            };
-
+            this._lastOpticId = null;
+            this._lastLaserId = null;
+            this._isAiming = false;
+            this._baseFov = null;
+            this._grenadeCooldown = 0;
+            this._activeGrenades = [];
+            this._grenadeGroup = null;
+            this._spearPhase = 0;
+            this._smoothSpeedRatio = 0;
+            this._lastPrimaryAmmo = null;
             this._legBaselineBySoldier = new Map();
-            this._lastEnemySyncTime = 0;
+
+            // 敵軍閃光彈致盲覆蓋層與無線電播報狀態
+            this._flashbangOverlayEl = null;
+            this._flashbangTimer = 0;
+            this._flashbangDuration = 0;
+            this._flashbangPeakAlpha = 0;
         }
 
         _getPbrTextureFactory() {
@@ -258,40 +262,17 @@
             const regMod = (typeof TacticalWarfare.getModule === 'function'
                 ? TacticalWarfare.getModule('07_pbr_texture_factory')
                 : (TacticalWarfare.modules && TacticalWarfare.modules['07_pbr_texture_factory'])) || null;
-            const bldgMod = TacticalWarfare.MapBuildings || null;
-            const terrainMod = TacticalWarfare.MapTerrainGround || null;
-
             const architectConstraints = (pbrFactory && typeof pbrFactory.getArchitectConstraints === 'function')
                 ? pbrFactory.getArchitectConstraints()
-                : ((regMod && regMod.ARCHITECT_CONSTRAINTS)
-                    || (bldgMod && bldgMod.ARCHITECT_CONSTRAINTS)
-                    || (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS)
-                    || null);
+                : ((regMod && regMod.ARCHITECT_CONSTRAINTS) || null);
             const zonePalettes = (pbrFactory && pbrFactory.ZONE_PBR_PALETTES)
                 || (regMod && regMod.ZONE_PBR_PALETTES)
                 || null;
-            const districtTypes = (bldgMod && bldgMod.DISTRICT_TYPES)
-                || (terrainMod && terrainMod.DISTRICT_TYPES)
-                || null;
-            const landmarkSpecs = (bldgMod && bldgMod.LANDMARK_SPECS)
-                || (terrainMod && terrainMod.LANDMARK_SPECS)
-                || null;
-            const battlefieldBounds = (bldgMod && bldgMod.BATTLEFIELD_BOUNDS)
-                || (terrainMod && terrainMod.BATTLEFIELD_BOUNDS)
-                || null;
-            const westTunnelSpec = (bldgMod && bldgMod.WEST_TUNNEL_SPEC)
-                || (terrainMod && terrainMod.WEST_TUNNEL_LAYOUT)
-                || null;
-
             return {
                 pbrFactory: pbrFactory,
                 textureFactory: pbrFactory,
                 architectConstraints: architectConstraints,
-                zonePalettes: zonePalettes,
-                districtTypes: districtTypes,
-                landmarkSpecs: landmarkSpecs,
-                battlefieldBounds: battlefieldBounds,
-                westTunnelSpec: westTunnelSpec
+                zonePalettes: zonePalettes
             };
         }
 
@@ -357,67 +338,72 @@
             if (!this._isFiringRangeMode() || !GameState) return;
             if (typeof GameState.patch === 'function') {
                 GameState.patch('player', {
-                    health: 100,
-                    maxHealth: 100,
+                    hp: 100,
+                    maxHp: 100,
                     armor: 100,
                     maxArmor: 100,
-                    isDowned: false,
-                    isDead: false
+                    isDead: false,
+                    alive: true
                 }, true);
-            } else if (typeof GameState.set === 'function') {
-                GameState.set('player.health', 100, true);
-                GameState.set('player.armor', 100, true);
-                GameState.set('player.isDowned', false, true);
-                GameState.set('player.isDead', false, true);
+            }
+            const healthMod = TacticalWarfare.PlayerHealthArmor;
+            if (healthMod) {
+                if (typeof healthMod.revive === 'function' && healthMod.isDead) {
+                    healthMod.revive();
+                }
+                if (typeof healthMod.refill === 'function') {
+                    healthMod.refill();
+                } else if (typeof healthMod.setHealth === 'function') {
+                    healthMod.setHealth(100);
+                }
             }
         }
 
         _triggerFlashbangBlindEffect(intensity, duration) {
-            const dur = clamp(typeof duration === 'number' ? duration : 3.2, 0.4, 8.0);
-            const alpha = clamp(typeof intensity === 'number' ? intensity : 1.0, 0.2, 1.0);
-            this._flashbangState.active = true;
-            this._flashbangState.duration = dur;
-            this._flashbangState.remaining = Math.max(this._flashbangState.remaining, dur);
-            this._flashbangState.intensity = Math.max(this._flashbangState.intensity, alpha);
+            const clampedIntensity = clamp(typeof intensity === 'number' ? intensity : 0.85, 0.1, 1.0);
+            const dur = clamp(typeof duration === 'number' ? duration : 2.2, 0.5, 4.0);
+            this._flashbangPeakAlpha = clamp(clampedIntensity * 0.94, 0.2, 0.96);
+            this._flashbangDuration = dur;
+            this._flashbangTimer = dur;
 
             if (typeof document !== 'undefined' && document.body) {
                 if (!this._flashbangOverlayEl) {
                     const el = document.createElement('div');
                     el.id = 'tw-flashbang-blind-overlay';
-                    el.style.cssText = [
-                        'position:fixed',
-                        'inset:0',
-                        'background:#ffffff',
-                        'pointer-events:none',
-                        'z-index:9998',
-                        'opacity:0',
-                        'transition:opacity 0.06s linear'
-                    ].join(';');
+                    el.style.position = 'fixed';
+                    el.style.inset = '0';
+                    el.style.pointerEvents = 'none';
+                    el.style.zIndex = '9998';
+                    el.style.backgroundColor = '#ffffff';
+                    el.style.opacity = '0';
+                    el.style.transition = 'opacity 0.04s linear';
                     document.body.appendChild(el);
                     this._flashbangOverlayEl = el;
                 }
-                this._flashbangOverlayEl.style.opacity = String(alpha);
+                this._flashbangOverlayEl.style.opacity = String(this._flashbangPeakAlpha.toFixed(3));
             }
         }
 
         _updateFlashbangBlindEffect(dt) {
-            if (!this._flashbangState.active) return;
-            this._flashbangState.remaining -= dt;
-            if (this._flashbangState.remaining <= 0) {
-                this._clearFlashbangBlindEffect();
+            if (this._flashbangTimer <= 0) return;
+            this._flashbangTimer = Math.max(0, this._flashbangTimer - dt);
+            if (!this._flashbangOverlayEl) return;
+
+            if (this._flashbangTimer <= 0) {
+                this._flashbangOverlayEl.style.opacity = '0';
                 return;
             }
-            const ratio = clamp(this._flashbangState.remaining / Math.max(0.01, this._flashbangState.duration), 0, 1);
-            const eased = Math.pow(ratio, 0.65) * this._flashbangState.intensity;
-            if (this._flashbangOverlayEl) {
-                this._flashbangOverlayEl.style.opacity = eased.toFixed(3);
-            }
+            const norm = clamp(this._flashbangTimer / Math.max(0.1, this._flashbangDuration), 0, 1);
+            const alpha = norm > 0.55
+                ? this._flashbangPeakAlpha
+                : this._flashbangPeakAlpha * Math.pow(norm / 0.55, 1.45);
+            this._flashbangOverlayEl.style.opacity = String(clamp(alpha, 0, 0.96).toFixed(3));
         }
 
         _clearFlashbangBlindEffect() {
-            this._flashbangState.active = false;
-            this._flashbangState.remaining = 0;
-            this._flashbangState.intensity = 0;
+            this._flashbangTimer = 0;
+            this._flashbangDuration = 0;
+            this._flashbangPeakAlpha = 0;
             if (this._flashbangOverlayEl) {
                 this._flashbangOverlayEl.style.opacity = '0';
             }
@@ -425,34 +411,34 @@
 
         _resolveEntityPos(entity) {
             if (!entity) return null;
-            if (entity.position && typeof entity.position.x === 'number') {
+            if (entity.position && typeof entity.position.x === 'number' && typeof entity.position.z === 'number') {
                 return entity.position;
             }
-            if (entity.pos && typeof entity.pos.x === 'number') {
-                return entity.pos;
-            }
             if (entity.rootGroup && entity.rootGroup.position && typeof entity.rootGroup.position.x === 'number') {
-                return entity.rootGroup.position;
+                entity.position = {
+                    x: entity.rootGroup.position.x,
+                    y: entity.rootGroup.position.y,
+                    z: entity.rootGroup.position.z
+                };
+                return entity.position;
             }
             if (entity.mesh && entity.mesh.position && typeof entity.mesh.position.x === 'number') {
-                return entity.mesh.position;
-            }
-            if (typeof entity.x === 'number' && typeof entity.z === 'number') {
-                return entity;
+                entity.position = entity.mesh.position;
+                return entity.position;
             }
             return null;
         }
 
         _resolveEntityVel(entity) {
             if (!entity) return null;
-            if (entity.velocity && typeof entity.velocity.x === 'number') {
+            if (entity.velocity && typeof entity.velocity.x === 'number' && typeof entity.velocity.z === 'number') {
                 return entity.velocity;
             }
-            if (entity.vel && typeof entity.vel.x === 'number') {
+            if (entity.vel && typeof entity.vel.x === 'number' && typeof entity.vel.z === 'number') {
                 return entity.vel;
             }
-            if (entity.moveVelocity && typeof entity.moveVelocity.x === 'number') {
-                return entity.moveVelocity;
+            if (typeof entity.vx === 'number' && typeof entity.vz === 'number') {
+                return { x: entity.vx, z: entity.vz };
             }
             return null;
         }
@@ -490,40 +476,25 @@
                 }
             }
 
-            // 對接 10_map_buildings.js WestHillHeightmap 與 WEST_TUNNEL_SPEC（3 條東西向隧道 ＋ 1 條南北主幹隧道及斜坡入口）
+            // 對接 10_map_buildings.js WestHillHeightmap 對稱地下混凝土隧道網（3 條東西向隧道 ＋ 1 條南北主幹隧道）
             const bldgMod = TacticalWarfare.MapBuildings;
             const wh = bldgMod && bldgMod.westHeightmap;
-            const ts = bldgMod && bldgMod.WEST_TUNNEL_SPEC;
-            if ((wh || ts) && typeof y === 'number') {
-                const floorY = wh && typeof wh.tunnelFloorY === 'number'
-                    ? wh.tunnelFloorY
-                    : (ts && typeof ts.floorY === 'number' ? ts.floorY : -5.6);
-                const ceilY = wh && typeof wh.tunnelCeilingY === 'number'
-                    ? wh.tunnelCeilingY
-                    : (ts && typeof ts.ceilingY === 'number' ? ts.ceilingY : -1.2);
-                if (y >= floorY - 0.6 && y <= ceilY + 0.8) {
-                    if (wh && typeof wh.evaluateTunnel === 'function') {
-                        const evalInfo = wh.evaluateTunnel(x, z);
-                        if (evalInfo && (evalInfo.kind === 'shaft' || evalInfo.kind === 'portal')) {
-                            return true;
-                        }
-                    }
-                    const halfW = ts && typeof ts.innerHalfWidth === 'number' ? ts.innerHalfWidth + 1.2 : 5.0;
-                    const rampLen = ts && typeof ts.rampLength === 'number' ? ts.rampLength : 18.0;
-                    const minX = ts && typeof ts.transverseMinX === 'number' ? ts.transverseMinX : -970.0;
-                    const maxX = ts && typeof ts.transverseMaxX === 'number' ? ts.transverseMaxX : -730.0;
-                    const zLines = ts && Array.isArray(ts.transverseZ) ? ts.transverseZ : [-450.0, 0.0, 450.0];
-                    if (x >= minX - rampLen && x <= maxX + rampLen) {
+            if (wh && typeof y === 'number') {
+                const floorY = typeof wh.tunnelFloorY === 'number' ? wh.tunnelFloorY : -5.6;
+                const ceilY = typeof wh.tunnelCeilingY === 'number' ? wh.tunnelCeilingY : -1.2;
+                if (y >= floorY - 0.6 && y <= ceilY + 0.35) {
+                    const eastX = typeof wh.portalEastX === 'number' ? wh.portalEastX : -286;
+                    const westX = typeof wh.portalWestX === 'number' ? wh.portalWestX : -754;
+                    const zLines = Array.isArray(wh.tunnelZLines) ? wh.tunnelZLines : [-480, 0, 480];
+                    if (x >= westX - 8 && x <= eastX + 8) {
                         for (let i = 0; i < zLines.length; i = i + 1) {
-                            if (Math.abs(z - zLines[i]) <= halfW) {
+                            if (Math.abs(z - zLines[i]) <= 6.5) {
                                 return true;
                             }
                         }
                     }
-                    const spineX = ts && typeof ts.spineX === 'number' ? ts.spineX : -850.0;
-                    const spineMinZ = ts && typeof ts.spineMinZ === 'number' ? ts.spineMinZ : -480.0;
-                    const spineMaxZ = ts && typeof ts.spineMaxZ === 'number' ? ts.spineMaxZ : 480.0;
-                    if (Math.abs(x - spineX) <= halfW && z >= spineMinZ - rampLen && z <= spineMaxZ + rampLen) {
+                    const spineX = typeof wh.tunnelSpineX === 'number' ? wh.tunnelSpineX : -520;
+                    if (Math.abs(x - spineX) <= 6.5 && Math.abs(z) <= 545) {
                         return true;
                     }
                 }
@@ -535,7 +506,7 @@
         /**
          * 多層立體高度查詢（對接 09_map_terrain_ground.js 與 10_map_buildings.js）：
          * 1. 優先向 09_map_terrain_ground.js 查詢地表高度圖與西側地下混凝土隧道／斜坡入口高度
-         * 2. 向 10_map_buildings.js 查詢 WestHillHeightmap 丘陵、貨櫃頂、退台式建築樓層、都市高架橋面（10.8m）、空中連廊（54/108/151.2m）、龍門吊狙擊高台與樓梯斜坡
+         * 2. 向 10_map_buildings.js 查詢 WestHillHeightmap 丘陵、貨櫃頂、階梯式建築樓層、懸空天橋、龍門吊狙擊高台（y = 13.65）與階梯斜坡
          */
         _resolveWalkableGroundY(x, currentY, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
@@ -566,25 +537,16 @@
             // 地下隧道與斜坡壕溝直接採用地下地板高度，不被上方山脊或建築樓板覆蓋
             if (inTunnel || (hasTerrainSample && terrainY < -0.15)) {
                 if (inTunnel && (!hasTerrainSample || terrainY >= -0.15)) {
-                    const wh = bldgMod && bldgMod.westHeightmap;
-                    if (wh && typeof wh.evaluateTunnel === 'function') {
-                        const tInfo = wh.evaluateTunnel(x, z);
-                        if (tInfo && typeof tInfo.floorY === 'number') {
-                            return clamp(tInfo.floorY, WORLD_MIN_Y, WORLD_MAX_Y);
-                        }
-                    }
-                    const whFloor = wh && typeof wh.tunnelFloorY === 'number'
-                        ? wh.tunnelFloorY
-                        : ((bldgMod && bldgMod.WEST_TUNNEL_SPEC && typeof bldgMod.WEST_TUNNEL_SPEC.floorY === 'number')
-                            ? bldgMod.WEST_TUNNEL_SPEC.floorY
-                            : -5.6);
+                    const whFloor = bldgMod && bldgMod.westHeightmap && typeof bldgMod.westHeightmap.tunnelFloorY === 'number'
+                        ? bldgMod.westHeightmap.tunnelFloorY
+                        : -5.6;
                     return clamp(whFloor, WORLD_MIN_Y, WORLD_MAX_Y);
                 }
                 return terrainY;
             }
 
             if (bldgMod) {
-                // 10_map_buildings.js 最新多層可行走表面查詢（涵蓋 WestHillHeightmap、貨櫃頂、退台式建築樓層、都市高架橋、空中連廊、龍門吊、樓梯斜坡）
+                // 10_map_buildings.js 最新多層可行走表面查詢（涵蓋 WestHillHeightmap、貨櫃頂、建築樓層、天橋、龍門吊、階梯斜坡）
                 if (typeof bldgMod.getWalkableSurfaceHeightAt === 'function') {
                     const surfH = bldgMod.getWalkableSurfaceHeightAt(x, z, currentY);
                     if (typeof surfH === 'number' && !Number.isNaN(surfH)) {
@@ -652,71 +614,96 @@
             return bestHit;
         }
 
+        getDistrictAt(x, z) {
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod && typeof bldgMod.getDistrictAt === 'function') {
+                return bldgMod.getDistrictAt(x, z);
+            }
+            return 'financial_cbd';
+        }
+
+        getBlockInfoAt(x, z) {
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod && typeof bldgMod.getBlockInfoAt === 'function') {
+                return bldgMod.getBlockInfoAt(x, z);
+            }
+            return null;
+        }
+
         _syncEnemyMeshPosition(soldier, pos) {
             if (!soldier || !pos) return;
             const nextX = pos.x;
             const nextY = typeof pos.y === 'number' && !Number.isNaN(pos.y)
-                ? pos.y
-                : this._resolveWalkableGroundY(nextX, 0, pos.z);
+                ? clamp(pos.y, WORLD_MIN_Y, WORLD_MAX_Y)
+                : (soldier.position && typeof soldier.position.y === 'number' ? soldier.position.y : 0);
             const nextZ = pos.z;
 
-            if (soldier.position && soldier.position !== pos) {
+            if (typeof soldier.setPose === 'function') {
+                soldier.setPose(
+                    nextX,
+                    nextY,
+                    nextZ,
+                    typeof soldier.yaw === 'number' ? soldier.yaw : undefined,
+                    typeof soldier.isCrouching === 'boolean' ? soldier.isCrouching : undefined,
+                    typeof soldier.isPeeking === 'boolean' ? soldier.isPeeking : undefined,
+                    typeof soldier.peekSide === 'number' ? soldier.peekSide : undefined,
+                    typeof soldier.nvgDeployed === 'boolean' ? soldier.nvgDeployed : undefined
+                );
+            } else if (soldier.position && soldier.position !== pos) {
                 soldier.position.x = nextX;
                 soldier.position.y = nextY;
                 soldier.position.z = nextZ;
             }
-            if (soldier.pos && soldier.pos !== pos) {
-                soldier.pos.x = nextX;
-                soldier.pos.y = nextY;
-                soldier.pos.z = nextZ;
-            }
-            if (typeof soldier.x === 'number') soldier.x = nextX;
-            if (typeof soldier.y === 'number') soldier.y = nextY;
-            if (typeof soldier.z === 'number') soldier.z = nextZ;
 
             if (soldier.rootGroup && soldier.rootGroup.position) {
-                soldier.rootGroup.position.set(nextX, nextY, nextZ);
+                soldier.rootGroup.position.x = nextX;
+                soldier.rootGroup.position.y = nextY;
+                soldier.rootGroup.position.z = nextZ;
+                if (typeof soldier.yaw === 'number') {
+                    soldier.rootGroup.rotation.y = soldier.yaw;
+                }
+                if (typeof soldier.rootGroup.updateMatrixWorld === 'function') {
+                    soldier.rootGroup.updateMatrixWorld(true);
+                }
             }
             if (soldier.mesh && soldier.mesh.position) {
-                soldier.mesh.position.set(nextX, nextY, nextZ);
+                soldier.mesh.position.x = nextX;
+                soldier.mesh.position.y = nextY;
+                soldier.mesh.position.z = nextZ;
             }
             if (soldier.group && soldier.group.position) {
-                soldier.group.position.set(nextX, nextY, nextZ);
+                soldier.group.position.x = nextX;
+                soldier.group.position.y = nextY;
+                soldier.group.position.z = nextZ;
             }
         }
 
         _writeBackEnemyPositionToSources(soldierId, pos) {
             if (!soldierId || !pos) return;
-
-            const aiMod = TacticalWarfare.EnemyTacticalAI;
-            if (aiMod) {
-                const agents = aiMod.agents || aiMod._agents || aiMod.enemies || aiMod._enemies || null;
-                const agent = agents && typeof agents.get === 'function'
-                    ? agents.get(soldierId)
-                    : (Array.isArray(agents) ? agents.find((a) => a && (a.id === soldierId || a.soldierId === soldierId)) : null);
-                if (agent) {
-                    const aPos = this._resolveEntityPos(agent);
-                    if (aPos) {
-                        aPos.x = pos.x;
-                        aPos.y = pos.y;
-                        aPos.z = pos.z;
-                    }
-                    if (agent.soldier) {
-                        this._syncEnemyMeshPosition(agent.soldier, pos);
-                    }
+            const sources = [TacticalWarfare.EnemyTacticalAI, TacticalWarfare.EnemyWarzoneLocomotion];
+            for (let i = 0; i < sources.length; i = i + 1) {
+                const src = sources[i];
+                if (!src) continue;
+                let rec = null;
+                if (typeof src.getEnemyState === 'function') {
+                    rec = src.getEnemyState(soldierId);
+                } else if (typeof src.getAgent === 'function') {
+                    rec = src.getAgent(soldierId);
+                } else if (src.states && typeof src.states.get === 'function') {
+                    rec = src.states.get(soldierId);
+                } else if (src.enemies && typeof src.enemies.get === 'function') {
+                    rec = src.enemies.get(soldierId);
+                } else if (Array.isArray(src.enemies)) {
+                    rec = src.enemies.find((item) => item && item.id === soldierId) || null;
                 }
-            }
-
-            const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
-            if (locoMod) {
-                const states = locoMod.states || locoMod._states || locoMod.entries || null;
-                const st = states && typeof states.get === 'function' ? states.get(soldierId) : null;
-                if (st) {
-                    const sPos = this._resolveEntityPos(st);
-                    if (sPos) {
-                        sPos.x = pos.x;
-                        sPos.y = pos.y;
-                        sPos.z = pos.z;
+                if (rec) {
+                    const targetPos = rec.position || rec.pos || rec;
+                    if (targetPos && typeof targetPos.x === 'number' && typeof targetPos.z === 'number') {
+                        targetPos.x = pos.x;
+                        targetPos.z = pos.z;
+                        if (typeof pos.y === 'number' && !Number.isNaN(pos.y)) {
+                            targetPos.y = clamp(pos.y, WORLD_MIN_Y, WORLD_MAX_Y);
+                        }
                     }
                 }
             }
@@ -986,9 +973,9 @@
         }
 
         /**
-         * 全圖七大都市分區、空中連廊、高架橋面、龍門吊高台與地下掩體隧道隨機敵軍出生點採樣器：
-         * 1. 優先讀取 09_map_terrain_ground.js 與 10_map_buildings.js（getEnemySpawnCandidates）註冊的七大都市分區、高架橋、連廊、龍門吊高台與地下隧道錨點
-         * 2. 不足時在 2000×2000 戰場進行隨機空間拒絕採樣並透過空間雜湊網格驗證 AABB 淨空
+         * 全圖三區、高架龍門吊與地下掩體隧道隨機敵軍出生點採樣器：
+         * 1. 優先讀取 09_map_terrain_ground.js 與 10_map_buildings.js（getEnemySpawnCandidates）註冊的三大區塊、龍門吊高台與地下隧道錨點
+         * 2. 不足時在 2000×2000 三大幾何分區進行隨機空間拒絕採樣並透過空間雜湊網格驗證 AABB 淨空
          */
         _sampleRandomWarzoneSpawns(count, playerPos) {
             const targetCount = Math.max(1, Math.floor(count || 12));
@@ -1026,7 +1013,7 @@
                 return true;
             };
 
-            // 1. 收集 09 / 10 / 11 地圖模組註冊的七大都市分區、高架橋、連廊、龍門吊與地下隧道錨點候選位置
+            // 1. 收集 09 / 10 / 11 地圖模組註冊的隨機與戰術錨點候選位置並打亂順序
             const candidatePool = [];
             const mapModules = [
                 groundMod,
@@ -1058,9 +1045,8 @@
                                 : (hasExplicitY && rawPt.y > 1.0
                                     ? rawPt.y
                                     : this._resolveWalkableGroundY(rawPt.x, hintY, rawPt.z));
-                            const districtTag = rawPt.district
-                                || (bldgMod && typeof bldgMod.getDistrictAt === 'function' ? bldgMod.getDistrictAt(rawPt.x, rawPt.z) : null)
-                                || (groundMod && typeof groundMod.getDistrictAt === 'function' ? groundMod.getDistrictAt(rawPt.x, rawPt.z) : null);
+                            const districtTag = rawPt.district ||
+                                (groundMod && typeof groundMod.getDistrictAt === 'function' ? groundMod.getDistrictAt(rawPt.x, rawPt.z) : null);
                             candidatePool.push({
                                 x: rawPt.x,
                                 y: resolvedY,
@@ -1085,22 +1071,22 @@
                 const pt = candidatePool[i];
                 const isTunnelAnchor = pt.sector === 'west_underground_tunnel' || pt.y < -1.0;
                 if (isPointClear(pt.x, pt.y, pt.z, isTunnelAnchor)) {
-                    out.push({ x: pt.x, y: pt.y, z: pt.z, sector: pt.sector, district: pt.district || null });
+                    out.push({ x: pt.x, y: pt.y, z: pt.z, sector: pt.sector });
                 }
             }
 
-            // 2. 不足數量時，依據 10 BATTLEFIELD_BOUNDS / 09 TERRAIN_CONFIG 分區 X 軸邊界進行隨機空間拒絕採樣
+            // 2. 不足數量時，依據 10 BATTLEFIELD_BOUNDS / 09 TERRAIN_CONFIG 三大分區 X 軸邊界進行隨機空間拒絕採樣
             const bBounds = (bldgMod && bldgMod.BATTLEFIELD_BOUNDS) || null;
             const tCfg = (groundMod && groundMod.TERRAIN_CONFIG) || null;
-            const westMaxX = bBounds && bBounds.westZone ? bBounds.westZone.maxX : (tCfg ? tCfg.westHillMaxX : -400.0);
-            const eastMinX = bBounds && bBounds.eastZone ? bBounds.eastZone.minX : (tCfg ? tCfg.eastUrbanMinX : 400.0);
-            const centralMinX = bBounds && bBounds.centralZone ? bBounds.centralZone.minX : westMaxX;
-            const centralMaxX = bBounds && bBounds.centralZone ? bBounds.centralZone.maxX : eastMinX;
+            const westMaxX = bBounds && bBounds.westZone ? bBounds.westZone.maxX : (tCfg ? tCfg.westHillMaxX : -240.0);
+            const eastMinX = bBounds && bBounds.eastZone ? bBounds.eastZone.minX : (tCfg ? tCfg.eastUrbanMinX : 240.0);
+            const centralMinX = bBounds && bBounds.centralZone ? bBounds.centralZone.minX : (westMaxX + 20);
+            const centralMaxX = bBounds && bBounds.centralZone ? bBounds.centralZone.maxX : (eastMinX - 20);
 
             const sectors = [
-                { id: 'central_urban_core', minX: centralMinX + 10, maxX: centralMaxX - 10, minZ: -880, maxZ: 880 },
-                { id: 'east_mixed_cbd', minX: eastMinX + 15, maxX: 920, minZ: -860, maxZ: 860 },
-                { id: 'west_port_hills', minX: -920, maxX: westMaxX - 15, minZ: -860, maxZ: 860 }
+                { id: 'central_container_hub', minX: centralMinX + 10, maxX: centralMaxX - 10, minZ: -880, maxZ: 880 },
+                { id: 'east_stepped_buildings', minX: eastMinX + 15, maxX: 920, minZ: -860, maxZ: 860 },
+                { id: 'west_hills_bunkers', minX: -920, maxX: westMaxX - 15, minZ: -860, maxZ: 860 }
             ];
 
             let attempts = 0;
@@ -1122,10 +1108,7 @@
 
                 const ry = this._resolveWalkableGroundY(rx, 0, rz);
                 if (isPointClear(rx, ry, rz, false)) {
-                    const districtTag = (bldgMod && typeof bldgMod.getDistrictAt === 'function')
-                        ? bldgMod.getDistrictAt(rx, rz)
-                        : null;
-                    out.push({ x: rx, y: ry, z: rz, sector: districtTag || sec.id, district: districtTag });
+                    out.push({ x: rx, y: ry, z: rz, sector: sec.id });
                 }
             }
 
@@ -1137,108 +1120,123 @@
             const meshMgr = TacticalWarfare.EnemySoldierMesh;
             if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') return false;
 
-            const soldiers = meshMgr.getAllSoldiers();
-            const hasEnemies = Array.isArray(soldiers) && soldiers.length > 0;
-            const playerMove = TacticalWarfare.PlayerMovement;
-            const playerPos = (moveRes && moveRes.position) || (playerMove && playerMove.position) || null;
-            const playerVel = (playerMove && playerMove.velocity) || null;
-            const playerRadius = (playerMove && (playerMove.radius || playerMove.capsuleRadius)) || 0.44;
-            const playerHeight = (playerMove && playerMove.height) || 1.72;
+            const allSoldiers = meshMgr.getAllSoldiers();
+            if (!Array.isArray(allSoldiers) || allSoldiers.length === 0) return false;
 
-            if (playerPos) {
-                const playerBoxes = this._collectCollisionBoxes(phys, { x: playerPos.x, z: playerPos.z, radius: 14 });
-                this._resolveObstacleCollisionForPos(phys, playerPos, playerVel, playerRadius, playerHeight, playerBoxes);
-                if (playerMove && playerMove.position && playerMove.position !== playerPos) {
-                    playerMove.position.x = playerPos.x;
-                    playerMove.position.y = playerPos.y;
-                    playerMove.position.z = playerPos.z;
-                }
-            }
-
-            if (!hasEnemies) return false;
-
-            const enemyRadius = 0.44;
-            const minPairDist = playerRadius + enemyRadius + 0.06;
-            const minEnemyDist = enemyRadius * 2.0 + 0.08;
-            let anyEnemyMoved = false;
-            const resolvedEnemyEntries = [];
-
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
+            const aliveSoldiers = [];
+            for (let i = 0; i < allSoldiers.length; i = i + 1) {
+                const s = allSoldiers[i];
                 if (!s || s.alive === false) continue;
-                const pos = this._resolveEntityPos(s);
-                if (!pos) continue;
+                const sPos = this._resolveEntityPos(s);
+                if (!sPos) continue;
+                aliveSoldiers.push(s);
+            }
 
-                const eBoxes = this._collectCollisionBoxes(phys, { x: pos.x, z: pos.z, radius: 10 });
-                const movedObs = this._resolveObstacleCollisionForPos(phys, pos, this._resolveEntityVel(s), enemyRadius, 1.72, eBoxes);
-                if (movedObs) {
+            const playerMod = TacticalWarfare.PlayerMovement;
+            const playerPos = (moveRes && moveRes.position)
+                || (playerMod && playerMod.position)
+                || null;
+            const playerVel = (moveRes && moveRes.velocity)
+                || (playerMod && playerMod.velocity)
+                || null;
+            const playerRadius = (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.playerRadius) || 0.46;
+            const enemyRadius = Math.max(
+                (phys && phys.PHYSICS_CONFIG && phys.PHYSICS_CONFIG.enemyRadius) || 0.48,
+                (meshMgr.SOLDIER_SPECS && meshMgr.SOLDIER_SPECS.radius) || 0.46,
+                0.50
+            );
+
+            let anyEnemyMoved = false;
+            let playerMoved = false;
+            const prevPX = playerPos ? playerPos.x : 0;
+            const prevPZ = playerPos ? playerPos.z : 0;
+
+            for (let i = 0; i < aliveSoldiers.length; i = i + 1) {
+                const sA = aliveSoldiers[i];
+                const posA = this._resolveEntityPos(sA);
+                const velA = this._resolveEntityVel(sA);
+                const rA = typeof sA.radius === 'number' ? Math.max(sA.radius, enemyRadius) : enemyRadius;
+                const prevAX = posA.x;
+                const prevAZ = posA.z;
+                const prevAY = typeof posA.y === 'number' ? posA.y : 0;
+
+                if (phys && typeof phys.resolveEntityPairSeparation === 'function' && playerPos) {
+                    const hitPlayer = phys.resolveEntityPairSeparation(
+                        playerPos,
+                        playerVel,
+                        playerRadius,
+                        posA,
+                        velA,
+                        rA,
+                        0.65
+                    );
+                    if (hitPlayer) {
+                        playerMoved = true;
+                        anyEnemyMoved = true;
+                    }
+                }
+
+                for (let j = i + 1; j < aliveSoldiers.length; j = j + 1) {
+                    const sB = aliveSoldiers[j];
+                    const posB = this._resolveEntityPos(sB);
+                    const velB = this._resolveEntityVel(sB);
+                    const rB = typeof sB.radius === 'number' ? Math.max(sB.radius, enemyRadius) : enemyRadius;
+                    const prevBX = posB.x;
+                    const prevBZ = posB.z;
+                    const prevBY = typeof posB.y === 'number' ? posB.y : 0;
+
+                    if (phys && typeof phys.resolveEntityPairSeparation === 'function') {
+                        const separated = phys.resolveEntityPairSeparation(
+                            posA,
+                            velA,
+                            rA,
+                            posB,
+                            velB,
+                            rB,
+                            0.5
+                        );
+                        if (separated) {
+                            anyEnemyMoved = true;
+                        }
+                    }
+
+                    const obsB = this._resolveObstacleCollisionForPos(phys, posB, velB, rB, 1.72, null);
+                    const curBY = typeof posB.y === 'number' ? posB.y : 0;
+                    if (obsB || posB.x !== prevBX || posB.z !== prevBZ || curBY !== prevBY) {
+                        anyEnemyMoved = true;
+                        this._syncEnemyMeshPosition(sB, posB);
+                        this._writeBackEnemyPositionToSources(sB.id, posB);
+                    }
+                }
+
+                const obsA = this._resolveObstacleCollisionForPos(phys, posA, velA, rA, 1.72, null);
+                const curAY = typeof posA.y === 'number' ? posA.y : 0;
+                if (obsA || posA.x !== prevAX || posA.z !== prevAZ || curAY !== prevAY) {
                     anyEnemyMoved = true;
-                }
-                resolvedEnemyEntries.push({ soldier: s, pos: pos });
-            }
-
-            for (let pass = 0; pass < 2; pass = pass + 1) {
-                for (let i = 0; i < resolvedEnemyEntries.length; i = i + 1) {
-                    const entryA = resolvedEnemyEntries[i];
-                    const posA = entryA.pos;
-
-                    if (playerPos && Math.abs((posA.y || 0) - (playerPos.y || 0)) < 1.65) {
-                        const dx = posA.x - playerPos.x;
-                        const dz = posA.z - playerPos.z;
-                        const distSq = dx * dx + dz * dz;
-                        if (distSq < minPairDist * minPairDist) {
-                            const dist = Math.sqrt(distSq);
-                            const nx = dist > 1e-4 ? dx / dist : 1;
-                            const nz = dist > 1e-4 ? dz / dist : 0;
-                            const overlap = minPairDist - dist;
-
-                            playerPos.x -= nx * (overlap * 0.45);
-                            playerPos.z -= nz * (overlap * 0.45);
-                            posA.x += nx * (overlap * 0.55);
-                            posA.z += nz * (overlap * 0.55);
-
-                            const pBoxes = this._collectCollisionBoxes(phys, { x: playerPos.x, z: playerPos.z, radius: 8 });
-                            const aBoxes = this._collectCollisionBoxes(phys, { x: posA.x, z: posA.z, radius: 8 });
-                            this._resolveObstacleCollisionForPos(phys, playerPos, playerVel, playerRadius, playerHeight, pBoxes);
-                            this._resolveObstacleCollisionForPos(phys, posA, this._resolveEntityVel(entryA.soldier), enemyRadius, 1.72, aBoxes);
-                            anyEnemyMoved = true;
-                        }
-                    }
-
-                    for (let j = i + 1; j < resolvedEnemyEntries.length; j = j + 1) {
-                        const entryB = resolvedEnemyEntries[j];
-                        const posB = entryB.pos;
-                        if (Math.abs((posA.y || 0) - (posB.y || 0)) >= 1.65) continue;
-
-                        const dx = posB.x - posA.x;
-                        const dz = posB.z - posA.z;
-                        const distSq = dx * dx + dz * dz;
-                        if (distSq < minEnemyDist * minEnemyDist) {
-                            const dist = Math.sqrt(distSq);
-                            const nx = dist > 1e-4 ? dx / dist : 0.7071;
-                            const nz = dist > 1e-4 ? dz / dist : 0.7071;
-                            const push = (minEnemyDist - dist) * 0.5;
-
-                            posA.x -= nx * push;
-                            posA.z -= nz * push;
-                            posB.x += nx * push;
-                            posB.z += nz * push;
-
-                            const aBoxes = this._collectCollisionBoxes(phys, { x: posA.x, z: posA.z, radius: 8 });
-                            const bBoxes = this._collectCollisionBoxes(phys, { x: posB.x, z: posB.z, radius: 8 });
-                            this._resolveObstacleCollisionForPos(phys, posA, this._resolveEntityVel(entryA.soldier), enemyRadius, 1.72, aBoxes);
-                            this._resolveObstacleCollisionForPos(phys, posB, this._resolveEntityVel(entryB.soldier), enemyRadius, 1.72, bBoxes);
-                            anyEnemyMoved = true;
-                        }
-                    }
+                    this._syncEnemyMeshPosition(sA, posA);
+                    this._writeBackEnemyPositionToSources(sA.id, posA);
                 }
             }
 
-            if (anyEnemyMoved) {
-                for (let i = 0; i < resolvedEnemyEntries.length; i = i + 1) {
-                    const item = resolvedEnemyEntries[i];
-                    this._syncEnemyMeshPosition(item.soldier, item.pos);
-                    this._writeBackEnemyPositionToSources(item.soldier.id, item.pos);
+            if (playerMoved && playerPos) {
+                const dx = playerPos.x - prevPX;
+                const dz = playerPos.z - prevPZ;
+                if (playerMod && playerMod.position && playerMod.position !== playerPos) {
+                    playerMod.position.x = playerPos.x;
+                    playerMod.position.z = playerPos.z;
+                }
+                if (playerMod && playerMod.eyePosition && typeof playerMod.eyePosition.x === 'number' && typeof playerMod.eyePosition.z === 'number') {
+                    playerMod.eyePosition.x += dx;
+                    playerMod.eyePosition.z += dz;
+                }
+                if (moveRes && moveRes.eyePosition && typeof moveRes.eyePosition.x === 'number' && typeof moveRes.eyePosition.z === 'number') {
+                    moveRes.eyePosition.x += dx;
+                    moveRes.eyePosition.z += dz;
+                }
+                const resolvedView = this._resolveSceneAndCamera();
+                if (resolvedView.camera && resolvedView.camera.position) {
+                    resolvedView.camera.position.x += dx;
+                    resolvedView.camera.position.z += dz;
                 }
             }
 
@@ -1246,308 +1244,404 @@
         }
 
         _amplifyThighPushBack(soldiers) {
-            return Array.isArray(soldiers) ? soldiers.length : 0;
+            syncCompactEnemyGaitAfterStep(soldiers, this._legBaselineBySoldier);
         }
 
         _syncEnemyMatricesAfterIk(soldiers) {
-            if (!Array.isArray(soldiers) || soldiers.length === 0) return;
-
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
-                if (!s) continue;
-
-                const meshObj = s.rootGroup || s.mesh || s.group || null;
-                if (meshObj && typeof meshObj.updateMatrixWorld === 'function') {
-                    meshObj.updateMatrixWorld(true);
-                }
-
-                if (typeof s.syncBoneMatrices === 'function') {
-                    s.syncBoneMatrices();
-                } else if (typeof s.updatePoseMatrices === 'function') {
-                    s.updatePoseMatrices();
-                }
-            }
+            syncCompactEnemyGaitAfterStep(soldiers, this._legBaselineBySoldier);
         }
 
         _updateEnemySimulation(dt, playerCtx, moveRes) {
-            if (this._isFiringRangeMode()) {
-                return;
-            }
-
-            const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (meshMgr && typeof meshMgr.update === 'function') {
-                meshMgr.update(dt, playerCtx);
-            }
-
             const aiMod = TacticalWarfare.EnemyTacticalAI;
+            const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
+            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+
+            // 1. 先讓戰術 AI 依多層級視野/聲學感知更新小隊分工、掩體探頭/盲射、投擲物與位移
             if (aiMod && typeof aiMod.update === 'function') {
                 aiMod.update(dt, playerCtx);
             }
 
-            const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
+            // 2. 若敵軍正在執行 AI 戰術移動、掩體探頭、翻滾閃避或已鎖定目標，完整保留 AI 的位移、步態旗標與朝向
             if (locoMod && typeof locoMod.update === 'function') {
+                const snapList = (meshMgr && typeof meshMgr.getAllSoldiers === 'function')
+                    ? meshMgr.getAllSoldiers().map((s) => {
+                        const ag = aiMod && typeof aiMod.getAgent === 'function' ? aiMod.getAgent(s.id) : null;
+                        const aiSt = aiMod && typeof aiMod.getEnemyState === 'function' ? aiMod.getEnemyState(s.id) : null;
+                        const activeAiState = (ag && ag.state) || (aiSt && aiSt.state) || 'patrol';
+                        const isTacticalState = activeAiState !== 'patrol';
+                        const keepAiControl = Boolean(
+                            isTacticalState ||
+                            (ag && (
+                                ag.isStrafing ||
+                                ag.isPeeking ||
+                                ag.isSliding ||
+                                ag.isEvading ||
+                                ag.isBlindFiring ||
+                                ag.isReloading ||
+                                ag.hasLineOfSight ||
+                                (ag.lastKnownPlayerPos && ag.memoryTimer > 0)
+                            )) ||
+                            (aiSt && (
+                                aiSt.isStrafing ||
+                                aiSt.isPeeking ||
+                                aiSt.isSliding ||
+                                aiSt.isBlindFiring ||
+                                aiSt.isReloading ||
+                                aiSt.hasLineOfSight ||
+                                aiSt.hasTarget
+                            ))
+                        );
+                        return {
+                            soldier: s,
+                            keepAiControl: keepAiControl,
+                            pos: s && s.position ? { x: s.position.x, y: s.position.y, z: s.position.z } : null,
+                            vel: s && s.velocity ? { x: s.velocity.x || 0, y: s.velocity.y || 0, z: s.velocity.z || 0 } : { x: 0, y: 0, z: 0 },
+                            speed: typeof s.moveSpeed === 'number' ? s.moveSpeed : 0,
+                            forwardSpeed: typeof s.forwardSpeed === 'number' ? s.forwardSpeed : undefined,
+                            rightSpeed: typeof s.rightSpeed === 'number' ? s.rightSpeed : 0,
+                            isMoving: typeof s.isMoving === 'boolean' ? s.isMoving : undefined,
+                            isStrafing: Boolean(s.isStrafing),
+                            isSprinting: typeof s.isSprinting === 'boolean' ? s.isSprinting : undefined,
+                            isRunning: typeof s.isRunning === 'boolean' ? s.isRunning : undefined,
+                            isWalking: typeof s.isWalking === 'boolean' ? s.isWalking : undefined,
+                            isCrouching: typeof s.isCrouching === 'boolean' ? s.isCrouching : undefined,
+                            isSliding: typeof s.isSliding === 'boolean' ? s.isSliding : undefined,
+                            isPeeking: typeof s.isPeeking === 'boolean' ? s.isPeeking : undefined,
+                            peekSide: typeof s.peekSide === 'number' ? s.peekSide : undefined,
+                            isReloading: typeof s.isReloading === 'boolean' ? s.isReloading : undefined,
+                            handSignal: s.handSignal || null,
+                            yaw: s && typeof s.yaw === 'number' ? s.yaw : 0
+                        };
+                    })
+                    : [];
+
                 locoMod.update(dt, playerCtx);
-            }
 
-            if (!meshMgr || typeof meshMgr.getAllSoldiers !== 'function') {
-                return;
-            }
+                for (let i = 0; i < snapList.length; i = i + 1) {
+                    const item = snapList[i];
+                    const s = item.soldier;
+                    if (!s || s.alive === false) continue;
 
-            const soldiers = meshMgr.getAllSoldiers();
-            if (!Array.isArray(soldiers) || soldiers.length === 0) {
-                return;
-            }
-
-            const now = this._elapsedTime;
-            const actualDt = this._lastEnemySyncTime > 0
-                ? clamp(now - this._lastEnemySyncTime, 1 / 240, 0.1)
-                : clamp(dt || 1 / 60, 1 / 240, 0.1);
-            this._lastEnemySyncTime = now;
-
-            const aiMap = new Map();
-            if (aiMod) {
-                const agents = aiMod.agents || aiMod._agents || aiMod.enemies || aiMod._enemies || null;
-                if (agents && typeof agents.forEach === 'function') {
-                    agents.forEach((ag, key) => {
-                        if (ag) aiMap.set(ag.id || ag.soldierId || key, ag);
-                    });
-                } else if (Array.isArray(agents)) {
-                    for (let i = 0; i < agents.length; i = i + 1) {
-                        const ag = agents[i];
-                        if (ag) aiMap.set(ag.id || ag.soldierId || ('enemy_' + i), ag);
-                    }
-                }
-            }
-
-            const locoMap = new Map();
-            if (locoMod) {
-                const states = locoMod.states || locoMod._states || locoMod.entries || null;
-                if (states && typeof states.forEach === 'function') {
-                    states.forEach((st, key) => {
-                        if (st) locoMap.set(st.id || st.soldierId || key, st);
-                    });
-                }
-            }
-
-            const aliveIds = new Set();
-
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
-                if (!s) continue;
-                const id = s.id || ('enemy_' + i);
-                aliveIds.add(id);
-
-                if (s.alive === false) {
-                    this._legBaselineBySoldier.delete(id);
-                    continue;
-                }
-
-                const aiSrc = aiMap.get(id) || null;
-                const locoSrc = locoMap.get(id) || null;
-
-                let srcPos = this._resolveEntityPos(aiSrc)
-                    || this._resolveEntityPos(locoSrc)
-                    || this._resolveEntityPos(s);
-                const sPos = this._resolveEntityPos(s);
-
-                if (!srcPos && sPos) {
-                    srcPos = sPos;
-                }
-
-                if (srcPos) {
-                    const prev = this._legBaselineBySoldier.get(id);
-                    let dx = 0;
-                    let dz = 0;
-                    if (prev) {
-                        dx = srcPos.x - prev.lastX;
-                        dz = srcPos.z - prev.lastZ;
-                    }
-
-                    const vel = this._resolveEntityVel(aiSrc)
-                        || this._resolveEntityVel(locoSrc)
-                        || this._resolveEntityVel(s);
-
-                    let vx = vel ? (vel.x || 0) : 0;
-                    let vz = vel ? (vel.z || 0) : 0;
-
-                    if (Math.hypot(dx, dz) > 1e-4) {
-                        vx = dx / actualDt;
-                        vz = dz / actualDt;
-                    }
-
-                    let yaw = typeof (aiSrc && aiSrc.yaw) === 'number'
-                        ? aiSrc.yaw
-                        : (typeof (locoSrc && locoSrc.yaw) === 'number'
-                            ? locoSrc.yaw
-                            : (typeof s.yaw === 'number'
-                                ? s.yaw
-                                : (s.rootGroup && s.rootGroup.rotation ? s.rootGroup.rotation.y : 0)));
-
-                    const forwardX = -Math.sin(yaw);
-                    const forwardZ = -Math.cos(yaw);
-                    const rightX = Math.cos(yaw);
-                    const rightZ = -Math.sin(yaw);
-
-                    let forwardSpeed = vx * forwardX + vz * forwardZ;
-                    let rightSpeed = vx * rightX + vz * rightZ;
-                    let speed = Math.hypot(vx, vz);
-
-                    const explicitMoving = Boolean(
-                        (aiSrc && (aiSrc.isMoving || aiSrc.moving)) ||
-                        (locoSrc && (locoSrc.isMoving || locoSrc.moving)) ||
-                        s.isMoving
-                    );
-
-                    const isCrouching = Boolean(
-                        (aiSrc && aiSrc.isCrouching) ||
-                        (locoSrc && locoSrc.isCrouching) ||
-                        s.isCrouching
-                    );
-
-                    const explicitStrafing = Boolean(
-                        (aiSrc && (aiSrc.isStrafing || aiSrc.strafing)) ||
-                        (locoSrc && (locoSrc.isStrafing || locoSrc.strafing)) ||
-                        s.isStrafing
-                    );
-
-                    const explicitRun = Boolean(
-                        (aiSrc && (aiSrc.isRunning || aiSrc.isSprinting)) ||
-                        (locoSrc && (locoSrc.isRunning || locoSrc.isSprinting)) ||
-                        s.isRunning || s.isSprinting
-                    );
-
-                    const explicitWalk = Boolean(
-                        (aiSrc && aiSrc.isWalking) ||
-                        (locoSrc && locoSrc.isWalking) ||
-                        s.isWalking
-                    );
-
-                    if (explicitMoving && speed < 0.15) {
-                        const fallbackSpd = resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk);
-                        if (explicitStrafing) {
-                            const strafeDir = (aiSrc && typeof aiSrc.strafeDir === 'number' && aiSrc.strafeDir !== 0)
-                                ? Math.sign(aiSrc.strafeDir)
-                                : 1;
-                            rightSpeed = strafeDir * fallbackSpd;
-                            forwardSpeed = 0;
-                        } else {
-                            forwardSpeed = fallbackSpd;
-                            rightSpeed = 0;
+                    if (item.keepAiControl && item.pos) {
+                        s.position.x = item.pos.x;
+                        s.position.y = item.pos.y;
+                        s.position.z = item.pos.z;
+                        s.velocity = item.vel;
+                        s.moveSpeed = item.speed;
+                        if (typeof item.forwardSpeed === 'number') {
+                            s.forwardSpeed = item.forwardSpeed;
                         }
-                        speed = fallbackSpd;
+                        s.rightSpeed = item.rightSpeed;
+                        if (typeof item.isMoving === 'boolean') {
+                            s.isMoving = item.isMoving;
+                        }
+                        s.isStrafing = item.isStrafing;
+                        if (typeof item.isSprinting === 'boolean') {
+                            s.isSprinting = item.isSprinting;
+                        }
+                        if (typeof item.isRunning === 'boolean') {
+                            s.isRunning = item.isRunning;
+                        }
+                        if (typeof item.isWalking === 'boolean') {
+                            s.isWalking = item.isWalking;
+                        }
+                        if (typeof item.isCrouching === 'boolean') {
+                            s.isCrouching = item.isCrouching;
+                        }
+                        if (typeof item.isSliding === 'boolean') {
+                            s.isSliding = item.isSliding;
+                        }
+                        if (typeof item.isPeeking === 'boolean') {
+                            s.isPeeking = item.isPeeking;
+                        }
+                        if (typeof item.peekSide === 'number') {
+                            s.peekSide = item.peekSide;
+                        }
+                        if (typeof item.isReloading === 'boolean') {
+                            s.isReloading = item.isReloading;
+                        }
+                        s.handSignal = item.handSignal;
+                        s.yaw = item.yaw;
+                        if (s.rootGroup && s.rootGroup.position) {
+                            s.rootGroup.position.set(s.position.x, s.position.y, s.position.z);
+                            s.rootGroup.rotation.y = s.yaw;
+                        }
+                    } else {
+                        const curVx = s.velocity && typeof s.velocity.x === 'number' ? s.velocity.x : 0;
+                        const curVz = s.velocity && typeof s.velocity.z === 'number' ? s.velocity.z : 0;
+                        if (Math.hypot(curVx, curVz) < 0.05 && Math.hypot(item.vel.x, item.vel.z) >= 0.05) {
+                            s.velocity = item.vel;
+                        }
+                        if (typeof s.yaw !== 'number' || Number.isNaN(s.yaw)) {
+                            s.yaw = item.yaw;
+                        }
                     }
-
-                    const isMoving = explicitMoving || speed > 0.08;
-                    const isCrabWalking = classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, explicitStrafing);
-
-                    const curGroundedY = this._resolveWalkableGroundY(srcPos.x, srcPos.y, srcPos.z);
-                    if (typeof srcPos.y !== 'number' || Number.isNaN(srcPos.y) || Math.abs(srcPos.y - curGroundedY) > 0.05) {
-                        srcPos.y = curGroundedY;
-                    }
-
-                    this._syncEnemyMeshPosition(s, srcPos);
-
-                    if (s.rootGroup && s.rootGroup.rotation && typeof yaw === 'number') {
-                        s.rootGroup.rotation.y = yaw;
-                    }
-
-                    s.yaw = yaw;
-                    s.isMoving = isMoving;
-                    s.isCrouching = isCrouching;
-                    s.isStrafing = isCrabWalking || explicitStrafing;
-                    s.isCrabWalking = isCrabWalking;
-                    s.moveSpeed = isMoving ? speed : 0;
-                    s.forwardSpeed = isMoving ? forwardSpeed : 0;
-                    s.rightSpeed = isMoving ? rightSpeed : 0;
-
-                    if (s.gaitState && typeof s.gaitState === 'object') {
-                        s.gaitState.isMoving = isMoving;
-                        s.gaitState.isCrouching = isCrouching;
-                        s.gaitState.isStrafing = s.isStrafing;
-                        s.gaitState.isCrabWalking = isCrabWalking;
-                        s.gaitState.moveSpeed = s.moveSpeed;
-                        s.gaitState.forwardSpeed = s.forwardSpeed;
-                        s.gaitState.rightSpeed = s.rightSpeed;
-                    }
-
-                    if (s.ikState && typeof s.ikState === 'object') {
-                        s.ikState.isMoving = isMoving;
-                        s.ikState.isCrouching = isCrouching;
-                        s.ikState.isStrafing = s.isStrafing;
-                        s.ikState.isCrabWalking = isCrabWalking;
-                        s.ikState.moveSpeed = s.moveSpeed;
-                        s.ikState.forwardSpeed = s.forwardSpeed;
-                        s.ikState.rightSpeed = s.rightSpeed;
-                    }
-
-                    this._legBaselineBySoldier.set(id, {
-                        lastX: srcPos.x,
-                        lastZ: srcPos.z,
-                        leftThighPitch: s.ikState ? (s.ikState.leftThighPitch || 0) : 0,
-                        rightThighPitch: s.ikState ? (s.ikState.rightThighPitch || 0) : 0,
-                        leftKneePitch: s.ikState ? (s.ikState.leftKneePitch || 0) : 0,
-                        rightKneePitch: s.ikState ? (s.ikState.rightKneePitch || 0) : 0
-                    });
                 }
             }
 
-            this._resolveCharacterEntityCollisions(moveRes);
-
-            for (let i = 0; i < soldiers.length; i = i + 1) {
-                const s = soldiers[i];
-                if (!s || s.alive === false) continue;
-                const id = s.id || ('enemy_' + i);
-                const sPos = this._resolveEntityPos(s);
-                const rec = this._legBaselineBySoldier.get(id);
-                if (sPos && rec) {
-                    rec.lastX = sPos.x;
-                    rec.lastZ = sPos.z;
-                }
+            // 3. 同步士兵實體外觀與狀態
+            if (meshMgr && typeof meshMgr.update === 'function') {
+                meshMgr.update(dt);
             }
 
-            for (const key of this._legBaselineBySoldier.keys()) {
-                if (!aliveIds.has(key)) {
-                    this._legBaselineBySoldier.delete(key);
-                }
+            // 4. 更新上下半身 IK 瞄準、重心轉移與鎖地式戰術橫移步態
+            this._updateEnemyUpperLowerIK(dt, playerCtx);
+
+            // 5. 解析角色與環境/彼此碰撞並回寫矩陣
+            const enemyMovedByCollision = this._resolveCharacterEntityCollisions(moveRes);
+            if (enemyMovedByCollision && meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
+                this._syncEnemyMatricesAfterIk(meshMgr.getAllSoldiers());
             }
         }
 
         _updateEnemyUpperLowerIK(dt, playerCtx) {
-            if (this._isFiringRangeMode()) {
-                return;
-            }
             const ikMod = TacticalWarfare.EnemyUpperLowerIK;
-            if (!ikMod || typeof ikMod.update !== 'function') {
+            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+            if (!ikMod || typeof ikMod.updateBatch !== 'function' || !meshMgr || typeof meshMgr.getAllSoldiers !== 'function') {
                 return;
             }
 
-            const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            const soldiers = meshMgr && typeof meshMgr.getAllSoldiers === 'function'
-                ? meshMgr.getAllSoldiers()
-                : [];
+            const soldiers = meshMgr.getAllSoldiers();
+            if (!Array.isArray(soldiers) || soldiers.length === 0) return;
 
-            if (Array.isArray(soldiers) && soldiers.length > 0) {
-                for (let i = 0; i < soldiers.length; i = i + 1) {
-                    const s = soldiers[i];
-                    if (!s || s.alive === false) continue;
-                    const id = s.id || ('enemy_' + i);
-                    const rec = this._legBaselineBySoldier.get(id);
-                    if (rec && s.ikState && typeof s.ikState === 'object') {
-                        rec.leftThighPitch = s.ikState.leftThighPitch || 0;
-                        rec.rightThighPitch = s.ikState.rightThighPitch || 0;
-                        rec.leftKneePitch = s.ikState.leftKneePitch || 0;
-                        rec.rightKneePitch = s.ikState.rightKneePitch || 0;
+            const fallbackPlayerAim = (playerCtx && (playerCtx.eyePosition || playerCtx.position)) || null;
+            const playerAlive = !playerCtx || playerCtx.alive !== false;
+            const contextsById = new Map();
+            const aiMod = TacticalWarfare.EnemyTacticalAI;
+            const locoMod = TacticalWarfare.EnemyWarzoneLocomotion;
+
+            for (let i = 0; i < soldiers.length; i = i + 1) {
+                const s = soldiers[i];
+                if (!s || s.alive === false || !s.id) continue;
+
+                let aiState = null;
+                let aiAgent = null;
+                if (aiMod) {
+                    if (typeof aiMod.getEnemyState === 'function') {
+                        aiState = aiMod.getEnemyState(s.id);
+                    }
+                    if (typeof aiMod.getAgent === 'function') {
+                        aiAgent = aiMod.getAgent(s.id);
+                    } else if (!aiState) {
+                        if (aiMod.states && typeof aiMod.states.get === 'function') {
+                            aiState = aiMod.states.get(s.id);
+                        } else if (aiMod.enemies && typeof aiMod.enemies.get === 'function') {
+                            aiState = aiMod.enemies.get(s.id);
+                        }
                     }
                 }
+
+                let locoState = null;
+                if (locoMod) {
+                    if (typeof locoMod.getEnemyState === 'function') {
+                        locoState = locoMod.getEnemyState(s.id);
+                    } else if (locoMod.states && typeof locoMod.states.get === 'function') {
+                        locoState = locoMod.states.get(s.id);
+                    } else if (locoMod.enemies && typeof locoMod.enemies.get === 'function') {
+                        locoState = locoMod.enemies.get(s.id);
+                    }
+                }
+
+                let rawVel = this._resolveEntityVel(s)
+                    || (aiState && (aiState.velocity || aiState.vel))
+                    || (aiAgent && aiAgent.velocity)
+                    || (locoState && (locoState.velocity || locoState.vel))
+                    || null;
+
+                let moveSpeed = typeof s.moveSpeed === 'number' && !Number.isNaN(s.moveSpeed) ? s.moveSpeed : 0;
+                if (aiState && typeof aiState.speed === 'number' && !Number.isNaN(aiState.speed) && aiState.speed > moveSpeed) {
+                    moveSpeed = aiState.speed;
+                }
+                if (aiAgent && typeof aiAgent.speed === 'number' && !Number.isNaN(aiAgent.speed) && aiAgent.speed > moveSpeed) {
+                    moveSpeed = aiAgent.speed;
+                }
+                if (locoState && typeof locoState.speed === 'number' && !Number.isNaN(locoState.speed) && locoState.speed > moveSpeed) {
+                    moveSpeed = locoState.speed;
+                }
+                if (rawVel && typeof rawVel.x === 'number' && typeof rawVel.z === 'number') {
+                    const horiz = Math.hypot(rawVel.x, rawVel.z);
+                    if (horiz > moveSpeed) moveSpeed = horiz;
+                }
+
+                const isCrouching = Boolean(
+                    s.isCrouching ||
+                    (aiState && aiState.isCrouching) ||
+                    (aiAgent && aiAgent.isCrouching) ||
+                    (locoState && locoState.isCrouching)
+                );
+                const isSliding = Boolean(
+                    s.isSliding ||
+                    (aiState && aiState.isSliding) ||
+                    (aiAgent && (aiAgent.isSliding || aiAgent.isEvading)) ||
+                    (locoState && locoState.isSliding)
+                );
+
+                const forcedStrafing = Boolean(
+                    s.isStrafing ||
+                    (aiState && aiState.isStrafing) ||
+                    (aiAgent && aiAgent.isStrafing)
+                );
+                const explicitSprinting = Boolean(
+                    s.isSprinting ||
+                    (aiState && (aiState.isSprinting || aiState.sprinting)) ||
+                    (aiAgent && aiAgent.isSprinting) ||
+                    (locoState && (locoState.isSprinting || locoState.sprinting))
+                );
+                const explicitRunning = Boolean(
+                    s.isRunning ||
+                    (aiState && (aiState.isRunning || aiState.running)) ||
+                    (aiAgent && aiAgent.isRunning) ||
+                    (locoState && (locoState.isRunning || locoState.running))
+                );
+                const explicitRun = explicitSprinting || explicitRunning;
+                const explicitWalk = Boolean(
+                    s.isWalking ||
+                    (aiState && (aiState.isWalking || aiState.walking)) ||
+                    (aiAgent && aiAgent.isWalking) ||
+                    (locoState && (locoState.isWalking || locoState.walking))
+                );
+                const movingFlag = Boolean(
+                    s.isMoving ||
+                    forcedStrafing ||
+                    explicitRun ||
+                    explicitWalk ||
+                    (aiState && (aiState.isMoving || aiState.moving)) ||
+                    (aiAgent && aiAgent.isMoving) ||
+                    (locoState && (locoState.isMoving || locoState.moving))
+                );
+                if (moveSpeed <= 0.05 && movingFlag) {
+                    moveSpeed = resolveEnemyFallbackMoveSpeed(isCrouching, explicitRun, explicitWalk);
+                }
+
+                const yaw = (s.rootGroup && s.rootGroup.rotation && typeof s.rootGroup.rotation.y === 'number')
+                    ? s.rootGroup.rotation.y
+                    : (typeof s.yaw === 'number' ? s.yaw : 0);
+
+                const fwdX = -Math.sin(yaw);
+                const fwdZ = -Math.cos(yaw);
+                const rightX = Math.cos(yaw);
+                const rightZ = -Math.sin(yaw);
+
+                const ikState = (ikMod && ikMod._states && typeof ikMod._states.get === 'function')
+                    ? ikMod._states.get(s.id)
+                    : null;
+                const fallbackStrafeDir = (ikState && typeof ikState.crabDir === 'number' && ikState.crabDir !== 0)
+                    ? (ikState.crabDir >= 0 ? 1 : -1)
+                    : 1;
+                const strafeDirSign = (aiState && typeof aiState.strafeDir === 'number' && aiState.strafeDir !== 0)
+                    ? (aiState.strafeDir >= 0 ? 1 : -1)
+                    : (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05
+                        ? (s.rightSpeed >= 0 ? 1 : -1)
+                        : (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05
+                            ? (aiState.rightSpeed >= 0 ? 1 : -1)
+                            : fallbackStrafeDir));
+
+                if ((!rawVel || Math.hypot(rawVel.x || 0, rawVel.z || 0) <= 0.05) && moveSpeed > 0.05) {
+                    if (forcedStrafing) {
+                        rawVel = {
+                            x: rightX * strafeDirSign * moveSpeed,
+                            z: rightZ * strafeDirSign * moveSpeed
+                        };
+                    } else {
+                        rawVel = {
+                            x: fwdX * moveSpeed,
+                            z: fwdZ * moveSpeed
+                        };
+                    }
+                }
+
+                const vx = rawVel && typeof rawVel.x === 'number' ? rawVel.x : 0;
+                const vz = rawVel && typeof rawVel.z === 'number' ? rawVel.z : 0;
+                const forwardSpeed = vx * fwdX + vz * fwdZ;
+                let rightSpeed = vx * rightX + vz * rightZ;
+
+                if (Math.abs(rightSpeed) <= 0.05) {
+                    if (typeof s.rightSpeed === 'number' && Math.abs(s.rightSpeed) > 0.05) {
+                        rightSpeed = s.rightSpeed;
+                    } else if (aiState && typeof aiState.rightSpeed === 'number' && Math.abs(aiState.rightSpeed) > 0.05) {
+                        rightSpeed = aiState.rightSpeed;
+                    } else if (forcedStrafing && moveSpeed > 0.08) {
+                        rightSpeed = strafeDirSign * moveSpeed;
+                    }
+                }
+
+                const isMoving = movingFlag || moveSpeed > 0.08 || isSliding;
+                const isCrab = classifyCrabFromSpeeds(isMoving, forwardSpeed, rightSpeed, forcedStrafing);
+                const isForward = isMoving && !isCrab;
+                const isBackward = false;
+
+                const aiAware = aiState
+                    ? Boolean(
+                        aiState.hasTarget === true ||
+                        aiState.hasLineOfSight === true ||
+                        (aiAgent && aiAgent.lastKnownPlayerPos && aiAgent.memoryTimer > 0) ||
+                        (aiState.hasTarget !== false && aiState.alerted !== false)
+                    )
+                    : true;
+
+                const resolvedAimTarget = (aiState && aiState.aimTarget)
+                    || (aiAgent && aiAgent.aimTarget)
+                    || fallbackPlayerAim;
+                const hasTarget = Boolean(resolvedAimTarget && playerAlive && aiAware);
+
+                const sPos = this._resolveEntityPos(s);
+                const enemyInTunnel = sPos ? this._isEntityInTunnel(sPos.x, sPos.y, sPos.z) : false;
+
+                contextsById.set(s.id, {
+                    id: s.id,
+                    yaw: yaw,
+                    moveSpeed: moveSpeed,
+                    speedRatio: clamp(moveSpeed / 3.8, 0, 1.25),
+                    velocity: rawVel,
+                    moveVelocity: rawVel,
+                    forwardSpeed: forwardSpeed,
+                    rightSpeed: rightSpeed,
+                    isMoving: isMoving,
+                    isForward: isForward,
+                    isBackward: isBackward,
+                    isStrafing: forcedStrafing,
+                    isCrab: forcedStrafing && isCrab,
+                    isCrouching: isCrouching,
+                    isSliding: isSliding,
+                    inTunnel: enemyInTunnel,
+                    isSprinting: Boolean(isForward && !isCrouching && !isSliding && explicitSprinting && !explicitWalk),
+                    isRunning: Boolean(isForward && !isCrouching && !isSliding && explicitRun && !explicitWalk),
+                    isWalking: Boolean(isForward && !isCrouching && !isSliding && explicitWalk && !explicitRun),
+                    isPeeking: Boolean(
+                        s.isPeeking ||
+                        (aiState && (aiState.isPeeking || aiState.peek)) ||
+                        (aiAgent && aiAgent.isPeeking) ||
+                        (locoState && (locoState.isPeeking || locoState.peek))
+                    ),
+                    peekSide: typeof s.peekSide === 'number'
+                        ? s.peekSide
+                        : ((aiState && typeof aiState.peekSide === 'number') ? aiState.peekSide : 1),
+                    isBlindFiring: Boolean(
+                        (aiState && aiState.isBlindFiring) ||
+                        (aiAgent && aiAgent.isBlindFiring)
+                    ),
+                    isReloading: Boolean(
+                        s.isReloading ||
+                        (aiState && aiState.isReloading) ||
+                        (aiAgent && aiAgent.isReloading)
+                    ),
+                    handSignal: s.handSignal || (aiState && aiState.handSignal) || (aiAgent && aiAgent.handSignal) || null,
+                    suppressionLevel: (aiState && typeof aiState.suppressionLevel === 'number')
+                        ? aiState.suppressionLevel
+                        : ((aiAgent && typeof aiAgent.suppressionLevel === 'number') ? aiAgent.suppressionLevel : 0),
+                    nvgDeployed: Boolean(
+                        s.nvgDeployed ||
+                        (aiState && aiState.nvgDeployed) ||
+                        (locoState && locoState.nvgDeployed)
+                    ),
+                    hasTarget: hasTarget,
+                    aimTarget: hasTarget ? resolvedAimTarget : null,
+                    playerCtx: playerCtx || null
+                });
             }
 
-            ikMod.update(dt, playerCtx);
-
-            if (Array.isArray(soldiers) && soldiers.length > 0) {
-                syncCompactEnemyGaitAfterStep(soldiers, this._legBaselineBySoldier);
-                this._amplifyThighPushBack(soldiers);
-                this._syncEnemyMatricesAfterIk(soldiers);
-            }
+            ikMod.updateBatch(dt, contextsById);
+            this._syncEnemyMatricesAfterIk(soldiers);
         }
 
         _syncMapForCurrentState(force) {
@@ -1568,11 +1662,9 @@
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
                 const terrainMeta = {
-                    architectConstraints: (bldgMod && bldgMod.ARCHITECT_CONSTRAINTS) || (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS) || pbrCtx.architectConstraints || null,
-                    districtTypes: (bldgMod && bldgMod.DISTRICT_TYPES) || (terrainMod && terrainMod.DISTRICT_TYPES) || pbrCtx.districtTypes || null,
-                    landmarkSpecs: (bldgMod && bldgMod.LANDMARK_SPECS) || (terrainMod && terrainMod.LANDMARK_SPECS) || pbrCtx.landmarkSpecs || null,
-                    battlefieldBounds: (bldgMod && bldgMod.BATTLEFIELD_BOUNDS) || pbrCtx.battlefieldBounds || null,
-                    westTunnelSpec: (bldgMod && bldgMod.WEST_TUNNEL_SPEC) || pbrCtx.westTunnelSpec || null
+                    architectConstraints: (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS) || pbrCtx.architectConstraints || null,
+                    districtTypes: (terrainMod && terrainMod.DISTRICT_TYPES) || null,
+                    landmarkSpecs: (terrainMod && terrainMod.LANDMARK_SPECS) || null
                 };
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
                     terrainMod.setMap(targetMapId, Object.assign({ mapSize: WARZONE_WORLD_SIZE, buildings: bldgMod }, pbrCtx, terrainMeta));
@@ -1592,9 +1684,7 @@
                 return def;
             }
             return GameState.get('weapon.currentId', null)
-                || GameState.get('loadout.primaryWeaponId', null)
-                || GameState.get('loadout.selectedWeaponId', null)
-                || GameState.get('lobby.selectedWeaponId', null)
+                || GameState.get('weapons.activeId', null)
                 || def;
         }
 
@@ -1602,282 +1692,330 @@
             if (!GameState || typeof GameState.get !== 'function') {
                 return 'lobby';
             }
-            return GameState.get('game.phase', null)
-                || GameState.get('match.phase', null)
-                || 'lobby';
+            const rawPhase = GameState.get('phase', 'lobby');
+            return typeof rawPhase === 'string' ? rawPhase.toLowerCase() : 'lobby';
         }
 
         _syncLobbyShowcaseAttachments(force) {
             const lobby3d = TacticalWarfare.UiLobby3d;
-            if (!lobby3d) return;
-
-            const weaponId = this._getSelectedWeaponId('M4A1');
-            let attachments = null;
-            if (GameState && typeof GameState.get === 'function') {
-                attachments = GameState.get('weapon.attachments.' + weaponId, null)
-                    || GameState.get('loadout.attachments.' + weaponId, null)
-                    || GameState.get('weapon.attachments', null)
-                    || GameState.get('loadout.attachments', null);
+            if (!lobby3d || typeof lobby3d.setAttachments !== 'function') {
+                return;
+            }
+            if (!GameState || typeof GameState.get !== 'function') {
+                return;
             }
 
-            if (attachments && typeof lobby3d.syncAttachments === 'function') {
-                lobby3d.syncAttachments(weaponId, attachments, Boolean(force));
-            } else if (attachments && typeof lobby3d.setAttachments === 'function') {
-                lobby3d.setAttachments(attachments, weaponId);
-            } else if (typeof lobby3d.refreshShowcase === 'function') {
-                lobby3d.refreshShowcase(force);
+            const weaponId = this._getSelectedWeaponId(this._activeWeaponId || 'M4A1');
+            const weaponCfg = typeof GameState.getWeaponAttachments === 'function'
+                ? GameState.getWeaponAttachments(weaponId)
+                : null;
+
+            const optic = weaponCfg && weaponCfg.optic !== undefined
+                ? weaponCfg.optic
+                : GameState.get('gunsmith.optic', undefined);
+            const laser = weaponCfg && weaponCfg.laser !== undefined
+                ? weaponCfg.laser
+                : GameState.get('gunsmith.laser', undefined);
+
+            if (force || optic !== this._lastOpticId || laser !== this._lastLaserId) {
+                this._lastOpticId = optic;
+                this._lastLaserId = laser;
+                const patch = {};
+                if (optic !== undefined) patch.optic = optic;
+                if (laser !== undefined) patch.laser = laser;
+                if (Object.keys(patch).length > 0) {
+                    lobby3d.setAttachments(patch);
+                }
             }
         }
 
         _getInputController() {
-            return TacticalWarfare.InputController
-                || TacticalWarfare.InputSystem
-                || null;
+            return TacticalWarfare.MultiTouchController || TacticalWarfare.InputController || TacticalWarfare.InputSystem || null;
         }
 
         _resolveSceneAndCamera() {
-            const rc = TacticalWarfare.RendererCore;
-            const scene = (rc && typeof rc.getScene === 'function' && rc.getScene())
-                || (rc && rc.scene)
+            const rendererCore = TacticalWarfare.RendererCore || null;
+            const scene = (rendererCore && typeof rendererCore.getScene === 'function' ? rendererCore.getScene() : null)
+                || (rendererCore && rendererCore.scene)
                 || null;
-            const camera = (rc && typeof rc.getCamera === 'function' && rc.getCamera())
-                || (rc && rc.camera)
+            const camera = (rendererCore && typeof rendererCore.getCamera === 'function' ? rendererCore.getCamera() : null)
+                || (rendererCore && rendererCore.camera)
                 || null;
-            const weaponCamera = (rc && typeof rc.getWeaponCamera === 'function' && rc.getWeaponCamera())
-                || (rc && rc.weaponCamera)
-                || camera;
-            const renderer = (rc && typeof rc.getRenderer === 'function' && rc.getRenderer())
-                || (rc && rc.renderer)
+            const weaponCamera = (rendererCore && typeof rendererCore.getWeaponCamera === 'function' ? rendererCore.getWeaponCamera() : null)
+                || (rendererCore && rendererCore.weaponCamera)
                 || null;
+
+            if (scene) {
+                this.scene = scene;
+            }
+
             return {
                 scene: scene,
                 camera: camera,
-                weaponCamera: weaponCamera,
-                renderer: renderer
+                weaponCamera: weaponCamera
             };
         }
 
         _ensureHandsController(scene, camera, weaponCamera) {
-            if (this._handsController) {
-                return this._handsController;
-            }
-            const handsMod = TacticalWarfare.FirstPersonHands
-                || TacticalWarfare.PlayerHands
-                || TacticalWarfare.HandsRig
-                || null;
-            if (!handsMod) return null;
+            const fallbackView = this._resolveSceneAndCamera();
+            const resolved = {
+                scene: scene || fallbackView.scene,
+                camera: camera || fallbackView.camera,
+                weaponCamera: weaponCamera || fallbackView.weaponCamera
+            };
 
-            const targetCam = weaponCamera || camera;
-            if (typeof handsMod.init === 'function' && !handsMod.initialized) {
-                handsMod.init({
-                    scene: scene,
-                    camera: targetCam,
-                    weaponCamera: targetCam
+            const viewParent = resolved.weaponCamera || resolved.camera || resolved.scene || null;
+            let handsCtrl = TacticalWarfare.FpHandsAnatomy || TacticalWarfare.fpHandsAnatomy || null;
+
+            if (!handsCtrl && typeof TacticalWarfare.createTacticalHandsController === 'function') {
+                handsCtrl = TacticalWarfare.createTacticalHandsController(viewParent, resolved.camera);
+            }
+
+            if (handsCtrl && typeof handsCtrl.init === 'function') {
+                handsCtrl.init({
+                    parentGroup: viewParent,
+                    weaponCamera: resolved.weaponCamera,
+                    camera: resolved.camera,
+                    scene: resolved.scene
                 });
             }
-            this._handsController = handsMod;
-            if (targetCam && handsMod.rootGroup && handsMod.rootGroup.parent !== targetCam) {
-                targetCam.add(handsMod.rootGroup);
-            }
-            return this._handsController;
+
+            return handsCtrl;
         }
 
         _setHandsVisible(visible) {
-            const flag = Boolean(visible);
-            this._handsVisible = flag;
-            const hc = this._handsController;
-            if (!hc) return;
+            const isVisible = Boolean(visible);
+            const handsCtrl = TacticalWarfare.FpHandsAnatomy || TacticalWarfare.fpHandsAnatomy || null;
+            if (!handsCtrl) return;
 
-            if (typeof hc.setVisible === 'function') {
-                hc.setVisible(flag);
+            if (typeof handsCtrl.setVisible === 'function') {
+                handsCtrl.setVisible(isVisible);
             }
-            if (hc.rootGroup) {
-                hc.rootGroup.visible = flag;
+            if (handsCtrl.dualArmRig && handsCtrl.dualArmRig.rigRootGroup) {
+                handsCtrl.dualArmRig.rigRootGroup.visible = isVisible;
             }
-            if (hc.group) {
-                hc.group.visible = flag;
+            if (handsCtrl.rootGroup) {
+                handsCtrl.rootGroup.visible = isVisible;
             }
         }
 
         _setGamePhase(nextPhase) {
             if (!GameState) return;
-            if (typeof GameState.patch === 'function') {
-                GameState.patch('game', { phase: nextPhase }, true);
-                GameState.patch('match', { phase: nextPhase }, true);
-            } else if (typeof GameState.set === 'function') {
-                GameState.set('game.phase', nextPhase, true);
-                GameState.set('match.phase', nextPhase, true);
+            if (typeof GameState.setPhase === 'function') {
+                GameState.setPhase(nextPhase);
+            } else if (typeof GameState.patch === 'function') {
+                GameState.patch({ phase: nextPhase }, true);
+            } else if (GameState.raw) {
+                GameState.raw.phase = nextPhase;
             }
         }
 
         _syncPlayerMovementState(moveRes, isSprinting, bobArg, dt) {
-            if (!GameState) return;
-            const pm = TacticalWarfare.PlayerMovement;
-            const pos = (moveRes && moveRes.position) || (pm && pm.position) || null;
-            const vel = (pm && pm.velocity) || null;
+            const stepDt = clamp(typeof dt === 'number' ? dt : 0.016, 0.0001, 0.1);
+            const isProne = Boolean(moveRes && moveRes.isProne);
+            const isDiving = Boolean(moveRes && moveRes.isDiving);
+            const isCrouching = Boolean(moveRes && moveRes.isCrouching);
+            const isSliding = Boolean(moveRes && moveRes.isSliding);
 
-            const speed = vel ? Math.hypot(vel.x || 0, vel.z || 0) : 0;
-            const isMoving = speed > 0.12;
-            const isCrouching = Boolean((moveRes && moveRes.isCrouching) || (pm && pm.isCrouching));
-            const isGrounded = moveRes && typeof moveRes.isGrounded === 'boolean'
-                ? moveRes.isGrounded
-                : (pm && typeof pm.isGrounded === 'boolean' ? pm.isGrounded : true);
-            const sprintFlag = Boolean(isSprinting && isMoving && !isCrouching);
-
-            let districtTag = null;
-            if (pos) {
-                const bldgMod = TacticalWarfare.MapBuildings;
-                const groundMod = TacticalWarfare.MapTerrainGround;
-                if (bldgMod && typeof bldgMod.getDistrictAt === 'function') {
-                    districtTag = bldgMod.getDistrictAt(pos.x, pos.z);
-                } else if (groundMod && typeof groundMod.getDistrictAt === 'function') {
-                    districtTag = groundMod.getDistrictAt(pos.x, pos.z);
+            let rawSpeed = 0;
+            if (moveRes && typeof moveRes.speedRatio === 'number' && !Number.isNaN(moveRes.speedRatio)) {
+                rawSpeed = clamp(moveRes.speedRatio, 0, 1.35);
+            } else if (moveRes && moveRes.velocity && typeof moveRes.velocity.x === 'number' && typeof moveRes.velocity.z === 'number') {
+                const horizSpeed = Math.hypot(moveRes.velocity.x, moveRes.velocity.z);
+                rawSpeed = clamp(horizSpeed / (isSprinting ? 9.6 : 6.2), 0, 1.35);
+            } else if (bobArg) {
+                const bobMag = Math.hypot(bobArg.x || 0, bobArg.y || 0);
+                if (bobMag > 0.00015) {
+                    rawSpeed = clamp(bobMag * 28.0, 0.18, isSprinting ? 1.1 : 0.82);
                 }
             }
 
-            const patchObj = {
+            if (rawSpeed <= 0.02 && ((moveRes && moveRes.isMoving) || isSprinting || isDiving)) {
+                rawSpeed = isDiving ? 1.15 : (isSprinting ? 1.05 : 0.68);
+            }
+
+            this._smoothSpeedRatio = lerp(this._smoothSpeedRatio, rawSpeed, clamp(1 - Math.exp(-5.5 * stepDt), 0, 1));
+            const speedRatio = this._smoothSpeedRatio > 0.01 ? this._smoothSpeedRatio : 0;
+            const isMoving = Boolean((moveRes && moveRes.isMoving) || speedRatio > 0.05 || isDiving);
+            const sprintActive = Boolean(isSprinting && isMoving && !isProne && !isDiving);
+
+            const freqHz = sprintActive ? 0.95 : (isProne ? 0.55 : 0.78);
+            this._spearPhase += stepDt * freqHz * Math.PI * 2.0;
+            const spearThrust = isMoving ? spearCycleWave(this._spearPhase) : 0;
+
+            if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('player', {
+                    speedRatio: speedRatio,
+                    isMoving: isMoving,
+                    isSprinting: sprintActive,
+                    isCrouching: isCrouching,
+                    isProne: isProne,
+                    isSliding: isSliding,
+                    isDiving: isDiving,
+                    spearThrust: Number(spearThrust.toFixed(4))
+                }, true);
+            }
+
+            return {
+                speedRatio: speedRatio,
                 isMoving: isMoving,
-                isSprinting: sprintFlag,
+                isSprinting: sprintActive,
                 isCrouching: isCrouching,
-                isGrounded: isGrounded,
-                moveSpeed: speed
+                isProne: isProne,
+                isSliding: isSliding,
+                isDiving: isDiving,
+                spearThrust: spearThrust
             };
-            if (districtTag) {
-                patchObj.currentDistrict = districtTag;
-            }
-            if (pos) {
-                patchObj.position = { x: pos.x, y: pos.y, z: pos.z };
-            }
-
-            if (typeof GameState.patch === 'function') {
-                GameState.patch('player', patchObj, true);
-            } else if (typeof GameState.set === 'function') {
-                GameState.set('player.isMoving', isMoving, true);
-                GameState.set('player.isSprinting', sprintFlag, true);
-                GameState.set('player.isCrouching', isCrouching, true);
-                GameState.set('player.isGrounded', isGrounded, true);
-                GameState.set('player.moveSpeed', speed, true);
-                if (districtTag) {
-                    GameState.set('player.currentDistrict', districtTag, true);
-                }
-                if (pos) {
-                    GameState.set('player.position', { x: pos.x, y: pos.y, z: pos.z }, true);
-                }
-            }
         }
 
         _getWeaponEntries() {
-            const entries = [];
+            const list = [];
             for (let i = 0; i < WEAPON_MODULES.length; i = i + 1) {
-                const spec = WEAPON_MODULES[i];
-                const mod = resolveNamespaceModule(spec.keys);
-                if (mod) {
-                    entries.push({ id: spec.id, mod: mod });
+                const item = WEAPON_MODULES[i];
+                const resolved = resolveNamespaceModule(item.keys);
+                if (resolved && resolved.mod) {
+                    list.push({ id: item.id, key: resolved.key, mod: resolved.mod });
                 }
             }
-            return entries;
+            return list;
         }
 
         _applyActiveWeaponVisibility(weaponId, opts) {
             const targetId = weaponId || this._getSelectedWeaponId('M4A1');
+            const cfg = opts || {};
+            const fastDraw = Boolean(cfg.fastDraw);
+            const inCombat = this._getCurrentPhase() === 'combat';
+
             this._activeWeaponId = targetId;
+            this._isAiming = false;
+
+            const inputCtrl = this._getInputController();
+            if (inputCtrl && typeof inputCtrl.clearAdsToggle === 'function') {
+                inputCtrl.clearAdsToggle();
+            }
+
+            if (TacticalWarfare.BallisticsRecoil) {
+                TacticalWarfare.BallisticsRecoil.activeWeaponId = targetId;
+            }
+
+            if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('weapon', { currentId: targetId, isReloading: false, reloadProgress: 0 }, true);
+                GameState.patch('weapons', { activeId: targetId, isAiming: false, fastDraw: fastDraw, isReloading: false, reloadProgress: 0 }, true);
+                if (typeof GameState.getWeaponAttachments === 'function') {
+                    const currentAtt = GameState.getWeaponAttachments(targetId);
+                    GameState.patch('gunsmith', { optic: currentAtt.optic, laser: currentAtt.laser }, true);
+                }
+            }
+
+            const handsCtrl = TacticalWarfare.FpHandsAnatomy || TacticalWarfare.fpHandsAnatomy || null;
+            if (handsCtrl && typeof handsCtrl.setActiveWeapon === 'function') {
+                handsCtrl.setActiveWeapon(targetId);
+            }
 
             const entries = this._getWeaponEntries();
-            const showWeapons = this._handsVisible && !(opts && opts.hideAll);
-
             for (let i = 0; i < entries.length; i = i + 1) {
                 const entry = entries[i];
-                const isSelected = showWeapons && (entry.id === targetId);
-                const mod = entry.mod;
-
-                if (typeof mod.setVisible === 'function') {
-                    mod.setVisible(isSelected);
+                if (typeof entry.mod.setAiming === 'function') {
+                    entry.mod.setAiming(false);
                 }
-                if (typeof mod.setActive === 'function') {
-                    mod.setActive(isSelected);
+                if (typeof entry.mod.setVisible === 'function') {
+                    entry.mod.setVisible(inCombat && entry.id === targetId);
                 }
-                if (mod.rootGroup) {
-                    mod.rootGroup.visible = isSelected;
-                }
-                if (mod.weaponGroup) {
-                    mod.weaponGroup.visible = isSelected;
-                }
-                if (mod.group) {
-                    mod.group.visible = isSelected;
+                if (inCombat && entry.id === targetId && fastDraw && typeof entry.mod.triggerFastDraw === 'function') {
+                    entry.mod.triggerFastDraw();
                 }
             }
 
-            if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.setActiveWeapon === 'function') {
-                if (TacticalWarfare.BallisticsRecoil.activeWeaponId !== targetId) {
-                    TacticalWarfare.BallisticsRecoil.setActiveWeapon(targetId);
+            if (TacticalWarfare.WeaponOpticsLaser) {
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setAiming === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setAiming(false);
+                }
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setWeapon(targetId);
+                }
+                if (TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl) {
+                    TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl.style.display = 'none';
                 }
             }
 
-            if (GameState) {
-                if (typeof GameState.patch === 'function') {
-                    GameState.patch('weapon', { currentId: targetId }, true);
-                } else if (typeof GameState.set === 'function') {
-                    GameState.set('weapon.currentId', targetId, true);
-                }
+            if (!inCombat && TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
+                TacticalWarfare.UiLobby3d.setShowcaseWeapon(targetId);
+                this._syncLobbyShowcaseAttachments(true);
             }
         }
 
         _checkWarzoneQuickSwitchToX16() {
-            if (this._isFiringRangeMode()) return;
-            const br = TacticalWarfare.BallisticsRecoil;
-            if (!br || this._activeWeaponId === 'X16') return;
+            if (!GameState || typeof GameState.get !== 'function') return;
+            const currentId = (TacticalWarfare.BallisticsRecoil && TacticalWarfare.BallisticsRecoil.activeWeaponId)
+                || this._getSelectedWeaponId('M4A1');
+            if (currentId === 'X16') return;
 
-            const mag = typeof br.currentAmmo === 'number'
-                ? br.currentAmmo
-                : (GameState && typeof GameState.get === 'function' ? GameState.get('weapon.ammoInMag', null) : null);
-            const reserve = typeof br.reserveAmmo === 'number'
-                ? br.reserveAmmo
-                : (GameState && typeof GameState.get === 'function' ? GameState.get('weapon.reserveAmmo', null) : null);
+            const primaryAmmo = GameState.get('weapons.primaryAmmo', null)
+                ?? GameState.get('weapons.mainAmmo', null)
+                ?? GameState.get('weapons.rifleAmmo', null)
+                ?? GameState.get('primaryAmmo', null);
 
-            if (typeof mag === 'number' && typeof reserve === 'number') {
-                if (mag <= 0 && reserve <= 0 && this._lastAmmoCount !== 0) {
-                    this._lastAmmoCount = 0;
-                    if (EventBus && Events.WEAPON_SWITCH) {
-                        EventBus.emit(Events.WEAPON_SWITCH, { weaponId: 'X16', reason: 'out_of_ammo' });
-                    } else {
-                        this._applyActiveWeaponVisibility('X16');
+            if (typeof primaryAmmo === 'number' && !Number.isNaN(primaryAmmo)) {
+                const prev = this._lastPrimaryAmmo;
+                this._lastPrimaryAmmo = primaryAmmo;
+                if (typeof prev === 'number' && prev > 0 && primaryAmmo <= 0) {
+                    this._applyActiveWeaponVisibility('X16', { fastDraw: true });
+                    if (EventBus && Events.WEAPON_EQUIP) {
+                        EventBus.emit(Events.WEAPON_EQUIP, {
+                            weaponId: 'X16',
+                            id: 'X16',
+                            fastDraw: true,
+                            reason: 'primary_empty'
+                        });
                     }
-                } else if (mag > 0) {
-                    this._lastAmmoCount = mag;
                 }
             }
         }
 
         _clearEventSubscriptions() {
             for (let i = 0; i < this._unsubscribers.length; i = i + 1) {
-                const unsub = this._unsubscribers[i];
-                if (typeof unsub === 'function') {
-                    unsub();
+                if (typeof this._unsubscribers[i] === 'function') {
+                    this._unsubscribers[i]();
                 }
             }
-            this._unsubscribers.length = 0;
+            this._unsubscribers = [];
         }
 
         init(options) {
             const opts = options || {};
 
-            // 1. 初始化 3D 渲染核心
             if (TacticalWarfare.RendererCore && typeof TacticalWarfare.RendererCore.init === 'function' && !TacticalWarfare.RendererCore.initialized) {
-                TacticalWarfare.RendererCore.init(opts.renderer || {});
+                TacticalWarfare.RendererCore.init(opts.renderer || opts);
             }
 
             const resolvedView = this._resolveSceneAndCamera();
             const scene = resolvedView.scene;
             const camera = resolvedView.camera;
             const weaponCamera = resolvedView.weaponCamera;
+            this.scene = scene;
 
-            const currentPhase = this._getCurrentPhase();
-            const showFpWeapons = currentPhase === 'combat';
+            const rendererCore = TacticalWarfare.RendererCore || null;
+            const renderer = (rendererCore && typeof rendererCore.getRenderer === 'function' ? rendererCore.getRenderer() : null)
+                || (rendererCore && rendererCore.renderer)
+                || null;
 
-            // 1.5 解析並初始化 07 程序化 PBR 材質工廠（統一提供給 09 地形、10 建築、11 掩體道具、12 彈孔與 13 爆裂物）
+            if (camera && typeof camera.fov === 'number' && this._baseFov === null) {
+                this._baseFov = camera.fov;
+            }
+
+            if (scene && global.THREE && !this._grenadeGroup) {
+                this._grenadeGroup = new global.THREE.Group();
+                this._grenadeGroup.name = 'ThrownGrenadesGroup';
+                scene.add(this._grenadeGroup);
+            }
+
+            // 1. 初始化 07 程序化 PBR 材質工廠（含四大工程建築約束與七大都市分區 PBR 調色盤）
             const pbrFactory = this._getPbrTextureFactory();
             if (pbrFactory && typeof pbrFactory.init === 'function' && !pbrFactory.initialized) {
-                pbrFactory.init(opts.pbr || {});
+                const quality = (GameState && typeof GameState.get === 'function')
+                    ? GameState.get('settings.graphicsQuality', 'high')
+                    : 'high';
+                pbrFactory.init({ scene: scene, quality: quality });
             }
             const pbrCtx = this._getPbrContextPayload(pbrFactory);
 
@@ -1889,13 +2027,11 @@
 
             // 3. 初始化物理碰撞與射線檢測系統（同步對接 09 地形、西側地下隧道與 20×20 都市街區規範常數）
             const terrainMod = TacticalWarfare.MapTerrainGround || null;
-            const bldgMod = TacticalWarfare.MapBuildings || null;
             const terrainConfig = (terrainMod && terrainMod.TERRAIN_CONFIG) || null;
-            const tunnelLayout = (bldgMod && bldgMod.WEST_TUNNEL_SPEC) || (terrainMod && terrainMod.WEST_TUNNEL_LAYOUT) || pbrCtx.westTunnelSpec || null;
-            const architectConstraints = (bldgMod && bldgMod.ARCHITECT_CONSTRAINTS) || (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS) || pbrCtx.architectConstraints || null;
-            const districtTypes = (bldgMod && bldgMod.DISTRICT_TYPES) || (terrainMod && terrainMod.DISTRICT_TYPES) || pbrCtx.districtTypes || null;
-            const landmarkSpecs = (bldgMod && bldgMod.LANDMARK_SPECS) || (terrainMod && terrainMod.LANDMARK_SPECS) || pbrCtx.landmarkSpecs || null;
-            const battlefieldBounds = (bldgMod && bldgMod.BATTLEFIELD_BOUNDS) || pbrCtx.battlefieldBounds || null;
+            const tunnelLayout = (terrainMod && terrainMod.WEST_TUNNEL_LAYOUT) || null;
+            const terrainArchitectConstraints = (terrainMod && terrainMod.ARCHITECT_CONSTRAINTS) || pbrCtx.architectConstraints || null;
+            const terrainDistrictTypes = (terrainMod && terrainMod.DISTRICT_TYPES) || null;
+            const terrainLandmarkSpecs = (terrainMod && terrainMod.LANDMARK_SPECS) || null;
 
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function' && !TacticalWarfare.PhysicsCollision.initialized) {
                 TacticalWarfare.PhysicsCollision.init({
@@ -1903,10 +2039,9 @@
                     mapSize: WARZONE_WORLD_SIZE,
                     terrainConfig: terrainConfig,
                     tunnelLayout: tunnelLayout,
-                    architectConstraints: architectConstraints,
-                    districtTypes: districtTypes,
-                    landmarkSpecs: landmarkSpecs,
-                    battlefieldBounds: battlefieldBounds,
+                    architectConstraints: terrainArchitectConstraints,
+                    districtTypes: terrainDistrictTypes,
+                    landmarkSpecs: terrainLandmarkSpecs,
                     getGroundHeight: (x, z, currentY) => this._resolveWalkableGroundY(x, currentY, z)
                 });
             }
@@ -1919,30 +2054,24 @@
                 terrainMod.init(Object.assign({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
-                    buildings: bldgMod || null,
+                    buildings: TacticalWarfare.MapBuildings || null,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
-                }, pbrCtx, {
-                    architectConstraints: architectConstraints,
-                    districtTypes: districtTypes,
-                    landmarkSpecs: landmarkSpecs
-                }));
+                }, pbrCtx));
             }
 
-            // 5. 初始化 10 工程級七大都市分區建築系統（蒼穹通訊塔與環形金融中心＋摩天商業金融區＋高密度商住混合區＋現代科技園區退台公寓＋臨海自動化貨櫃港口＋都市高架橋立體交通網＋市政中心廣場＋2D空間雜湊網格）
-            if (bldgMod && typeof bldgMod.init === 'function' && !bldgMod.initialized) {
-                bldgMod.init(Object.assign({
+            // 5. 初始化 10 程式化幾何陣列戰場與建築系統（中央貨櫃物流樞紐＋高架龍門吊＋東側階梯式建築群＋西側丘陵與地下掩體隧道＋2D空間雜湊網格）
+            if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
+                TacticalWarfare.MapBuildings.init(Object.assign({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    districtTypes: districtTypes,
-                    landmarkSpecs: landmarkSpecs,
-                    battlefieldBounds: battlefieldBounds,
-                    westTunnelSpec: tunnelLayout,
+                    districtTypes: terrainDistrictTypes,
+                    landmarkSpecs: terrainLandmarkSpecs,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 }, pbrCtx, {
-                    architectConstraints: architectConstraints
+                    architectConstraints: terrainArchitectConstraints
                 }));
             }
 
@@ -1951,13 +2080,13 @@
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    buildings: bldgMod,
-                    districtTypes: districtTypes,
-                    landmarkSpecs: landmarkSpecs,
+                    buildings: TacticalWarfare.MapBuildings,
+                    districtTypes: terrainDistrictTypes,
+                    landmarkSpecs: terrainLandmarkSpecs,
                     mapId: initialMapId,
                     mapSize: WARZONE_WORLD_SIZE
                 }, pbrCtx, {
-                    architectConstraints: architectConstraints
+                    architectConstraints: terrainArchitectConstraints
                 }));
             }
 
@@ -1990,7 +2119,7 @@
                 TacticalWarfare.PlayerMovement.init({
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    buildings: bldgMod,
+                    buildings: TacticalWarfare.MapBuildings,
                     inputSystem: inputCtrl,
                     camera: camera
                 });
@@ -2002,59 +2131,84 @@
                 TacticalWarfare.BallisticsRecoil.init({
                     scene: scene,
                     camera: camera,
-                    weaponCamera: weaponCamera,
+                    inputSystem: inputCtrl,
                     physics: TacticalWarfare.PhysicsCollision,
-                    decals: TacticalWarfare.DecalsBulletHoles,
-                    handsController: this._handsController
+                    propsCovers: TacticalWarfare.MapPropsCovers || TacticalWarfare.MapExplosivesPickups
                 });
             }
 
-            if (TacticalWarfare.WeaponOptics && typeof TacticalWarfare.WeaponOptics.init === 'function' && !TacticalWarfare.WeaponOptics.initialized) {
-                TacticalWarfare.WeaponOptics.init({
-                    camera: camera,
-                    weaponCamera: weaponCamera
+            if (TacticalWarfare.WeaponController && typeof TacticalWarfare.WeaponController.init === 'function' && !TacticalWarfare.WeaponController.initialized) {
+                TacticalWarfare.WeaponController.init({
+                    camera: weaponCamera || camera,
+                    ballistics: TacticalWarfare.BallisticsRecoil,
+                    inputSystem: inputCtrl
                 });
             }
 
-            if (TacticalWarfare.WeaponAnimations && typeof TacticalWarfare.WeaponAnimations.init === 'function' && !TacticalWarfare.WeaponAnimations.initialized) {
-                TacticalWarfare.WeaponAnimations.init({
-                    handsController: this._handsController
-                });
-            }
+            const initialActiveId = this._getSelectedWeaponId('M4A1');
+            this._activeWeaponId = initialActiveId;
+            const initialPhase = this._getCurrentPhase();
+            const showFpWeapons = initialPhase === 'combat';
 
             const weaponEntries = this._getWeaponEntries();
-            const selectedWeaponId = this._getSelectedWeaponId('M4A1');
             for (let i = 0; i < weaponEntries.length; i = i + 1) {
                 const entry = weaponEntries[i];
                 if (typeof entry.mod.init === 'function' && !entry.mod.initialized) {
                     entry.mod.init({
+                        parentGroup: weaponCamera || camera,
                         scene: scene,
-                        camera: weaponCamera,
-                        weaponCamera: weaponCamera,
-                        handsController: this._handsController,
-                        optics: TacticalWarfare.WeaponOptics
+                        visible: showFpWeapons && entry.id === this._activeWeaponId
                     });
+                } else if (typeof entry.mod.setVisible === 'function') {
+                    entry.mod.setVisible(showFpWeapons && entry.id === this._activeWeaponId);
                 }
             }
 
-            this._setHandsVisible(showFpWeapons);
-            this._applyActiveWeaponVisibility(selectedWeaponId, { hideAll: !showFpWeapons });
-
-            if (TacticalWarfare.AudioFoley && typeof TacticalWarfare.AudioFoley.init === 'function' && !TacticalWarfare.AudioFoley.initialized) {
-                TacticalWarfare.AudioFoley.init(opts.audio || {});
+            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.init === 'function') {
+                if (!TacticalWarfare.WeaponOpticsLaser.initialized) {
+                    TacticalWarfare.WeaponOpticsLaser.init({
+                        rendererCore: rendererCore,
+                        renderer: renderer,
+                        worldScene: scene,
+                        weaponParent: weaponCamera || camera,
+                        camera: camera,
+                        physics: TacticalWarfare.PhysicsCollision
+                    });
+                }
+                TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
             }
 
-            if (TacticalWarfare.HitmarkersVfx && typeof TacticalWarfare.HitmarkersVfx.init === 'function' && !TacticalWarfare.HitmarkersVfx.initialized) {
-                TacticalWarfare.HitmarkersVfx.init({
-                    scene: scene,
-                    camera: camera
+            const wM4 = (resolveNamespaceModule(['WeaponM4Urgi', 'WeaponM4A1', 'M4A1']) || {}).mod || null;
+            const wMp5 = (resolveNamespaceModule(['WeaponSmgMp5', 'WeaponMp5', 'MP5']) || {}).mod || null;
+            const wAx50 = (resolveNamespaceModule(['WeaponSniperAx50', 'WeaponAx50', 'AX50']) || {}).mod || null;
+            const wX16 = (resolveNamespaceModule(['WeaponPistolX16', 'WeaponX16', 'X16']) || {}).mod || null;
+
+            if (TacticalWarfare.FpReloadInspect && typeof TacticalWarfare.FpReloadInspect.init === 'function' && !TacticalWarfare.FpReloadInspect.initialized) {
+                TacticalWarfare.FpReloadInspect.init({
+                    weaponM4: wM4,
+                    weaponMp5: wMp5,
+                    weaponAx50: wAx50,
+                    weaponX16: wX16
+                });
+            }
+
+            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.init === 'function' && !TacticalWarfare.VfxParticleEngine.initialized) {
+                TacticalWarfare.VfxParticleEngine.init({ scene: scene });
+            }
+
+            if (TacticalWarfare.AudioProcedural && typeof TacticalWarfare.AudioProcedural.init === 'function' && !TacticalWarfare.AudioProcedural.initialized) {
+                TacticalWarfare.AudioProcedural.init(opts.audio || {});
+            }
+
+            if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.init === 'function' && !TacticalWarfare.AudioFoleyEnv.initialized) {
+                TacticalWarfare.AudioFoleyEnv.init({
+                    audioCore: TacticalWarfare.AudioProcedural,
+                    terrain: terrainMod
                 });
             }
 
             if (TacticalWarfare.EnemySoldierMesh && typeof TacticalWarfare.EnemySoldierMesh.init === 'function' && !TacticalWarfare.EnemySoldierMesh.initialized) {
-                TacticalWarfare.EnemySoldierMesh.init({
-                    scene: scene
-                });
+                TacticalWarfare.EnemySoldierMesh.init({ scene: scene });
             }
 
             if (TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.init === 'function' && !TacticalWarfare.EnemyUpperLowerIK.initialized) {
@@ -2067,7 +2221,7 @@
                 TacticalWarfare.EnemyWarzoneLocomotion.init({
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    buildings: bldgMod,
+                    buildings: TacticalWarfare.MapBuildings,
                     terrainConfig: terrainConfig,
                     tunnelLayout: tunnelLayout,
                     soldierManager: TacticalWarfare.EnemySoldierMesh
@@ -2081,7 +2235,7 @@
                     upperLowerIK: TacticalWarfare.EnemyUpperLowerIK,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    buildings: bldgMod,
+                    buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers,
                     terrainConfig: terrainConfig,
                     tunnelLayout: tunnelLayout,
@@ -2204,7 +2358,7 @@
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     enemyAI: TacticalWarfare.EnemyTacticalAI,
                     terrain: terrainMod,
-                    buildings: bldgMod,
+                    buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrainConfig: terrainConfig,
@@ -2220,9 +2374,16 @@
             if (!showFpWeapons) {
                 this._setHandsVisible(false);
                 this._setLobby3dActive(true, this._activeWeaponId);
-                this._syncLobbyShowcaseAttachments(true);
             } else {
                 this._setLobby3dActive(false);
+            }
+
+            if (opts.autoStartLoop !== false) {
+                this.startLoop();
+            }
+
+            if (opts.autoStartMatch) {
+                this.startCombat();
             }
 
             return this;
@@ -2230,311 +2391,449 @@
 
         _bindEvents() {
             this._clearEventSubscriptions();
-            if (!EventBus) return;
+            if (!EventBus || !Events) return;
 
-            if (Events.WEAPON_SWITCH) {
-                this._unsubscribers.push(EventBus.on(Events.WEAPON_SWITCH, (payload) => {
-                    const nextId = (payload && (payload.weaponId || payload.id))
-                        || this._getSelectedWeaponId('M4A1');
-                    this._lastAmmoCount = null;
-                    this._applyActiveWeaponVisibility(nextId);
-                    if (this._getCurrentPhase() === 'lobby') {
-                        this._setLobby3dActive(true, nextId);
-                        this._syncLobbyShowcaseAttachments(true);
-                    }
-                }));
+            const fireEvents = [
+                Events.WEAPON_FIRE,
+                Events.WEAPON_SHOOT,
+                Events.FIRE_WEAPON,
+                Events.BALLISTICS_FIRE,
+                Events.SHOT_FIRED,
+                Events.ENEMY_FIRE,
+                'weapon:fire',
+                'weapon:shoot',
+                'fire:weapon',
+                'enemy:fire'
+            ].filter(Boolean);
+
+            for (let i = 0; i < fireEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(fireEvents[i], (payload) => {
+                        const enemyId = payload && (payload.enemyId || payload.shooterId || (payload.enemy && payload.enemy.id));
+                        if (enemyId && TacticalWarfare.EnemyUpperLowerIK && typeof TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick === 'function') {
+                            const kickIntensity = payload && typeof payload.intensity === 'number'
+                                ? payload.intensity
+                                : (payload && payload.isBlindFire ? 1.25 : undefined);
+                            TacticalWarfare.EnemyUpperLowerIK.triggerEnemyFireKick(enemyId, kickIntensity);
+                        }
+                        if (!enemyId) {
+                            const optMod = TacticalWarfare.WeaponOpticsLaser;
+                            if (optMod && typeof optMod._triggerFireRecoilPulse === 'function') {
+                                const wId = (payload && (payload.weaponId || payload.id)) || this._activeWeaponId;
+                                optMod._triggerFireRecoilPulse(wId === 'AX50' ? 1.35 : 0.75);
+                            }
+
+                            const aiMod = TacticalWarfare.EnemyTacticalAI;
+                            if (aiMod && !this._isFiringRangeMode()) {
+                                const resolvedView = this._resolveSceneAndCamera();
+                                const cam = resolvedView.camera;
+                                const playerMod = TacticalWarfare.PlayerMovement;
+                                const origin = (payload && (payload.origin || payload.position))
+                                    || (playerMod && (playerMod.eyePosition || playerMod.position))
+                                    || (cam && cam.position ? { x: cam.position.x, y: cam.position.y, z: cam.position.z } : null);
+
+                                let dir = payload && (payload.direction || payload.dir);
+                                if (!dir && cam && typeof cam.getWorldDirection === 'function' && global.THREE) {
+                                    const tmp = new global.THREE.Vector3();
+                                    cam.getWorldDirection(tmp);
+                                    dir = { x: tmp.x, y: tmp.y, z: tmp.z };
+                                }
+
+                                const hasExistingOrigin = Boolean(payload && (payload.origin || payload.position));
+                                if (!hasExistingOrigin && origin && typeof aiMod._alertNearbyAgents === 'function') {
+                                    const muzzleMod = GameState && typeof GameState.get === 'function' ? GameState.get('gunsmith.muzzle', '') : '';
+                                    const isSuppressed = Boolean(
+                                        (payload && (payload.suppressed || payload.isSuppressed)) ||
+                                        String(muzzleMod).toLowerCase().indexOf('suppressor') !== -1 ||
+                                        String(muzzleMod).toLowerCase().indexOf('silencer') !== -1
+                                    );
+                                    const aiCfg = aiMod.TACTICAL_AI_CONFIG || null;
+                                    const supRange = (aiCfg && typeof aiCfg.suppressedAudioRange === 'number') ? aiCfg.suppressedAudioRange : 14.0;
+                                    const loudRange = (aiCfg && typeof aiCfg.gunshotAudioRange === 'number') ? aiCfg.gunshotAudioRange : 38.0;
+                                    aiMod._alertNearbyAgents(origin, isSuppressed ? supRange : loudRange, false, isSuppressed ? 1.8 : 0.9);
+                                    if (dir && typeof aiMod._applyBulletSuppression === 'function') {
+                                        aiMod._applyBulletSuppression(origin, dir);
+                                    }
+                                }
+                            }
+                        }
+                    })
+                );
             }
 
-            if (Events.WEAPON_EQUIPPED) {
-                this._unsubscribers.push(EventBus.on(Events.WEAPON_EQUIPPED, (payload) => {
-                    const nextId = (payload && (payload.weaponId || payload.id))
-                        || this._getSelectedWeaponId('M4A1');
-                    this._lastAmmoCount = null;
-                    this._applyActiveWeaponVisibility(nextId);
-                    if (this._getCurrentPhase() === 'lobby') {
-                        this._setLobby3dActive(true, nextId);
-                        this._syncLobbyShowcaseAttachments(true);
-                    }
-                }));
+            const flashEvents = [
+                Events.PLAYER_FLASHED,
+                Events.FLASHBANG_DETONATED,
+                'player:flashed'
+            ].filter(Boolean);
+
+            for (let i = 0; i < flashEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(flashEvents[i], (payload) => {
+                        if (this._isFiringRangeMode()) return;
+                        const intensity = payload && typeof payload.intensity === 'number' ? payload.intensity : 0.85;
+                        const duration = payload && typeof payload.duration === 'number' ? payload.duration : 2.2;
+                        this._triggerFlashbangBlindEffect(intensity, duration);
+                    })
+                );
             }
 
-            if (Events.ATTACHMENT_CHANGED) {
-                this._unsubscribers.push(EventBus.on(Events.ATTACHMENT_CHANGED, () => {
-                    if (this._getCurrentPhase() === 'lobby') {
-                        this._syncLobbyShowcaseAttachments(true);
-                    }
-                }));
+            const radioEvents = Array.from(new Set([
+                Events.TACTICAL_RADIO_CALLOUT,
+                Events.ENEMY_RADIO,
+                'enemy:radio_callout',
+                Events.AI_RADIO_CALLOUT,
+                'ai:radio_callout'
+            ].filter(Boolean)));
+
+            for (let i = 0; i < radioEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(radioEvents[i], (payload) => {
+                        if (!payload) return;
+                        if (payload.enemyId && payload.gesture) {
+                            const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                            const soldier = meshMgr && typeof meshMgr.getSoldier === 'function'
+                                ? meshMgr.getSoldier(payload.enemyId)
+                                : null;
+                            if (soldier) {
+                                soldier.handSignal = payload.gesture;
+                                soldier.handSignalTimer = 1.35;
+                            }
+                        }
+                        if (payload.text && TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.showRadioCallout === 'function') {
+                            TacticalWarfare.UiCombatHud.showRadioCallout(payload);
+                        }
+                    })
+                );
             }
 
-            if (Events.LOADOUT_CHANGED) {
-                this._unsubscribers.push(EventBus.on(Events.LOADOUT_CHANGED, (payload) => {
-                    const nextId = (payload && (payload.weaponId || payload.primaryWeaponId))
-                        || this._getSelectedWeaponId('M4A1');
-                    this._applyActiveWeaponVisibility(nextId);
-                    if (this._getCurrentPhase() === 'lobby') {
-                        this._setLobby3dActive(true, nextId);
-                        this._syncLobbyShowcaseAttachments(true);
-                    }
-                }));
+            const handSignalEvents = Array.from(new Set([
+                Events.TACTICAL_HAND_SIGNAL,
+                'enemy:hand_signal'
+            ].filter(Boolean)));
+
+            for (let i = 0; i < handSignalEvents.length; i = i + 1) {
+                this._unsubscribers.push(
+                    EventBus.on(handSignalEvents[i], (payload) => {
+                        if (!payload || !payload.enemyId || !payload.gesture) return;
+                        const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                        const soldier = meshMgr && typeof meshMgr.getSoldier === 'function'
+                            ? meshMgr.getSoldier(payload.enemyId)
+                            : null;
+                        if (soldier) {
+                            soldier.handSignal = payload.gesture;
+                            soldier.handSignalTimer = typeof payload.duration === 'number' ? payload.duration : 1.35;
+                        }
+                        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+                        if (ikMod && typeof ikMod.triggerHandSignal === 'function') {
+                            ikMod.triggerHandSignal(payload.enemyId, payload.gesture, payload.duration || 1.35);
+                        }
+                    })
+                );
+            }
+
+            if (Events.ENEMY_HIT) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.ENEMY_HIT, (payload) => {
+                        const ikMod = TacticalWarfare.EnemyUpperLowerIK;
+                        if (!ikMod || ikMod.initialized) return;
+                        const id = payload && (payload.enemyId || (payload.enemy && payload.enemy.id));
+                        if (!id) return;
+                        const side = payload && payload.hitDir && typeof payload.hitDir.x === 'number'
+                            ? clamp(payload.hitDir.x, -1.0, 1.0)
+                            : 0.0;
+                        if (typeof ikMod.triggerHitFlinch === 'function') {
+                            const dmg = payload && typeof payload.damage === 'number' ? payload.damage : 25.0;
+                            ikMod.triggerHitFlinch(id, clamp(dmg / 50.0, 0.2, 1.25), side);
+                        } else if (typeof ikMod.triggerEnemyHitFlinch === 'function') {
+                            ikMod.triggerEnemyHitFlinch(id, side);
+                        }
+                    })
+                );
+            }
+
+            if (Events.GAME_OVER) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.GAME_OVER, () => {
+                        if (this._isFiringRangeMode()) {
+                            this._keepRangePlayerSafe();
+                            return;
+                        }
+                        if (TacticalWarfare.UiKillfeedScore && typeof TacticalWarfare.UiKillfeedScore.showBanner === 'function') {
+                            TacticalWarfare.UiKillfeedScore.showBanner('OPERATOR DOWN - MISSION FAILED', 4.0);
+                        }
+                    })
+                );
+            }
+
+            if (Events.WEAPON_EQUIP) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.WEAPON_EQUIP, (payload) => {
+                        const wId = payload && (payload.weaponId || payload.id);
+                        if (wId) {
+                            this._applyActiveWeaponVisibility(wId, { fastDraw: Boolean(payload && payload.fastDraw) });
+                        }
+                    })
+                );
+            }
+
+            if (Events.GUNSMITH_ATTACHMENT_CHANGE) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.GUNSMITH_ATTACHMENT_CHANGE, () => {
+                        if (this._getCurrentPhase() === 'lobby') {
+                            this._syncLobbyShowcaseAttachments(true);
+                        }
+                        if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                            TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
+                        }
+                    })
+                );
             }
 
             if (Events.STATE_CHANGED) {
-                this._unsubscribers.push(EventBus.on(Events.STATE_CHANGED, (payload) => {
-                    if (!payload) return;
-                    if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
-                        this._syncMapForCurrentState(false);
-                        if (this._isFiringRangeMode()) {
-                            this._keepRangePlayerSafe();
-                            clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
-                            clearEnemyIKStates();
-                            this._legBaselineBySoldier.clear();
-                            if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
-                                TacticalWarfare.EnemyTacticalAI.clearAgents();
+                this._unsubscribers.push(
+                    EventBus.on(Events.STATE_CHANGED, (payload) => {
+                        if (!payload || typeof payload.path !== 'string') return;
+                        if (payload.path.indexOf('gunsmith.') === 0) {
+                            if (this._getCurrentPhase() === 'lobby') {
+                                this._syncLobbyShowcaseAttachments(true);
+                            }
+                            if (TacticalWarfare.WeaponOpticsLaser && typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                                TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
+                            }
+                        } else if (payload.path === 'weapon.currentId' || payload.path === 'weapons.activeId') {
+                            if (payload.value && payload.value !== this._activeWeaponId) {
+                                this._applyActiveWeaponVisibility(payload.value);
+                            }
+                        } else if (payload.path === 'world.mapId' || payload.path === 'match.isFiringRange') {
+                            this._syncMapForCurrentState(true);
+                            if (this._isFiringRangeMode()) {
+                                this._keepRangePlayerSafe();
+                            }
+                        } else if (payload.path === 'settings.graphicsQuality') {
+                            const pbrFactory = this._getPbrTextureFactory();
+                            if (pbrFactory && typeof pbrFactory.init === 'function' && typeof payload.value === 'string') {
+                                pbrFactory.init({ quality: payload.value });
+                            }
+                        } else if (payload.path === 'phase') {
+                            const nextPhase = typeof payload.value === 'string' ? payload.value.toLowerCase() : '';
+                            if (nextPhase === 'combat') {
+                                this._setLobby3dActive(false);
+                            } else if (nextPhase === 'lobby') {
+                                this._setLobby3dActive(true, this._getSelectedWeaponId('M4A1'));
                             }
                         }
-                    } else if (
-                        payload.path === 'weapon.currentId' ||
-                        payload.path === 'loadout.primaryWeaponId' ||
-                        payload.path === 'loadout.selectedWeaponId' ||
-                        payload.path === 'lobby.selectedWeaponId'
-                    ) {
-                        const nextId = this._getSelectedWeaponId('M4A1');
-                        this._applyActiveWeaponVisibility(nextId);
-                        if (this._getCurrentPhase() === 'lobby') {
-                            this._setLobby3dActive(true, nextId);
-                            this._syncLobbyShowcaseAttachments(true);
-                        }
-                    } else if (payload.path && payload.path.indexOf('attachments') !== -1) {
-                        if (this._getCurrentPhase() === 'lobby') {
-                            this._syncLobbyShowcaseAttachments(true);
-                        }
-                    } else if (payload.path === 'game.phase' || payload.path === 'match.phase') {
-                        const phase = this._getCurrentPhase();
-                        const inCombat = phase === 'combat';
-                        this._setHandsVisible(inCombat);
-                        this._applyActiveWeaponVisibility(this._activeWeaponId, { hideAll: !inCombat });
-                        this._setLobby3dActive(!inCombat, this._activeWeaponId);
-                    }
-                }));
+                    })
+                );
             }
 
-            if (Events.WEAPON_FIRE) {
-                this._unsubscribers.push(EventBus.on(Events.WEAPON_FIRE, (payload) => {
-                    const activeId = (payload && payload.weaponId) || this._activeWeaponId || 'M4A1';
-                    const entries = this._getWeaponEntries();
-                    for (let i = 0; i < entries.length; i = i + 1) {
-                        const e = entries[i];
-                        if (e.id === activeId && typeof e.mod.onFire === 'function') {
-                            e.mod.onFire(payload);
-                        }
-                    }
-                }));
-            }
-
-            if (Events.WEAPON_RELOAD_START) {
-                this._unsubscribers.push(EventBus.on(Events.WEAPON_RELOAD_START, (payload) => {
-                    const activeId = (payload && payload.weaponId) || this._activeWeaponId || 'M4A1';
-                    const entries = this._getWeaponEntries();
-                    for (let i = 0; i < entries.length; i = i + 1) {
-                        const e = entries[i];
-                        if (e.id === activeId && typeof e.mod.onReload === 'function') {
-                            e.mod.onReload(payload);
-                        }
-                    }
-                }));
-            }
-
-            if (Events.PLAYER_THROW_GRENADE) {
-                this._unsubscribers.push(EventBus.on(Events.PLAYER_THROW_GRENADE, () => {
-                    this._throwGrenade();
-                }));
-            }
-
-            if (Events.EXPLOSIVE_DETONATED) {
-                this._unsubscribers.push(EventBus.on(Events.EXPLOSIVE_DETONATED, (payload) => {
+            const inputActionEvt = Events.INPUT_ACTION || 'input:action';
+            this._unsubscribers.push(
+                EventBus.on(inputActionEvt, (payload) => {
                     if (!payload) return;
-                    const kind = payload.type || payload.grenadeType || payload.kind || '';
-                    if (kind === 'flashbang' || kind === 'stun') {
-                        this._triggerFlashbangBlindEffect(payload.intensity || 1.0, payload.duration || 3.2);
+                    if (payload.action === 'grenade' && payload.value) {
+                        this._throwGrenade();
                     }
-                }));
-            }
-
-            if (Events.MATCH_START) {
-                this._unsubscribers.push(EventBus.on(Events.MATCH_START, (payload) => {
-                    const wave = (payload && payload.wave) || 1;
-                    const isRange = Boolean(payload && payload.isFiringRange);
-                    const mapId = (payload && payload.mapId) || null;
-                    if (this._getCurrentPhase() !== 'combat') {
-                        this.startCombat(wave, { isFiringRange: isRange, mapId: mapId });
-                    }
-                }));
-            }
-
-            if (Events.GAME_RESET) {
-                this._unsubscribers.push(EventBus.on(Events.GAME_RESET, () => {
-                    this._clearGrenades();
-                    this._clearFlashbangBlindEffect();
-                    clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
-                    clearEnemyIKStates();
-                    this._legBaselineBySoldier.clear();
-                    this._syncMapForCurrentState(true);
-                }));
-            }
-
-            if (Events.PLAYER_DAMAGED) {
-                this._unsubscribers.push(EventBus.on(Events.PLAYER_DAMAGED, () => {
-                    if (this._isFiringRangeMode()) {
-                        this._keepRangePlayerSafe();
-                    }
-                }));
-            }
-
-            if (Events.PLAYER_DOWNED) {
-                this._unsubscribers.push(EventBus.on(Events.PLAYER_DOWNED, () => {
-                    if (this._isFiringRangeMode()) {
-                        this._keepRangePlayerSafe();
-                    }
-                }));
-            }
+                })
+            );
         }
 
         _throwGrenade() {
+            if (this.paused || this._grenadeCooldown > 0) return;
             const THREE = global.THREE;
-            const resolved = this._resolveSceneAndCamera();
-            if (!THREE || !resolved.scene || !resolved.camera) return;
+            const resolvedView = this._resolveSceneAndCamera();
+            const scene = resolvedView.scene;
+            const camera = resolvedView.camera;
 
-            if (GameState && typeof GameState.get === 'function') {
-                const count = GameState.get('player.grenades', null);
-                if (typeof count === 'number') {
-                    if (count <= 0) return;
-                    if (typeof GameState.patch === 'function') {
-                        GameState.patch('player', { grenades: count - 1 }, true);
-                    } else if (typeof GameState.set === 'function') {
-                        GameState.set('player.grenades', count - 1, true);
-                    }
-                }
+            if (!THREE || !scene) return;
+            if (!this._grenadeGroup) {
+                this._grenadeGroup = new THREE.Group();
+                this._grenadeGroup.name = 'ThrownGrenadesGroup';
+                scene.add(this._grenadeGroup);
             }
 
-            const cam = resolved.camera;
             const origin = new THREE.Vector3();
-            const dir = new THREE.Vector3();
-            cam.getWorldPosition(origin);
-            cam.getWorldDirection(dir);
-            dir.normalize();
+            const forward = new THREE.Vector3(0, 0, -1);
+
+            if (camera) {
+                camera.updateMatrixWorld(true);
+                camera.getWorldPosition(origin);
+                camera.getWorldDirection(forward);
+            } else if (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) {
+                const p = TacticalWarfare.PlayerMovement.position;
+                origin.set(p.x || 0, (p.y || 0) + 1.5, p.z || 0);
+            } else {
+                origin.set(0, 1.5, 0);
+            }
+
+            forward.normalize();
+            const spawnPos = origin.clone().addScaledVector(forward, 0.75);
+            const velocity = forward.clone().multiplyScalar(16.5);
+            velocity.y += 4.2;
 
             const geo = new THREE.SphereGeometry(0.085, 10, 10);
             const mat = new THREE.MeshStandardMaterial({
-                color: 0x3b4836,
-                roughness: 0.55,
-                metalness: 0.45
+                color: 0x3b4d2b,
+                roughness: 0.45,
+                metalness: 0.55
             });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.copy(origin).addScaledVector(dir, 0.55);
-            mesh.position.y -= 0.12;
-            resolved.scene.add(mesh);
+            mesh.position.copy(spawnPos);
+            mesh.castShadow = true;
+            this._grenadeGroup.add(mesh);
 
-            const speed = 18.5;
-            const vel = new THREE.Vector3(
-                dir.x * speed,
-                dir.y * speed + 3.4,
-                dir.z * speed
-            );
-
-            this._grenadeCounter += 1;
-            this._grenades.push({
-                id: 'grenade_' + this._grenadeCounter,
+            this._grenadeCooldown = 1.2;
+            const fuseTime = 1.8;
+            this._activeGrenades.push({
                 mesh: mesh,
                 geo: geo,
                 mat: mat,
-                pos: mesh.position,
-                vel: vel,
-                fuse: 2.6
+                pos: spawnPos,
+                vel: velocity,
+                fuse: fuseTime
             });
 
-            if (EventBus && Events.AUDIO_PLAY) {
-                EventBus.emit(Events.AUDIO_PLAY, { key: 'grenade_throw', position: { x: origin.x, y: origin.y, z: origin.z } });
+            if (EventBus) {
+                const estFlight = 1.05;
+                const predX = spawnPos.x + velocity.x * estFlight;
+                const predZ = spawnPos.z + velocity.z * estFlight;
+                const predY = this._resolveWalkableGroundY(predX, spawnPos.y, predZ) + 0.1;
+                const predictedLanding = {
+                    x: predX,
+                    y: predY,
+                    z: predZ
+                };
+                const grenadeEvt = Events.GRENADE_THROWN || Events.EXPLOSION_WARNING || 'grenade:thrown';
+                EventBus.emit(grenadeEvt, {
+                    origin: { x: spawnPos.x, y: spawnPos.y, z: spawnPos.z },
+                    position: predictedLanding,
+                    targetPos: predictedLanding,
+                    isEnemyThrowable: false
+                });
             }
         }
 
         _updateGrenades(dt) {
-            if (this._grenades.length === 0) return;
-            const resolved = this._resolveSceneAndCamera();
-            const scene = resolved.scene;
+            if (this._grenadeCooldown > 0) {
+                this._grenadeCooldown = Math.max(0, this._grenadeCooldown - dt);
+            }
+            if (!this._activeGrenades.length) return;
 
-            for (let i = this._grenades.length - 1; i >= 0; i = i - 1) {
-                const g = this._grenades[i];
+            const remaining = [];
+
+            for (let i = 0; i < this._activeGrenades.length; i = i + 1) {
+                const g = this._activeGrenades[i];
                 g.fuse -= dt;
-                g.vel.y -= 9.81 * dt;
+                g.vel.y -= 18.5 * dt;
+                g.pos.x += g.vel.x * dt;
+                g.pos.y += g.vel.y * dt;
+                g.pos.z += g.vel.z * dt;
 
-                const nextX = g.pos.x + g.vel.x * dt;
-                const nextY = g.pos.y + g.vel.y * dt;
-                const nextZ = g.pos.z + g.vel.z * dt;
+                const groundY = this._resolveWalkableGroundY(g.pos.x, g.pos.y, g.pos.z);
+                const floorY = groundY + 0.085;
 
-                const groundY = this._resolveWalkableGroundY(nextX, g.pos.y, nextZ) + 0.085;
-                if (nextY <= groundY) {
-                    g.pos.y = groundY;
-                    g.vel.y = Math.abs(g.vel.y) * 0.36;
+                if (g.pos.y <= floorY) {
+                    g.pos.y = floorY;
+                    g.vel.y = Math.abs(g.vel.y) * 0.35;
                     g.vel.x *= 0.68;
                     g.vel.z *= 0.68;
-                } else {
-                    g.pos.y = nextY;
                 }
-                g.pos.x = nextX;
-                g.pos.z = nextZ;
 
-                g.mesh.rotation.x += 6.0 * dt;
-                g.mesh.rotation.z += 4.5 * dt;
+                if (g.mesh) {
+                    g.mesh.position.copy(g.pos);
+                    g.mesh.rotation.x += 8 * dt;
+                    g.mesh.rotation.z += 6 * dt;
+                }
 
                 if (g.fuse <= 0) {
-                    const detPos = { x: g.pos.x, y: g.pos.y, z: g.pos.z };
-                    if (scene && g.mesh) {
-                        scene.remove(g.mesh);
+                    this._detonateGrenade(g.pos);
+                    if (this._grenadeGroup && g.mesh) {
+                        this._grenadeGroup.remove(g.mesh);
                     }
-                    if (g.geo) g.geo.dispose();
-                    if (g.mat) g.mat.dispose();
-                    this._grenades.splice(i, 1);
-                    this._detonateGrenade(detPos);
+                    if (g.geo && typeof g.geo.dispose === 'function') g.geo.dispose();
+                    if (g.mat && typeof g.mat.dispose === 'function') g.mat.dispose();
+                } else {
+                    remaining.push(g);
                 }
             }
+
+            this._activeGrenades = remaining;
         }
 
         _detonateGrenade(pos) {
-            const radius = 8.5;
-            const maxDamage = 135;
+            const blastRadius = 7.5;
+            const maxDamage = 140;
 
-            if (TacticalWarfare.HitmarkersVfx && typeof TacticalWarfare.HitmarkersVfx.spawnExplosion === 'function') {
-                TacticalWarfare.HitmarkersVfx.spawnExplosion(pos, radius);
+            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
+                TacticalWarfare.VfxParticleEngine.spawnExplosion(pos, blastRadius);
             }
-            if (EventBus && Events.EXPLOSIVE_DETONATED) {
-                EventBus.emit(Events.EXPLOSIVE_DETONATED, {
-                    type: 'frag',
-                    position: pos,
-                    radius: radius,
-                    damage: maxDamage
+
+            if (EventBus && Events.EXPLOSION) {
+                EventBus.emit(Events.EXPLOSION, {
+                    position: { x: pos.x, y: pos.y, z: pos.z },
+                    radius: blastRadius,
+                    damage: maxDamage,
+                    isEnemyThrowable: false
                 });
             }
 
-            if (this._isFiringRangeMode()) {
-                return;
+            if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.triggerActionShake === 'function') {
+                TacticalWarfare.CameraRigShake.triggerActionShake('explosion', 0.85);
+            } else if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.addShake === 'function') {
+                TacticalWarfare.CameraRigShake.addShake(0.45);
             }
 
-            const meshMgr = TacticalWarfare.EnemySoldierMesh;
-            if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
-                const soldiers = meshMgr.getAllSoldiers();
-                for (let i = 0; i < soldiers.length; i = i + 1) {
-                    const s = soldiers[i];
-                    if (!s || !s.alive) continue;
-                    const sPos = this._resolveEntityPos(s);
-                    if (!sPos) continue;
-                    const dist = Math.hypot(sPos.x - pos.x, sPos.y - pos.y, sPos.z - pos.z);
-                    if (dist <= radius) {
-                        const falloff = 1 - (dist / radius);
-                        const dmg = Math.round(maxDamage * Math.max(0.15, falloff));
-                        if (typeof s.applyDamage === 'function') {
-                            s.applyDamage(dmg, { source: 'grenade', hitZone: 'torso', position: pos });
-                        } else if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.damageEnemy === 'function') {
-                            TacticalWarfare.EnemyTacticalAI.damageEnemy(s.id, dmg, { source: 'grenade' });
+            if (this._isFiringRangeMode()) return;
+
+            const aiMod = TacticalWarfare.EnemyTacticalAI;
+            if (!aiMod || !aiMod.initialized) {
+                const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
+                    const soldiers = meshMgr.getAllSoldiers();
+                    for (let i = 0; i < soldiers.length; i = i + 1) {
+                        const s = soldiers[i];
+                        if (!s || !s.alive || !s.position) continue;
+                        const dx = s.position.x - pos.x;
+                        const dy = (s.position.y + 0.85) - pos.y;
+                        const dz = s.position.z - pos.z;
+                        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        if (dist <= blastRadius) {
+                            const falloff = Math.max(0.15, 1 - dist / blastRadius);
+                            const dmg = Math.round(maxDamage * falloff);
+                            const safeDist = Math.max(dist, 0.001);
+                            if (EventBus && Events.ENEMY_HIT) {
+                                EventBus.emit(Events.ENEMY_HIT, {
+                                    enemy: s,
+                                    enemyId: s.id,
+                                    damage: dmg,
+                                    isHeadshot: false,
+                                    hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
+                                    point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
+                                    distance: dist,
+                                    weaponId: 'GRENADE'
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            const expMod = TacticalWarfare.MapExplosivesPickups || TacticalWarfare.MapPropsCovers;
+            if (expMod && typeof expMod.damageBarrel === 'function') {
+                let list = null;
+                if (typeof expMod.getBarrels === 'function') list = expMod.getBarrels();
+                else if (Array.isArray(expMod.barrels)) list = expMod.barrels;
+                if (Array.isArray(list)) {
+                    for (let i = 0; i < list.length; i = i + 1) {
+                        const b = list[i];
+                        if (!b || b.exploded || b.destroyed) continue;
+                        const bPos = b.position || (b.mesh && b.mesh.position);
+                        if (!bPos) continue;
+                        const dx = bPos.x - pos.x;
+                        const dy = bPos.y - pos.y;
+                        const dz = bPos.z - pos.z;
+                        if (Math.sqrt(dx * dx + dy * dy + dz * dz) <= blastRadius) {
+                            expMod.damageBarrel(b, maxDamage);
                         }
                     }
                 }
@@ -2542,15 +2841,16 @@
         }
 
         _clearGrenades() {
-            const resolved = this._resolveSceneAndCamera();
-            const scene = resolved.scene;
-            for (let i = 0; i < this._grenades.length; i = i + 1) {
-                const g = this._grenades[i];
-                if (scene && g.mesh) scene.remove(g.mesh);
-                if (g.geo) g.geo.dispose();
-                if (g.mat) g.mat.dispose();
+            for (let i = 0; i < this._activeGrenades.length; i = i + 1) {
+                const g = this._activeGrenades[i];
+                if (this._grenadeGroup && g.mesh) {
+                    this._grenadeGroup.remove(g.mesh);
+                }
+                if (g.geo && typeof g.geo.dispose === 'function') g.geo.dispose();
+                if (g.mat && typeof g.mat.dispose === 'function') g.mat.dispose();
             }
-            this._grenades.length = 0;
+            this._activeGrenades = [];
+            this._grenadeCooldown = 0;
         }
 
         startCombat(waveNumber, opts) {
@@ -2606,12 +2906,17 @@
                 : null;
 
             if (TacticalWarfare.PlayerMovement) {
+                const safeSpawn = preferredSpawn ? {
+                    x: preferredSpawn.x,
+                    y: this._resolveWalkableGroundY(preferredSpawn.x, preferredSpawn.y || 0, preferredSpawn.z),
+                    z: preferredSpawn.z
+                } : null;
                 if (typeof TacticalWarfare.PlayerMovement.resetToSpawn === 'function') {
-                    TacticalWarfare.PlayerMovement.resetToSpawn(preferredSpawn);
-                } else if (preferredSpawn && TacticalWarfare.PlayerMovement.position) {
-                    TacticalWarfare.PlayerMovement.position.x = preferredSpawn.x;
-                    TacticalWarfare.PlayerMovement.position.y = preferredSpawn.y;
-                    TacticalWarfare.PlayerMovement.position.z = preferredSpawn.z;
+                    TacticalWarfare.PlayerMovement.resetToSpawn(safeSpawn);
+                } else if (safeSpawn && TacticalWarfare.PlayerMovement.position) {
+                    TacticalWarfare.PlayerMovement.position.x = safeSpawn.x;
+                    TacticalWarfare.PlayerMovement.position.y = safeSpawn.y;
+                    TacticalWarfare.PlayerMovement.position.z = safeSpawn.z;
                 }
             }
 
@@ -2645,7 +2950,7 @@
             } else if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.startMatch === 'function') {
                 clearEnemyIKStates();
                 this._legBaselineBySoldier.clear();
-                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || preferredSpawn || { x: 0, y: 0, z: 108 };
+                const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || preferredSpawn || { x: 0, y: 0, z: 36 };
                 const randomSpawns = this._sampleRandomWarzoneSpawns(24, playerPos);
                 if (typeof TacticalWarfare.GameModeManager.setSpawnPoints === 'function') {
                     TacticalWarfare.GameModeManager.setSpawnPoints(randomSpawns);
@@ -2672,109 +2977,120 @@
                 TacticalWarfare.UiHudCustomizer.setEditMode(false);
             }
 
-            if (TacticalWarfare.WeaponOptics && typeof TacticalWarfare.WeaponOptics.reset === 'function') {
-                TacticalWarfare.WeaponOptics.reset();
+            if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('match', { isFiringRange: false }, true);
+                GameState.patch('weapons', { isAiming: false, isReloading: false, reloadProgress: 0 }, true);
+                GameState.patch('weapon', { isReloading: false, reloadProgress: 0 }, true);
             }
-
-            if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil._resetRuntimeFlags === 'function') {
-                TacticalWarfare.BallisticsRecoil._resetRuntimeFlags();
-            }
-
+            this._isAiming = false;
+            this._setGamePhase('lobby');
             this._clearGrenades();
             this._clearFlashbangBlindEffect();
+            this._setHandsVisible(false);
+
             clearSoldierManager(TacticalWarfare.EnemySoldierMesh);
             clearEnemyIKStates();
             this._legBaselineBySoldier.clear();
-
             if (TacticalWarfare.EnemyTacticalAI && typeof TacticalWarfare.EnemyTacticalAI.clearAgents === 'function') {
                 TacticalWarfare.EnemyTacticalAI.clearAgents();
             }
 
-            if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.stopMatch === 'function') {
-                TacticalWarfare.GameModeManager.stopMatch();
+            const entries = this._getWeaponEntries();
+            for (let i = 0; i < entries.length; i = i + 1) {
+                const entry = entries[i];
+                if (typeof entry.mod.setAiming === 'function') {
+                    entry.mod.setAiming(false);
+                }
+                if (typeof entry.mod.setVisible === 'function') {
+                    entry.mod.setVisible(false);
+                }
             }
 
-            if (GameState && typeof GameState.patch === 'function') {
-                GameState.patch('match', { isFiringRange: false }, true);
-                GameState.patch('world', { mapId: DEFAULT_WARZONE_MAP_ID }, true);
+            if (TacticalWarfare.WeaponOpticsLaser) {
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setAiming === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setAiming(false);
+                }
+                if (typeof TacticalWarfare.WeaponOpticsLaser.setWeapon === 'function') {
+                    TacticalWarfare.WeaponOpticsLaser.setWeapon(this._activeWeaponId);
+                }
+                if (TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl) {
+                    TacticalWarfare.WeaponOpticsLaser._scopeOverlayEl.style.display = 'none';
+                }
             }
 
-            this._syncMapForCurrentState(false);
+            const resolvedView = this._resolveSceneAndCamera();
+            if (resolvedView.camera && typeof resolvedView.camera.fov === 'number' && this._baseFov !== null) {
+                resolvedView.camera.fov = this._baseFov;
+                if (typeof resolvedView.camera.updateProjectionMatrix === 'function') {
+                    resolvedView.camera.updateProjectionMatrix();
+                }
+            }
 
             const inputCtrl = this._getInputController();
             if (inputCtrl) {
-                if (typeof inputCtrl.exitPointerLock === 'function') {
-                    inputCtrl.exitPointerLock();
-                } else if (typeof document !== 'undefined' && document.pointerLockElement && document.exitPointerLock) {
-                    document.exitPointerLock();
-                }
-                if (typeof inputCtrl.setTouchUIVisible === 'function') {
-                    inputCtrl.setTouchUIVisible(false);
+                if (typeof inputCtrl.clearAdsToggle === 'function') {
+                    inputCtrl.clearAdsToggle();
                 }
                 if (typeof inputCtrl.setEnabled === 'function') {
                     inputCtrl.setEnabled(false);
                 } else {
                     inputCtrl.enabled = false;
                 }
+                if (typeof inputCtrl.setTouchUIVisible === 'function') {
+                    inputCtrl.setTouchUIVisible(false);
+                }
             }
 
-            const selectedId = this._getSelectedWeaponId('M4A1');
-            this._setGamePhase('lobby');
-            this.paused = false;
-            this._setHandsVisible(false);
-            this._applyActiveWeaponVisibility(selectedId, { hideAll: true });
-            this._setLobby3dActive(true, selectedId);
-            this._syncLobbyShowcaseAttachments(true);
-
+            if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.resetMatch === 'function') {
+                TacticalWarfare.GameModeManager.resetMatch('lobby', true);
+            }
             if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.setVisible === 'function') {
                 TacticalWarfare.UiCombatHud.setVisible(false);
             }
+            this._setLobby3dActive(true, this._getSelectedWeaponId('M4A1'));
         }
 
         startLoop() {
-            if (this.running) return this;
-            if (!this.initialized) {
-                this.init();
-            }
+            if (this.running) return;
             this.running = true;
-            this._lastTimeMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            this.paused = false;
+            this._lastTimeMs = typeof global.performance !== 'undefined' && typeof global.performance.now === 'function'
+                ? global.performance.now()
+                : Date.now();
 
             const tick = (nowMs) => {
                 if (!this.running) return;
-                const currentMs = typeof nowMs === 'number'
-                    ? nowMs
-                    : (typeof performance !== 'undefined' ? performance.now() : Date.now());
-                const rawDt = (currentMs - this._lastTimeMs) * 0.001;
-                this._lastTimeMs = currentMs;
-                const dt = clamp(rawDt > 0 ? rawDt : (1 / 60), 1 / 240, 0.05);
+                this._rafId = global.requestAnimationFrame(tick);
 
-                this.step(dt);
+                try {
+                    const currentMs = typeof nowMs === 'number' && !Number.isNaN(nowMs)
+                        ? nowMs
+                        : (typeof global.performance !== 'undefined' && typeof global.performance.now === 'function'
+                            ? global.performance.now()
+                            : Date.now());
+                    const rawDt = (currentMs - this._lastTimeMs) * 0.001;
+                    this._lastTimeMs = currentMs;
+                    const dt = clamp(rawDt > 0 ? rawDt : 0.016, 0.0001, 0.1);
 
-                if (typeof requestAnimationFrame === 'function') {
-                    this._rafId = requestAnimationFrame(tick);
-                } else {
-                    this._rafId = setTimeout(() => tick(Date.now()), 16);
+                    if (!this.paused) {
+                        this.step(dt);
+                    }
+                } catch (err) {
+                    if (global.console && typeof global.console.error === 'function') {
+                        global.console.error('[MainBootstrap] loop error:', err);
+                    }
                 }
             };
 
-            if (typeof requestAnimationFrame === 'function') {
-                this._rafId = requestAnimationFrame(tick);
-            } else {
-                this._rafId = setTimeout(() => tick(Date.now()), 16);
-            }
-            return this;
+            this._rafId = global.requestAnimationFrame(tick);
         }
 
         stopLoop() {
             this.running = false;
-            if (this._rafId !== null) {
-                if (typeof cancelAnimationFrame === 'function') {
-                    cancelAnimationFrame(this._rafId);
-                } else {
-                    clearTimeout(this._rafId);
-                }
-                this._rafId = null;
+            if (this._rafId !== null && typeof global.cancelAnimationFrame === 'function') {
+                global.cancelAnimationFrame(this._rafId);
             }
+            this._rafId = null;
         }
 
         setPaused(paused) {
@@ -2782,184 +3098,292 @@
         }
 
         step(deltaTime) {
-            const dt = clamp(typeof deltaTime === 'number' && !Number.isNaN(deltaTime) ? deltaTime : (1 / 60), 1 / 240, 0.05);
-            this._elapsedTime += dt;
-            this._frameCount += 1;
-
+            const dt = clamp(typeof deltaTime === 'number' ? deltaTime : 0.016, 0.0001, 0.1);
             const phase = this._getCurrentPhase();
-            const isCombat = phase === 'combat';
             const isFiringRange = this._isFiringRangeMode();
 
-            if (isFiringRange) {
-                this._keepRangePlayerSafe();
-            }
-
-            const desiredId = this._getSelectedWeaponId('M4A1');
-            if (desiredId !== this._activeWeaponId) {
-                this._applyActiveWeaponVisibility(desiredId, { hideAll: !isCombat });
-                if (!isCombat) {
-                    this._setLobby3dActive(true, desiredId);
-                    this._syncLobbyShowcaseAttachments(true);
-                }
-            }
-
-            if (this._handsVisible !== isCombat) {
-                this._setHandsVisible(isCombat);
-                this._applyActiveWeaponVisibility(this._activeWeaponId, { hideAll: !isCombat });
-            }
-
-            const inputCtrl = this._getInputController();
-            const inputState = (inputCtrl && typeof inputCtrl.update === 'function')
-                ? inputCtrl.update(dt)
-                : ((inputCtrl && inputCtrl.state) || {});
-
-            if (this.paused || !isCombat) {
-                if (!isCombat) {
-                    this._setLobby3dActive(true);
-                    if (TacticalWarfare.UiLobby3d && typeof TacticalWarfare.UiLobby3d.update === 'function') {
-                        TacticalWarfare.UiLobby3d.update(dt, this._elapsedTime);
-                    }
-                }
-                const atmosIdle = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
-                if (atmosIdle && typeof atmosIdle.update === 'function') {
-                    atmosIdle.update(dt, null);
-                }
-                if (TacticalWarfare.RendererCore && typeof TacticalWarfare.RendererCore.render === 'function') {
-                    TacticalWarfare.RendererCore.render(dt);
-                }
-                return;
-            }
-
-            let moveRes = null;
-            if (TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.update === 'function') {
-                moveRes = TacticalWarfare.PlayerMovement.update(dt, inputState);
-            }
-
-            const pm = TacticalWarfare.PlayerMovement;
-            const playerPos = (moveRes && moveRes.position) || (pm && pm.position) || { x: 0, y: 0, z: 0 };
-            const playerVel = (pm && pm.velocity) || { x: 0, y: 0, z: 0 };
-            const playerSpeed = Math.hypot(playerVel.x || 0, playerVel.z || 0);
-            const isMoving = playerSpeed > 0.12;
-            const isCrouching = Boolean((moveRes && moveRes.isCrouching) || (pm && pm.isCrouching));
-            const isSprinting = Boolean(
-                ((moveRes && moveRes.isSprinting) || (pm && pm.isSprinting) || (inputState && inputState.sprint))
-                && isMoving && !isCrouching
-            );
-            const isAiming = Boolean(inputState && (inputState.aim || inputState.ads || inputState.rightMouse));
-
-            this._syncPlayerMovementState(moveRes, isSprinting, null, dt);
-
-            const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
-            if (atmosMod && typeof atmosMod.update === 'function') {
-                atmosMod.update(dt, playerPos);
-            }
-
-            if (TacticalWarfare.MapTerrainGround && typeof TacticalWarfare.MapTerrainGround.update === 'function') {
-                TacticalWarfare.MapTerrainGround.update(dt, playerPos);
-            }
-            if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.update === 'function') {
-                TacticalWarfare.MapBuildings.update(dt, playerPos);
-            }
-            if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.update === 'function') {
-                TacticalWarfare.MapPropsCovers.update(dt, playerPos);
-            }
-            if (TacticalWarfare.MapExplosivesPickups && typeof TacticalWarfare.MapExplosivesPickups.update === 'function') {
-                TacticalWarfare.MapExplosivesPickups.update(dt, playerPos);
-            }
-
-            if (TacticalWarfare.WeaponOptics && typeof TacticalWarfare.WeaponOptics.update === 'function') {
-                TacticalWarfare.WeaponOptics.update(dt, {
-                    isAiming: isAiming,
-                    weaponId: this._activeWeaponId,
-                    isSprinting: isSprinting
-                });
-            }
-
-            if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.update === 'function') {
-                TacticalWarfare.BallisticsRecoil.update(dt, {
-                    input: inputState,
-                    isAiming: isAiming,
-                    isSprinting: isSprinting,
-                    isCrouching: isCrouching,
-                    isMoving: isMoving,
-                    playerPosition: playerPos
-                });
-            }
-
-            this._checkWarzoneQuickSwitchToX16();
-
-            const scopeActive = isSniperScopeActive(TacticalWarfare.WeaponOptics, this._activeWeaponId, isAiming);
-            if (this._handsController && this._handsController.rootGroup) {
-                this._handsController.rootGroup.visible = this._handsVisible && !scopeActive;
-            }
-
-            if (this._handsController && typeof this._handsController.update === 'function') {
-                this._handsController.update(dt, {
-                    isMoving: isMoving,
-                    isSprinting: isSprinting,
-                    isAiming: isAiming,
-                    isCrouching: isCrouching,
-                    moveSpeed: playerSpeed,
-                    weaponId: this._activeWeaponId
-                });
-            }
-
-            if (TacticalWarfare.WeaponAnimations && typeof TacticalWarfare.WeaponAnimations.update === 'function') {
-                TacticalWarfare.WeaponAnimations.update(dt, {
-                    isMoving: isMoving,
-                    isSprinting: isSprinting,
-                    isAiming: isAiming,
-                    isCrouching: isCrouching,
-                    moveSpeed: playerSpeed,
-                    weaponId: this._activeWeaponId
-                });
-            }
-
-            const weaponEntries = this._getWeaponEntries();
-            for (let i = 0; i < weaponEntries.length; i = i + 1) {
-                const entry = weaponEntries[i];
-                if (typeof entry.mod.update === 'function') {
-                    entry.mod.update(dt, {
-                        isActive: entry.id === this._activeWeaponId,
-                        isAiming: isAiming,
-                        isSprinting: isSprinting,
-                        isMoving: isMoving
-                    });
-                }
-            }
-
-            this._updateGrenades(dt);
             this._updateFlashbangBlindEffect(dt);
 
-            const playerCtx = {
-                position: playerPos,
-                velocity: playerVel,
-                isCrouching: isCrouching,
-                isSprinting: isSprinting,
-                isFiringRange: isFiringRange
-            };
+            if (TacticalWarfare.UiHudCustomizer && typeof TacticalWarfare.UiHudCustomizer.applyElementLayouts === 'function') {
+                TacticalWarfare.UiHudCustomizer.applyElementLayouts();
+            }
 
-            if (!isFiringRange) {
-                this._updateEnemySimulation(dt, playerCtx, moveRes);
-                this._updateEnemyUpperLowerIK(dt, playerCtx);
+            const isLobbyActive = phase === 'lobby' &&
+                !isFiringRange &&
+                TacticalWarfare.UiLobby3d &&
+                typeof TacticalWarfare.UiLobby3d.isActive === 'function' &&
+                TacticalWarfare.UiLobby3d.isActive();
+
+            if (isLobbyActive) {
+                this._setHandsVisible(false);
+                const selectedId = this._getSelectedWeaponId('M4A1');
+                if (selectedId !== this._activeWeaponId) {
+                    this._activeWeaponId = selectedId;
+                    if (typeof TacticalWarfare.UiLobby3d.setShowcaseWeapon === 'function') {
+                        TacticalWarfare.UiLobby3d.setShowcaseWeapon(selectedId);
+                    }
+                }
+                this._syncLobbyShowcaseAttachments(false);
+                TacticalWarfare.UiLobby3d.update(dt);
             } else {
-                this._resolveCharacterEntityCollisions(moveRes);
+                this._setLobby3dActive(false);
+                this._syncMapForCurrentState(false);
+                const inputCtrl = this._getInputController();
+
+                if (phase === 'combat' && inputCtrl && typeof inputCtrl.consumeActionPress === 'function' && inputCtrl.consumeActionPress('grenade')) {
+                    this._throwGrenade();
+                }
+
+                if (isFiringRange) {
+                    this._keepRangePlayerSafe();
+                } else {
+                    this._checkWarzoneQuickSwitchToX16();
+                }
+
+                let isAiming = Boolean(GameState && typeof GameState.get === 'function' && GameState.get('weapons.isAiming', false));
+                if (inputCtrl && typeof inputCtrl.isActionActive === 'function') {
+                    isAiming = Boolean(inputCtrl.isActionActive('ads'));
+                } else if (inputCtrl && inputCtrl.actions && typeof inputCtrl.actions.ads === 'boolean') {
+                    isAiming = inputCtrl.actions.ads;
+                }
+                this._isAiming = isAiming;
+
+                if (GameState && typeof GameState.patch === 'function') {
+                    GameState.patch('weapons', { isAiming: isAiming }, true);
+                }
+
+                const currentWeaponId = (TacticalWarfare.BallisticsRecoil && TacticalWarfare.BallisticsRecoil.activeWeaponId)
+                    || this._getSelectedWeaponId(this._activeWeaponId || 'M4A1');
+                if (currentWeaponId !== this._activeWeaponId) {
+                    this._applyActiveWeaponVisibility(currentWeaponId);
+                }
+
+                const moveRes = TacticalWarfare.PlayerMovement && typeof TacticalWarfare.PlayerMovement.update === 'function'
+                    ? TacticalWarfare.PlayerMovement.update(dt)
+                    : null;
+
+                if (phase === 'combat' && TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) {
+                    const pPos = TacticalWarfare.PlayerMovement.position;
+                    const floorY = this._resolveWalkableGroundY(pPos.x, pPos.y, pPos.z);
+                    if (typeof floorY === 'number' && !Number.isNaN(floorY) && pPos.y < floorY - 0.35) {
+                        pPos.y = floorY;
+                        if (TacticalWarfare.PlayerMovement.velocity && TacticalWarfare.PlayerMovement.velocity.y < 0) {
+                            TacticalWarfare.PlayerMovement.velocity.y = 0;
+                        }
+                    }
+                }
+
+                if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.syncMovementActionShakes === 'function') {
+                    TacticalWarfare.CameraRigShake.syncMovementActionShakes(moveRes);
+                }
+
+                const opticsMod = TacticalWarfare.WeaponOpticsLaser || null;
+                const opticsHandlesFov = Boolean(opticsMod && opticsMod.initialized && typeof opticsMod.update === 'function');
+                const sniperScopeZoomActive = isSniperScopeActive(opticsMod, currentWeaponId, isAiming);
+
+                const resolvedView = this._resolveSceneAndCamera();
+                const camera = resolvedView.camera;
+                if (camera && typeof camera.fov === 'number' && !opticsHandlesFov && !sniperScopeZoomActive) {
+                    if (this._baseFov === null) {
+                        this._baseFov = camera.fov;
+                    }
+                    const targetFov = isAiming ? this._baseFov * 0.72 : this._baseFov;
+                    const nextFov = lerp(camera.fov, targetFov, 1 - Math.exp(-16 * dt));
+                    if (Math.abs(nextFov - camera.fov) > 0.01) {
+                        camera.fov = nextFov;
+                        if (typeof camera.updateProjectionMatrix === 'function') {
+                            camera.updateProjectionMatrix();
+                        }
+                    }
+                }
+
+                if (TacticalWarfare.FpReloadInspect && typeof TacticalWarfare.FpReloadInspect.update === 'function') {
+                    TacticalWarfare.FpReloadInspect.update(dt);
+                }
+
+                const inspectReloading = Boolean(
+                    TacticalWarfare.FpReloadInspect &&
+                    (TacticalWarfare.FpReloadInspect.isReloading || TacticalWarfare.FpReloadInspect.active)
+                );
+                const stateReloading = Boolean(
+                    GameState && typeof GameState.get === 'function' && (GameState.get('weapons.isReloading', false) || GameState.get('isReloading', false))
+                );
+                const isReloading = Boolean(inspectReloading || stateReloading);
+
+                if (GameState && typeof GameState.patch === 'function') {
+                    const patchObj = { isReloading: isReloading };
+                    if (inspectReloading && typeof TacticalWarfare.FpReloadInspect.progress === 'number') {
+                        patchObj.reloadProgress = clamp(TacticalWarfare.FpReloadInspect.progress, 0, 1);
+                    } else if (!isReloading) {
+                        patchObj.reloadProgress = 0;
+                    }
+                    GameState.patch('weapons', patchObj, true);
+                }
+
+                const rawSprint = Boolean(
+                    (inputCtrl && typeof inputCtrl.isActionActive === 'function' && inputCtrl.isActionActive('sprint')) ||
+                    (moveRes && moveRes.isSprinting)
+                );
+
+                const bobArg = moveRes && moveRes.bobOffset ? moveRes.bobOffset : null;
+                const syncedMove = this._syncPlayerMovementState(moveRes, rawSprint, bobArg, dt);
+
+                if (TacticalWarfare.WeaponController && typeof TacticalWarfare.WeaponController.update === 'function') {
+                    TacticalWarfare.WeaponController.update(dt, moveRes);
+                }
+
+                const weaponEntries = this._getWeaponEntries();
+                for (let i = 0; i < weaponEntries.length; i = i + 1) {
+                    const entry = weaponEntries[i];
+                    if (typeof entry.mod.setAiming === 'function') {
+                        entry.mod.setAiming(isAiming);
+                    }
+                    if (typeof entry.mod.setSprinting === 'function') {
+                        entry.mod.setSprinting(syncedMove.isSprinting);
+                    }
+                    if (typeof entry.mod.setReloading === 'function') {
+                        entry.mod.setReloading(isReloading);
+                    }
+                    if (entry.id === currentWeaponId && typeof entry.mod.update === 'function') {
+                        entry.mod.update(dt, bobArg);
+                        if (entry.mod.rootGroup && typeof entry.mod.rootGroup.updateMatrixWorld === 'function') {
+                            entry.mod.rootGroup.updateMatrixWorld(true);
+                        }
+                    }
+                }
+
+                if (TacticalWarfare.BallisticsRecoil && typeof TacticalWarfare.BallisticsRecoil.update === 'function') {
+                    const isMoving = Boolean(syncedMove.speedRatio > 0.08);
+                    TacticalWarfare.BallisticsRecoil.update(dt, isAiming, isMoving);
+                }
+
+                if (opticsMod && typeof opticsMod.update === 'function') {
+                    const eyePos = (moveRes && moveRes.eyePosition)
+                        || (camera && camera.position)
+                        || { x: 0, y: 1.68, z: 0 };
+                    let viewDir = { x: 0, y: 0, z: -1 };
+                    if (camera && typeof camera.getWorldDirection === 'function' && global.THREE) {
+                        const tmpDir = new global.THREE.Vector3();
+                        camera.getWorldDirection(tmpDir);
+                        viewDir = { x: tmpDir.x, y: tmpDir.y, z: tmpDir.z };
+                    }
+                    if (typeof opticsMod.setWeapon === 'function' && opticsMod.activeWeaponId !== currentWeaponId) {
+                        opticsMod.setWeapon(currentWeaponId);
+                    }
+                    if (typeof opticsMod.setAiming === 'function') {
+                        opticsMod.setAiming(isAiming);
+                    }
+                    opticsMod.update(dt, eyePos, viewDir);
+                }
+
+                const handsCtrl = this._ensureHandsController(resolvedView.scene, camera, resolvedView.weaponCamera);
+                if (handsCtrl) {
+                    this._setHandsVisible(true);
+                    if (typeof handsCtrl.setActiveWeapon === 'function') {
+                        handsCtrl.setActiveWeapon(currentWeaponId);
+                    }
+                    const handsCtx = {
+                        parentGroup: resolvedView.weaponCamera || camera || resolvedView.scene,
+                        weaponCamera: resolvedView.weaponCamera,
+                        bobOffset: bobArg,
+                        speedRatio: syncedMove.speedRatio,
+                        spearThrust: syncedMove.spearThrust,
+                        isAiming: isAiming,
+                        isSprinting: syncedMove.isSprinting,
+                        isCrouching: syncedMove.isCrouching,
+                        isProne: syncedMove.isProne,
+                        isSliding: syncedMove.isSliding,
+                        isDiving: syncedMove.isDiving,
+                        isReloading: isReloading,
+                        weaponId: currentWeaponId
+                    };
+                    if (typeof handsCtrl.update === 'function') {
+                        handsCtrl.update(dt, handsCtx);
+                    } else if (typeof TacticalWarfare.updateTacticalHandsController === 'function') {
+                        TacticalWarfare.updateTacticalHandsController(dt, handsCtx, camera);
+                    }
+                }
+
+                this._updateGrenades(dt);
+
+                const playerAlive = GameState && typeof GameState.get === 'function'
+                    ? !Boolean(GameState.get('player.isDead', false)) && Boolean(GameState.get('player.alive', true))
+                    : true;
+
+                const pPos = moveRes ? moveRes.position : { x: 0, y: 0, z: 36 };
+                const playerInTunnel = !isFiringRange && pPos
+                    ? this._isEntityInTunnel(pPos.x, pPos.y, pPos.z)
+                    : false;
+
+                if (GameState && typeof GameState.patch === 'function') {
+                    GameState.patch('player', { inTunnel: playerInTunnel }, true);
+                }
+
+                const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere;
+                const isLowLightEnv = Boolean(
+                    playerInTunnel ||
+                    (GameState && typeof GameState.get === 'function' && (GameState.get('player.inShadow', false) || GameState.get('world.isNight', false))) ||
+                    (atmosMod && (atmosMod.isNight || atmosMod.mode === 'night' || atmosMod.preset === 'night'))
+                );
+
+                const playerCtx = {
+                    position: pPos,
+                    eyePosition: moveRes ? moveRes.eyePosition : { x: 0, y: 1.68, z: 36 },
+                    velocity: moveRes && moveRes.velocity ? moveRes.velocity : null,
+                    isMoving: syncedMove.isMoving,
+                    isSprinting: syncedMove.isSprinting,
+                    isCrouching: syncedMove.isCrouching || syncedMove.isProne,
+                    isProne: syncedMove.isProne,
+                    isSliding: syncedMove.isSliding,
+                    isDiving: syncedMove.isDiving,
+                    isAiming: isAiming,
+                    isAds: isAiming,
+                    isFlashed: this._flashbangTimer > 0,
+                    inTunnel: playerInTunnel,
+                    inShadow: isLowLightEnv,
+                    lowLight: isLowLightEnv,
+                    alive: playerAlive
+                };
+
+                if (!isFiringRange) {
+                    this._updateEnemySimulation(dt, playerCtx, moveRes);
+
+                    if (TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
+                        TacticalWarfare.GameModeManager.update(dt, playerCtx);
+                    }
+                }
+
+                if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.update === 'function') {
+                    TacticalWarfare.AudioFoleyEnv.update(dt, moveRes);
+                }
+
+                if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.update === 'function') {
+                    TacticalWarfare.CameraRigShake.update(dt);
+                }
             }
 
             if (TacticalWarfare.RagdollPhysics && typeof TacticalWarfare.RagdollPhysics.update === 'function') {
                 TacticalWarfare.RagdollPhysics.update(dt);
             }
 
-            if (TacticalWarfare.DecalsBulletHoles && typeof TacticalWarfare.DecalsBulletHoles.update === 'function') {
-                TacticalWarfare.DecalsBulletHoles.update(dt);
+            if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.update === 'function') {
+                TacticalWarfare.VfxParticleEngine.update(dt);
             }
 
-            if (TacticalWarfare.HitmarkersVfx && typeof TacticalWarfare.HitmarkersVfx.update === 'function') {
-                TacticalWarfare.HitmarkersVfx.update(dt);
+            if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.update === 'function') {
+                TacticalWarfare.MapPropsCovers.update(dt);
             }
 
-            if (!isFiringRange && TacticalWarfare.GameModeManager && typeof TacticalWarfare.GameModeManager.update === 'function') {
-                TacticalWarfare.GameModeManager.update(dt, playerCtx);
+            if (TacticalWarfare.MapExplosivesPickups && typeof TacticalWarfare.MapExplosivesPickups.update === 'function') {
+                const pPos = TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position
+                    ? TacticalWarfare.PlayerMovement.position
+                    : null;
+                TacticalWarfare.MapExplosivesPickups.update(dt, pPos);
+            }
+
+            const activeAtmos = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere;
+            if (activeAtmos && typeof activeAtmos.update === 'function') {
+                activeAtmos.update(dt);
             }
 
             if (TacticalWarfare.UiCombatHud && typeof TacticalWarfare.UiCombatHud.update === 'function') {
@@ -2970,52 +3394,43 @@
                 TacticalWarfare.UiKillfeedScore.update(dt);
             }
 
-            if (TacticalWarfare.AudioFoley && typeof TacticalWarfare.AudioFoley.update === 'function') {
-                TacticalWarfare.AudioFoley.update(dt, playerCtx);
-            }
-
             if (TacticalWarfare.RendererCore && typeof TacticalWarfare.RendererCore.render === 'function') {
-                TacticalWarfare.RendererCore.render(dt);
+                TacticalWarfare.RendererCore.render();
             }
         }
 
         dispose() {
             this.stopLoop();
-            this._clearEventSubscriptions();
             this._clearGrenades();
             this._clearFlashbangBlindEffect();
             if (this._flashbangOverlayEl && this._flashbangOverlayEl.parentNode) {
                 this._flashbangOverlayEl.parentNode.removeChild(this._flashbangOverlayEl);
-                this._flashbangOverlayEl = null;
             }
-            this._legBaselineBySoldier.clear();
+            this._flashbangOverlayEl = null;
+            if (typeof TacticalWarfare.disposeTacticalHandsController === 'function') {
+                TacticalWarfare.disposeTacticalHandsController();
+            }
+            const pbrFactory = this._getPbrTextureFactory();
+            if (pbrFactory && typeof pbrFactory.dispose === 'function') {
+                pbrFactory.dispose();
+            }
+            this._clearEventSubscriptions();
+            this.scene = null;
             this.initialized = false;
         }
     }
 
-    const mainBootstrap = new MainBootstrap();
-    TacticalWarfare.MainBootstrap = mainBootstrap;
-    TacticalWarfare.MainBootstrapClass = MainBootstrap;
+    const mainBootstrapInstance = new MainBootstrap();
 
-    if (typeof TacticalWarfare.registerModule === 'function') {
-        TacticalWarfare.registerModule('37_main_bootstrap', mainBootstrap);
-    }
+    const moduleExport = {
+        MainBootstrapClass: MainBootstrap,
+        instance: mainBootstrapInstance,
+        DEFAULT_WARZONE_MAP_ID: DEFAULT_WARZONE_MAP_ID,
+        PROCEDURAL_BATTLEFIELD_MAP_ID: PROCEDURAL_BATTLEFIELD_MAP_ID,
+        LEGACY_WARZONE_MAP_ID: LEGACY_WARZONE_MAP_ID,
+        WARZONE_WORLD_SIZE: WARZONE_WORLD_SIZE
+    };
 
-    if (typeof window !== 'undefined') {
-        const autoBoot = () => {
-            if (window.TACTICAL_WARFARE_NO_AUTOBOOT) return;
-            if (!mainBootstrap.initialized) {
-                mainBootstrap.init();
-            }
-            if (!mainBootstrap.running) {
-                mainBootstrap.startLoop();
-            }
-        };
-
-        if (typeof document !== 'undefined' && document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', autoBoot, { once: true });
-        } else {
-            setTimeout(autoBoot, 0);
-        }
-    }
-})(typeof window !== 'undefined' ? window : globalThis);
+    TacticalWarfare.MainBootstrap = mainBootstrapInstance;
+    TacticalWarfare.registerModule('37_main_bootstrap', moduleExport);
+})(window);
