@@ -4,10 +4,13 @@
  * 主啟動引導與全系統幀循環協調器（Main Bootstrap & Runtime Coordinator）
  * ============================================================================
  * 職責：
- * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞、09 五張原創緊湊戰術地圖與 10 建築系統
- * 2. 完整對接 09_map_terrain_ground.js 五張戰術地圖（firing_range / zero_degree_server_vault / pier_24_rain_terminal / midnight_broadcast_studio / outpost_lone_wolf）與原點對齊（0 ~ width / depth）網格座標系
- * 3. 對接 09 多層樓板高度（getSurfaceHeightAt）、10×10 網格分區（getDistrictAt / getBlockInfoAt）與 10 可行走表面高度查詢
- * 4. 提供各圖戰術分區出生點採樣（getEnemySpawnCandidates / getPlayBounds）與 AABB 避障驗證，協調 AI、IK 與主循環
+ * 1. 依序初始化渲染核心、07 程序化 PBR 材質工廠、光影霧效、物理碰撞、09 五張原創緊湊戰術地圖與 10 五圖建築結構系統
+ * 2. 完整對接 09_map_terrain_ground.js 與 10_map_buildings.js 五張原創戰術地圖
+ *    （firing_range / zero_degree_server_vault / pier_24_rain_terminal / midnight_broadcast_studio / outpost_lone_wolf）
+ *    與原點對齊（0 ~ width / depth）10×10m 戰術網格座標系
+ * 3. 對接 09 多層樓板高度（getSurfaceHeightAt）與 10 可行走建築表面高度查詢（getWalkableSurfaceHeightAt）、
+ *    2D 空間雜湊射線與局部碰撞檢索（raycast / queryCollidersNear）及室內／遮蔽空間判定（isInsideBuilding）
+ * 4. 提供五張戰術地圖分區出生點採樣（getEnemySpawnCandidates / getPlayBounds）與 AABB 避障驗證，協調 AI、IK 與主循環
  */
 (function (global) {
     'use strict';
@@ -21,16 +24,22 @@
     const EventBus = TacticalWarfare.EventBus;
     const GameState = TacticalWarfare.GameState;
 
-    // 與最新 09_map_terrain_ground.js 完全對齊的五張原創緊湊戰術地圖規格（原點 0,0,0 ~ width,0,depth）
+    // 與最新 09_map_terrain_ground.js 及 10_map_buildings.js 完全對齊的五張原創緊湊戰術地圖規格（原點 0,0,0 ~ width,0,depth）
     const DEFAULT_TACTICAL_MAP_ID = 'zero_degree_server_vault';
     const DEFAULT_FIRING_RANGE_MAP_ID = 'firing_range';
     const DEFAULT_WARZONE_MAP_ID = DEFAULT_TACTICAL_MAP_ID;
     const PROCEDURAL_BATTLEFIELD_MAP_ID = DEFAULT_TACTICAL_MAP_ID;
-    const LEGACY_WARZONE_MAP_ID = 'outpost_lone_wolf';
-    const WARZONE_WORLD_SIZE = 130;
-    const WARZONE_HALF_SIZE = WARZONE_WORLD_SIZE * 0.5;
+    const MAX_TACTICAL_MAP_SPAN = 130;
     const WORLD_MIN_Y = -10;
     const WORLD_MAX_Y = 80;
+
+    const TACTICAL_MAP_IDS = Object.freeze([
+        'firing_range',
+        'zero_degree_server_vault',
+        'pier_24_rain_terminal',
+        'midnight_broadcast_studio',
+        'outpost_lone_wolf'
+    ]);
 
     const COMPACT_MAP_CATALOG_FALLBACK = Object.freeze({
         firing_range: {
@@ -43,6 +52,10 @@
             gridRows: 8,
             blockSize: 10.0,
             ceilingHeight: 7.2,
+            indoor: false,
+            elevatedLevels: [0.0, 3.2],
+            defaultDistrict: 'range_shooting_gallery',
+            districts: ['range_shooting_gallery', 'range_killhouse_cqb', 'range_control_bunker'],
             playerSpawn: { x: 10.0, y: 0.0, z: 6.0, yaw: Math.PI }
         },
         zero_degree_server_vault: {
@@ -55,6 +68,10 @@
             gridRows: 10,
             blockSize: 10.0,
             ceilingHeight: 7.2,
+            indoor: true,
+            elevatedLevels: [0.0, 3.6],
+            defaultDistrict: 'vault_mainframe_aisles',
+            districts: ['vault_mainframe_aisles', 'vault_catwalk_overpass', 'vault_cryo_plant'],
             playerSpawn: { x: 50.0, y: 0.0, z: 6.0, yaw: Math.PI }
         },
         pier_24_rain_terminal: {
@@ -67,6 +84,10 @@
             gridRows: 9,
             blockSize: 10.0,
             ceilingHeight: 14.0,
+            indoor: false,
+            elevatedLevels: [0.0, 1.2, 3.6],
+            defaultDistrict: 'pier_container_yard',
+            districts: ['pier_elevated_platform', 'pier_container_yard', 'pier_customs_warehouse'],
             playerSpawn: { x: 6.0, y: 0.0, z: 45.0, yaw: -Math.PI * 0.5 }
         },
         midnight_broadcast_studio: {
@@ -79,6 +100,10 @@
             gridRows: 11,
             blockSize: 10.0,
             ceilingHeight: 7.2,
+            indoor: true,
+            elevatedLevels: [0.0, 3.6],
+            defaultDistrict: 'studio_soundstage_main',
+            districts: ['studio_soundstage_main', 'studio_control_gallery', 'studio_backstage_corridor'],
             playerSpawn: { x: 55.0, y: 0.0, z: 12.0, yaw: Math.PI }
         },
         outpost_lone_wolf: {
@@ -91,6 +116,10 @@
             gridRows: 13,
             blockSize: 10.0,
             ceilingHeight: 16.0,
+            indoor: false,
+            elevatedLevels: [0.0, 3.6, 7.2],
+            defaultDistrict: 'outpost_trench_perimeter',
+            districts: ['outpost_radar_tower', 'outpost_trench_perimeter', 'outpost_comm_bunker'],
             playerSpawn: { x: 65.0, y: 0.0, z: 8.0, yaw: Math.PI }
         }
     });
@@ -333,6 +362,8 @@
                 : ((regMod && regMod.ARCHITECT_CONSTRAINTS) || null);
             const zonePalettes = (pbrFactory && pbrFactory.ZONE_PBR_PALETTES)
                 || (regMod && regMod.ZONE_PBR_PALETTES)
+                || (pbrFactory && pbrFactory.MAP_PBR_PALETTES)
+                || (regMod && regMod.MAP_PBR_PALETTES)
                 || null;
             return {
                 pbrFactory: pbrFactory,
@@ -348,24 +379,65 @@
                 : (TacticalWarfare.modules && TacticalWarfare.modules['09_map_terrain_ground'])) || null;
         }
 
+        _getBuildingModuleExport() {
+            return (typeof TacticalWarfare.getModule === 'function'
+                ? TacticalWarfare.getModule('10_map_buildings')
+                : (TacticalWarfare.modules && TacticalWarfare.modules['10_map_buildings'])) || null;
+        }
+
+        _resolveArchitectConstraints(pbrCtx) {
+            const bldgMod = TacticalWarfare.MapBuildings;
+            const bldgRegMod = this._getBuildingModuleExport();
+            const terrainMod = TacticalWarfare.MapTerrainGround;
+            const terrainRegMod = this._getTerrainModuleExport();
+
+            return (bldgMod && typeof bldgMod.getArchitectConstraints === 'function' ? bldgMod.getArchitectConstraints() : null)
+                || (bldgRegMod && (bldgRegMod.BUILDING_ARCHITECT_CONSTRAINTS || bldgRegMod.ARCHITECT_CONSTRAINTS))
+                || (terrainMod && typeof terrainMod.getArchitectConstraints === 'function' ? terrainMod.getArchitectConstraints() : null)
+                || (terrainRegMod && terrainRegMod.ARCHITECT_CONSTRAINTS)
+                || (pbrCtx && pbrCtx.architectConstraints)
+                || null;
+        }
+
+        _resolveBuildingBlueprints() {
+            const bldgMod = TacticalWarfare.MapBuildings;
+            const bldgRegMod = this._getBuildingModuleExport();
+            return (bldgMod && typeof bldgMod.getMapBuildingBlueprints === 'function' ? bldgMod.getMapBuildingBlueprints() : null)
+                || (bldgMod && (bldgMod.MAP_BUILDING_BLUEPRINTS || bldgMod.MAP_CATALOG))
+                || (bldgRegMod && (bldgRegMod.MAP_BUILDING_BLUEPRINTS || bldgRegMod.MAP_CATALOG))
+                || null;
+        }
+
         _getActiveMapSpec(mapId) {
             const resolvedId = this._normalizeMapId(mapId);
+            const fallbackSpec = COMPACT_MAP_CATALOG_FALLBACK[resolvedId] || COMPACT_MAP_CATALOG_FALLBACK[DEFAULT_FIRING_RANGE_MAP_ID];
             const groundMod = TacticalWarfare.MapTerrainGround;
             if (groundMod && typeof groundMod.getMapSpec === 'function') {
                 const spec = groundMod.getMapSpec(resolvedId);
                 if (spec && typeof spec.width === 'number' && typeof spec.depth === 'number') {
-                    return spec;
+                    return Object.assign({}, fallbackSpec, spec);
+                }
+            }
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod && typeof bldgMod.getMapSpec === 'function') {
+                const bSpec = bldgMod.getMapSpec(resolvedId);
+                if (bSpec && typeof bSpec.width === 'number' && typeof bSpec.depth === 'number') {
+                    return Object.assign({}, fallbackSpec, bSpec);
                 }
             }
             const regMod = this._getTerrainModuleExport();
             if (regMod && regMod.MAP_CATALOG && regMod.MAP_CATALOG[resolvedId]) {
-                return regMod.MAP_CATALOG[resolvedId];
+                return Object.assign({}, fallbackSpec, regMod.MAP_CATALOG[resolvedId]);
             }
-            return COMPACT_MAP_CATALOG_FALLBACK[resolvedId] || COMPACT_MAP_CATALOG_FALLBACK.firing_range;
+            const bldgRegMod = this._getBuildingModuleExport();
+            if (bldgRegMod && bldgRegMod.MAP_CATALOG && bldgRegMod.MAP_CATALOG[resolvedId]) {
+                return Object.assign({}, fallbackSpec, bldgRegMod.MAP_CATALOG[resolvedId]);
+            }
+            return fallbackSpec;
         }
 
         /**
-         * 統一地圖 ID 正規化（完全對齊 09_map_terrain_ground.js 五張原創戰術地圖與別名）
+         * 統一地圖 ID 正規化（完全對齊 09_map_terrain_ground.js 與 10_map_buildings.js 五張原創戰術地圖與別名）
          */
         _normalizeMapId(rawMapId) {
             const key = String(rawMapId || '').trim().toLowerCase();
@@ -376,23 +448,30 @@
             if (regMod && typeof regMod.normalizeMapId === 'function') {
                 return regMod.normalizeMapId(key || (this._isFiringRangeMode() ? DEFAULT_FIRING_RANGE_MAP_ID : DEFAULT_TACTICAL_MAP_ID));
             }
+            const bldgRegMod = this._getBuildingModuleExport();
+            if (bldgRegMod && typeof bldgRegMod.normalizeMapId === 'function') {
+                return bldgRegMod.normalizeMapId(key || (this._isFiringRangeMode() ? DEFAULT_FIRING_RANGE_MAP_ID : DEFAULT_TACTICAL_MAP_ID));
+            }
             if (!key) {
                 const terrainMod = TacticalWarfare.MapTerrainGround;
-                return (terrainMod && terrainMod.currentMapId) || DEFAULT_TACTICAL_MAP_ID;
+                const bldgMod = TacticalWarfare.MapBuildings;
+                return (terrainMod && terrainMod.currentMapId)
+                    || (bldgMod && bldgMod.currentMapId)
+                    || DEFAULT_TACTICAL_MAP_ID;
             }
-            if (key === 'firing_range' || key === 'black_ops_tactical_range') {
+            if (key === 'firing_range' || key === 'black_ops_tactical_range' || key === 'range') {
                 return 'firing_range';
             }
-            if (key === 'zero_degree_server_vault' || key === 'tactical_depot' || key === 'server_vault') {
+            if (key === 'zero_degree_server_vault' || key === 'tactical_depot' || key === 'server_vault' || key === 'zero_degree') {
                 return 'zero_degree_server_vault';
             }
-            if (key === 'pier_24_rain_terminal' || key === 'pier_24' || key === 'rain_terminal') {
+            if (key === 'pier_24_rain_terminal' || key === 'pier_24' || key === 'rain_terminal' || key === 'pier24') {
                 return 'pier_24_rain_terminal';
             }
-            if (key === 'midnight_broadcast_studio' || key === 'broadcast_studio') {
+            if (key === 'midnight_broadcast_studio' || key === 'broadcast_studio' || key === 'midnight_channel' || key === 'studio') {
                 return 'midnight_broadcast_studio';
             }
-            if (key === 'outpost_lone_wolf' || key === 'outpost_ridge' || key === 'lone_wolf') {
+            if (key === 'outpost_lone_wolf' || key === 'outpost_ridge' || key === 'lone_wolf' || key === 'outpost') {
                 return 'outpost_lone_wolf';
             }
             return DEFAULT_FIRING_RANGE_MAP_ID;
@@ -548,18 +627,49 @@
             return null;
         }
 
-        _isEntityInTunnel(x, y, z) {
+        /**
+         * 五張戰術地圖室內與遮蔽頂棚環境判定（對接 10_map_buildings.js 與 09_map_terrain_ground.js）：
+         * 取代舊版巨型地圖隧道檢測，精準判斷實體是否位於室內機房、演播廳、海關倉庫、靶場殺戮屋或地堡內部
+         */
+        _isEntityInIndoorZone(x, y, z) {
+            const safeY = typeof y === 'number' && !Number.isNaN(y) ? y : 0.0;
+            const bldgMod = TacticalWarfare.MapBuildings;
+            if (bldgMod) {
+                if (typeof bldgMod.isInsideBuilding === 'function') {
+                    return Boolean(bldgMod.isInsideBuilding(x, safeY, z));
+                }
+                if (typeof bldgMod.isIndoorAt === 'function') {
+                    return Boolean(bldgMod.isIndoorAt(x, safeY, z));
+                }
+                if (typeof bldgMod.isUnderRoof === 'function') {
+                    return Boolean(bldgMod.isUnderRoof(x, safeY, z));
+                }
+            }
             const groundMod = TacticalWarfare.MapTerrainGround;
-            if (groundMod && typeof groundMod.isInsideTunnel === 'function') {
-                return Boolean(groundMod.isInsideTunnel(x, y, z));
+            if (groundMod && typeof groundMod.isIndoorAt === 'function') {
+                return Boolean(groundMod.isIndoorAt(x, safeY, z));
+            }
+            const spec = this._getActiveMapSpec(null);
+            if (spec && spec.indoor) {
+                return x >= 0 && x <= spec.width && z >= 0 && z <= spec.depth;
+            }
+            if (spec && spec.id === 'firing_range') {
+                return z >= 30.0 && z <= 66.0;
+            }
+            if (spec && spec.id === 'pier_24_rain_terminal') {
+                return x >= 72.0;
+            }
+            if (spec && spec.id === 'outpost_lone_wolf') {
+                return z >= 88.0;
             }
             return false;
         }
 
         /**
          * 多層立體高度查詢（對接最新 09_map_terrain_ground.js 與 10_map_buildings.js）：
-         * 1. 優先向 09 查詢 24 號高架月台（1.2m）、伺服器天橋（3.6m）、演播廳導播室（3.6m）、孤狼雷達站（3.6m/7.2m）高度
-         * 2. 與 10 建築可行走表面高度取聯集最大值，確保雙模組樓板與斜坡無縫銜接
+         * 1. 查詢 09 地坪與基礎月台（24號高架月台 1.2m）高度
+         * 2. 查詢 10 建築多層樓板、懸空天橋（3.6m）、導播控制室（3.6m）、雷達站平台（3.6m/7.2m）與斜坡高度
+         * 3. 依角色當前高度（safeQueryY）取可行走表面高度，避免樓板下方的單位被吸附至上層屋頂
          */
         _resolveWalkableGroundY(x, currentY, z) {
             const groundMod = TacticalWarfare.MapTerrainGround;
@@ -618,7 +728,7 @@
             const phys = TacticalWarfare.PhysicsCollision;
             const defaultMaxDist = (phys && phys.PHYSICS_CONFIG && typeof phys.PHYSICS_CONFIG.maxRayDistance === 'number')
                 ? phys.PHYSICS_CONFIG.maxRayDistance
-                : 1200;
+                : 300;
             const maxDist = maxDistance > 0 ? maxDistance : defaultMaxDist;
             let bestHit = null;
 
@@ -669,7 +779,8 @@
             if (bldgMod && typeof bldgMod.getDistrictAt === 'function') {
                 return bldgMod.getDistrictAt(x, z);
             }
-            return 'range_shooting_gallery';
+            const activeSpec = this._getActiveMapSpec(null);
+            return activeSpec.defaultDistrict || 'range_shooting_gallery';
         }
 
         getBlockInfoAt(x, z) {
@@ -775,7 +886,7 @@
                     return;
                 }
                 // 10_map_buildings.js 可行走階梯／斜坡由 getWalkableSurfaceHeightAt 處理高程抬升，不作為水平阻擋牆推開角色
-                if (item.ramp) {
+                if (item.ramp || item.isRamp || item.walkableRamp) {
                     return;
                 }
 
@@ -848,8 +959,13 @@
             }
 
             const terrainMod = TacticalWarfare.MapTerrainGround;
-            if (terrainMod && Array.isArray(terrainMod.tunnelSegments)) {
-                addCollection(terrainMod.tunnelSegments);
+            if (terrainMod) {
+                if (spatialFilter && typeof terrainMod.queryCollidersNear === 'function') {
+                    addCollection(terrainMod.queryCollidersNear(spatialFilter.x, spatialFilter.z, spatialFilter.radius || 14));
+                } else {
+                    if (typeof terrainMod.getColliders === 'function') addCollection(terrainMod.getColliders());
+                    addCollection(terrainMod.colliders);
+                }
             }
 
             const bldgMod = TacticalWarfare.MapBuildings;
@@ -859,6 +975,7 @@
                     addCollection(bldgMod.queryCollidersNear(spatialFilter.x, spatialFilter.z, spatialFilter.radius || 14));
                 } else {
                     if (typeof bldgMod.getColliders === 'function') addCollection(bldgMod.getColliders());
+                    if (typeof bldgMod.getBuildingColliders === 'function') addCollection(bldgMod.getBuildingColliders());
                     if (typeof bldgMod.getObstacles === 'function') addCollection(bldgMod.getObstacles());
                     if (typeof bldgMod.getBuildings === 'function') addCollection(bldgMod.getBuildings());
                     addCollection(bldgMod.colliders);
@@ -1031,11 +1148,11 @@
         }
 
         /**
-         * 五張緊湊戰術地圖敵軍出生點採樣器（對齊最新 09_map_terrain_ground.js）：
-         * 1. 優先讀取 09 / 10 / 11 註冊的戰術分區出生點（getEnemySpawnCandidates / getSpawnPoints）
+         * 五張緊湊戰術地圖敵軍出生點採樣器（對齊最新 09_map_terrain_ground.js 與 10_map_buildings.js）：
+         * 1. 優先讀取 09 / 10 / 11 註冊的戰術建築分區出生點（機房冷通道、懸空天橋、貨櫃堆場、導播室、雷達塔與地堡）
          * 2. 不足時在當前地圖 getPlayBounds() 範圍內進行空間拒絕採樣並驗證 AABB 淨空
          */
-        _sampleRandomWarzoneSpawns(count, playerPos) {
+        _sampleTacticalMapSpawns(count, playerPos) {
             const targetCount = Math.max(1, Math.floor(count || 12));
             const out = [];
             const phys = TacticalWarfare.PhysicsCollision;
@@ -1048,16 +1165,19 @@
 
             const defaultSpawn = (groundMod && typeof groundMod.getPlayerSpawnPoint === 'function')
                 ? groundMod.getPlayerSpawnPoint()
-                : activeSpec.playerSpawn;
+                : ((bldgMod && typeof bldgMod.getPlayerSpawnPoint === 'function')
+                    ? bldgMod.getPlayerSpawnPoint()
+                    : activeSpec.playerSpawn);
             const pX = playerPos && typeof playerPos.x === 'number' ? playerPos.x : defaultSpawn.x;
             const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : defaultSpawn.z;
+            const minPlayerClearDist = Math.min(activeSpec.width, activeSpec.depth) <= 80.0 ? 12.0 : 16.0;
 
             const isPointClear = (x, y, z) => {
                 if (y < -0.1) return false;
                 if (x < bounds.minX + 1.0 || x > bounds.maxX - 1.0 || z < bounds.minZ + 1.0 || z > bounds.maxZ - 1.0) {
                     return false;
                 }
-                if (Math.hypot(x - pX, z - pZ) < 16.0) return false;
+                if (Math.hypot(x - pX, z - pZ) < minPlayerClearDist) return false;
                 for (let k = 0; k < out.length; k = k + 1) {
                     if (Math.hypot(x - out[k].x, z - out[k].z) < 4.5) return false;
                 }
@@ -1146,7 +1266,7 @@
                 let rz;
                 if (Math.random() < 0.65) {
                     const ang = Math.random() * Math.PI * 2;
-                    const dist = 18.0 + Math.random() * Math.max(12.0, maxRadius - 18.0);
+                    const dist = minPlayerClearDist + 2.0 + Math.random() * Math.max(12.0, maxRadius - minPlayerClearDist);
                     rx = clamp(pX + Math.cos(ang) * dist, minSampleX, maxSampleX);
                     rz = clamp(pZ + Math.sin(ang) * dist, minSampleZ, maxSampleZ);
                 } else {
@@ -1166,6 +1286,10 @@
             }
 
             return out;
+        }
+
+        _sampleRandomWarzoneSpawns(count, playerPos) {
+            return this._sampleTacticalMapSpawns(count, playerPos);
         }
 
         _resolveCharacterEntityCollisions(moveRes) {
@@ -1638,7 +1762,7 @@
                 const hasTarget = Boolean(resolvedAimTarget && playerAlive && aiAware);
 
                 const sPos = this._resolveEntityPos(s);
-                const enemyInTunnel = sPos ? this._isEntityInTunnel(sPos.x, sPos.y, sPos.z) : false;
+                const enemyInIndoors = sPos ? this._isEntityInIndoorZone(sPos.x, sPos.y, sPos.z) : false;
 
                 contextsById.set(s.id, {
                     id: s.id,
@@ -1656,7 +1780,8 @@
                     isCrab: forcedStrafing && isCrab,
                     isCrouching: isCrouching,
                     isSliding: isSliding,
-                    inTunnel: enemyInTunnel,
+                    inTunnel: enemyInIndoors,
+                    inIndoors: enemyInIndoors,
                     isSprinting: Boolean(isForward && !isCrouching && !isSliding && explicitSprinting && !explicitWalk),
                     isRunning: Boolean(isForward && !isCrouching && !isSliding && explicitRun && !explicitWalk),
                     isWalking: Boolean(isForward && !isCrouching && !isSliding && explicitWalk && !explicitRun),
@@ -1703,7 +1828,6 @@
             const propsMod = TacticalWarfare.MapPropsCovers;
             if (!bldgMod && !terrainMod && !propsMod) return;
 
-            const terrainRegMod = this._getTerrainModuleExport();
             const pbrCtx = this._getPbrContextPayload();
             const rawMapId = GameState && typeof GameState.get === 'function'
                 ? GameState.get('world.mapId', DEFAULT_TACTICAL_MAP_ID)
@@ -1717,29 +1841,62 @@
             const propsMismatch = Boolean(propsMod && propsMod.initialized && !this._isSameMapGroup(propsMod.currentMapId, targetMapId));
 
             if (force || bldgMismatch || terrainMismatch || propsMismatch) {
-                const archConstraints = (terrainMod && typeof terrainMod.getArchitectConstraints === 'function' ? terrainMod.getArchitectConstraints() : null)
-                    || (terrainRegMod && terrainRegMod.ARCHITECT_CONSTRAINTS)
-                    || pbrCtx.architectConstraints
-                    || null;
-                const terrainMeta = {
+                const archConstraints = this._resolveArchitectConstraints(pbrCtx);
+                const buildingBlueprints = this._resolveBuildingBlueprints();
+                const mapMeta = {
+                    mapId: targetMapId,
                     mapSpec: spec,
                     mapWidth: spec.width,
                     mapDepth: spec.depth,
                     mapSize: mapSpan,
                     architectConstraints: archConstraints,
-                    districtTypes: (terrainRegMod && terrainRegMod.DISTRICT_TYPES) || (terrainMod && terrainMod.DISTRICT_TYPES) || null,
-                    landmarkSpecs: (terrainRegMod && terrainRegMod.LANDMARK_SPECS) || (terrainMod && terrainMod.LANDMARK_SPECS) || null
+                    buildingBlueprints: buildingBlueprints
                 };
                 if (terrainMod && terrainMod.initialized && typeof terrainMod.setMap === 'function') {
-                    terrainMod.setMap(targetMapId, Object.assign({ buildings: bldgMod }, pbrCtx, terrainMeta));
+                    terrainMod.setMap(targetMapId, Object.assign({ buildings: bldgMod }, pbrCtx, mapMeta));
                 }
                 if (bldgMod && bldgMod.initialized && typeof bldgMod.setMap === 'function') {
-                    bldgMod.setMap(targetMapId, Object.assign({ terrain: terrainMod }, pbrCtx, terrainMeta));
+                    bldgMod.setMap(targetMapId, Object.assign({ terrain: terrainMod }, pbrCtx, mapMeta));
                 }
                 if (propsMod && propsMod.initialized && typeof propsMod.setMap === 'function') {
-                    propsMod.setMap(targetMapId, Object.assign({ terrain: terrainMod, buildings: bldgMod }, pbrCtx, terrainMeta));
+                    propsMod.setMap(targetMapId, Object.assign({ terrain: terrainMod, buildings: bldgMod }, pbrCtx, mapMeta));
+                }
+                const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere || null;
+                if (atmosMod && typeof atmosMod.setMap === 'function') {
+                    atmosMod.setMap(targetMapId, mapMeta);
+                }
+                if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.setMapBounds === 'function') {
+                    TacticalWarfare.PhysicsCollision.setMapBounds({
+                        minX: 0.4,
+                        maxX: spec.width - 0.4,
+                        minZ: 0.4,
+                        maxZ: spec.depth - 0.4,
+                        mapId: targetMapId
+                    });
                 }
             }
+        }
+
+        switchMap(mapId, options) {
+            const opts = options || {};
+            const targetMapId = this._normalizeMapId(mapId);
+            const isFiringRange = targetMapId === DEFAULT_FIRING_RANGE_MAP_ID;
+
+            if (GameState && typeof GameState.patch === 'function') {
+                GameState.patch('world', { mapId: targetMapId }, true);
+                GameState.patch('match', { isFiringRange: isFiringRange }, true);
+            }
+
+            this._syncMapForCurrentState(true);
+
+            if (opts.respawnEntities !== false && this._getCurrentPhase() === 'combat') {
+                this.startCombat(opts.waveNumber || 1, {
+                    mapId: targetMapId,
+                    isFiringRange: isFiringRange
+                });
+            }
+
+            return this._getActiveMapSpec(targetMapId);
         }
 
         _getSelectedWeaponId(fallback) {
@@ -2073,7 +2230,7 @@
                 scene.add(this._grenadeGroup);
             }
 
-            // 1. 初始化 07 程序化 PBR 材質工廠（含四大工程建築約束與七大都市分區 PBR 調色盤）
+            // 1. 初始化 07 程序化 PBR 材質工廠（含四大工程建築約束與五張原創戰術地圖 PBR 材質調色盤）
             const pbrFactory = this._getPbrTextureFactory();
             if (pbrFactory && typeof pbrFactory.init === 'function' && !pbrFactory.initialized) {
                 const quality = (GameState && typeof GameState.get === 'function')
@@ -2094,35 +2251,32 @@
             if (atmosMod && typeof atmosMod.init === 'function' && !atmosMod.initialized) {
                 atmosMod.init({
                     scene: scene,
+                    mapId: initialMapId,
+                    mapSpec: initialSpec,
                     mapSize: initialMapSpan,
                     mapWidth: initialSpec.width,
                     mapDepth: initialSpec.depth
                 });
             }
 
-            // 3. 初始化物理碰撞與射線檢測系統（同步對接 09 五張原創緊湊戰術地圖常數）
+            // 3. 初始化物理碰撞與射線檢測系統（同步對接 09 與 10 五張原創緊湊戰術地圖常數）
             const terrainMod = TacticalWarfare.MapTerrainGround || null;
             const terrainRegMod = this._getTerrainModuleExport();
             const terrainConfig = (terrainRegMod && terrainRegMod.TERRAIN_CONFIG) || (terrainMod && terrainMod.TERRAIN_CONFIG) || null;
-            const tunnelLayout = (terrainRegMod && terrainRegMod.WEST_TUNNEL_LAYOUT) || (terrainMod && terrainMod.WEST_TUNNEL_LAYOUT) || null;
-            const terrainArchitectConstraints = (terrainMod && typeof terrainMod.getArchitectConstraints === 'function' ? terrainMod.getArchitectConstraints() : null)
-                || (terrainRegMod && terrainRegMod.ARCHITECT_CONSTRAINTS)
-                || pbrCtx.architectConstraints
-                || null;
-            const terrainDistrictTypes = (terrainRegMod && terrainRegMod.DISTRICT_TYPES) || (terrainMod && terrainMod.DISTRICT_TYPES) || null;
-            const terrainLandmarkSpecs = (terrainRegMod && terrainRegMod.LANDMARK_SPECS) || (terrainMod && terrainMod.LANDMARK_SPECS) || null;
+            const architectConstraints = this._resolveArchitectConstraints(pbrCtx);
+            const buildingBlueprints = this._resolveBuildingBlueprints();
 
             if (TacticalWarfare.PhysicsCollision && typeof TacticalWarfare.PhysicsCollision.init === 'function' && !TacticalWarfare.PhysicsCollision.initialized) {
                 TacticalWarfare.PhysicsCollision.init({
                     scene: scene,
+                    mapId: initialMapId,
+                    mapSpec: initialSpec,
                     mapSize: initialMapSpan,
                     mapWidth: initialSpec.width,
                     mapDepth: initialSpec.depth,
                     terrainConfig: terrainConfig,
-                    tunnelLayout: tunnelLayout,
-                    architectConstraints: terrainArchitectConstraints,
-                    districtTypes: terrainDistrictTypes,
-                    landmarkSpecs: terrainLandmarkSpecs,
+                    architectConstraints: architectConstraints,
+                    buildingBlueprints: buildingBlueprints,
                     getGroundHeight: (x, z, currentY) => this._resolveWalkableGroundY(x, currentY, z)
                 });
             }
@@ -2134,26 +2288,29 @@
                     physics: TacticalWarfare.PhysicsCollision,
                     buildings: TacticalWarfare.MapBuildings || null,
                     mapId: initialMapId,
+                    mapSpec: initialSpec,
                     mapSize: initialMapSpan,
                     mapWidth: initialSpec.width,
                     mapDepth: initialSpec.depth
-                }, pbrCtx));
+                }, pbrCtx, {
+                    architectConstraints: architectConstraints
+                }));
             }
 
-            // 5. 初始化 10 戰場建築與結構系統
+            // 5. 初始化 10 五張戰術地圖建築與立體結構系統（殺戮屋、零度伺服器機房、24號高架月台倉儲、午夜演播廳、孤狼雷達哨站）
             if (TacticalWarfare.MapBuildings && typeof TacticalWarfare.MapBuildings.init === 'function' && !TacticalWarfare.MapBuildings.initialized) {
                 TacticalWarfare.MapBuildings.init(Object.assign({
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
-                    districtTypes: terrainDistrictTypes,
-                    landmarkSpecs: terrainLandmarkSpecs,
                     mapId: initialMapId,
+                    mapSpec: initialSpec,
                     mapSize: initialMapSpan,
                     mapWidth: initialSpec.width,
-                    mapDepth: initialSpec.depth
+                    mapDepth: initialSpec.depth,
+                    buildingBlueprints: buildingBlueprints
                 }, pbrCtx, {
-                    architectConstraints: terrainArchitectConstraints
+                    architectConstraints: architectConstraints
                 }));
             }
 
@@ -2163,14 +2320,14 @@
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
-                    districtTypes: terrainDistrictTypes,
-                    landmarkSpecs: terrainLandmarkSpecs,
                     mapId: initialMapId,
+                    mapSpec: initialSpec,
                     mapSize: initialMapSpan,
                     mapWidth: initialSpec.width,
-                    mapDepth: initialSpec.depth
+                    mapDepth: initialSpec.depth,
+                    buildingBlueprints: buildingBlueprints
                 }, pbrCtx, {
-                    architectConstraints: terrainArchitectConstraints
+                    architectConstraints: architectConstraints
                 }));
             }
 
@@ -2186,6 +2343,7 @@
                     scene: scene,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
+                    buildings: TacticalWarfare.MapBuildings,
                     pbrFactory: pbrFactory
                 });
             }
@@ -2217,6 +2375,7 @@
                     camera: camera,
                     inputSystem: inputCtrl,
                     physics: TacticalWarfare.PhysicsCollision,
+                    buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers || TacticalWarfare.MapExplosivesPickups
                 });
             }
@@ -2287,7 +2446,8 @@
             if (TacticalWarfare.AudioFoleyEnv && typeof TacticalWarfare.AudioFoleyEnv.init === 'function' && !TacticalWarfare.AudioFoleyEnv.initialized) {
                 TacticalWarfare.AudioFoleyEnv.init({
                     audioCore: TacticalWarfare.AudioProcedural,
-                    terrain: terrainMod
+                    terrain: terrainMod,
+                    buildings: TacticalWarfare.MapBuildings
                 });
             }
 
@@ -2307,7 +2467,9 @@
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
                     terrainConfig: terrainConfig,
-                    tunnelLayout: tunnelLayout,
+                    mapId: initialMapId,
+                    mapSpec: initialSpec,
+                    architectConstraints: architectConstraints,
                     soldierManager: TacticalWarfare.EnemySoldierMesh
                 });
             }
@@ -2322,8 +2484,10 @@
                     buildings: TacticalWarfare.MapBuildings,
                     propsCovers: TacticalWarfare.MapPropsCovers,
                     terrainConfig: terrainConfig,
-                    tunnelLayout: tunnelLayout,
-                    sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos)
+                    mapId: initialMapId,
+                    mapSpec: initialSpec,
+                    architectConstraints: architectConstraints,
+                    sampleSpawnPoints: (count, pPos) => this._sampleTacticalMapSpawns(count, pPos)
                 });
             }
 
@@ -2410,6 +2574,7 @@
                 TacticalWarfare.RagdollPhysics.init({
                     soldierManager: TacticalWarfare.EnemySoldierMesh,
                     terrain: terrainMod,
+                    buildings: TacticalWarfare.MapBuildings,
                     physics: TacticalWarfare.PhysicsCollision
                 });
             }
@@ -2446,8 +2611,9 @@
                     propsCovers: TacticalWarfare.MapPropsCovers,
                     physics: TacticalWarfare.PhysicsCollision,
                     terrainConfig: terrainConfig,
-                    tunnelLayout: tunnelLayout,
-                    sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos),
+                    mapId: initialMapId,
+                    mapSpec: initialSpec,
+                    sampleSpawnPoints: (count, pPos) => this._sampleTacticalMapSpawns(count, pPos),
                     mode: opts.mode || 'wave_survival'
                 });
             }
@@ -3043,13 +3209,13 @@
                 clearEnemyIKStates();
                 this._legBaselineBySoldier.clear();
                 const playerPos = (TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) || preferredSpawn || activeSpec.playerSpawn;
-                const randomSpawns = this._sampleRandomWarzoneSpawns(24, playerPos);
+                const randomSpawns = this._sampleTacticalMapSpawns(24, playerPos);
                 if (typeof TacticalWarfare.GameModeManager.setSpawnPoints === 'function') {
                     TacticalWarfare.GameModeManager.setSpawnPoints(randomSpawns);
                 }
                 TacticalWarfare.GameModeManager.startMatch(waveNumber || 1, {
                     spawnPoints: randomSpawns,
-                    sampleSpawnPoints: (count, pPos) => this._sampleRandomWarzoneSpawns(count, pPos || playerPos)
+                    sampleSpawnPoints: (count, pPos) => this._sampleTacticalMapSpawns(count, pPos || playerPos)
                 });
             }
 
@@ -3416,17 +3582,20 @@
 
                 const fallbackSpawn = this._getActiveMapSpec(null).playerSpawn;
                 const pPos = moveRes ? moveRes.position : { x: fallbackSpawn.x, y: fallbackSpawn.y, z: fallbackSpawn.z };
-                const playerInTunnel = !isFiringRange && pPos
-                    ? this._isEntityInTunnel(pPos.x, pPos.y, pPos.z)
+                const playerInIndoors = !isFiringRange && pPos
+                    ? this._isEntityInIndoorZone(pPos.x, pPos.y, pPos.z)
                     : false;
 
                 if (GameState && typeof GameState.patch === 'function') {
-                    GameState.patch('player', { inTunnel: playerInTunnel }, true);
+                    GameState.patch('player', {
+                        inTunnel: playerInIndoors,
+                        inIndoors: playerInIndoors
+                    }, true);
                 }
 
                 const atmosMod = TacticalWarfare.AtmosphereLighting || TacticalWarfare.LightingAtmosphere;
                 const isLowLightEnv = Boolean(
-                    playerInTunnel ||
+                    playerInIndoors ||
                     (GameState && typeof GameState.get === 'function' && (GameState.get('player.inShadow', false) || GameState.get('world.isNight', false))) ||
                     (atmosMod && (atmosMod.isNight || atmosMod.mode === 'night' || atmosMod.preset === 'night'))
                 );
@@ -3444,7 +3613,8 @@
                     isAiming: isAiming,
                     isAds: isAiming,
                     isFlashed: this._flashbangTimer > 0,
-                    inTunnel: playerInTunnel,
+                    inTunnel: playerInIndoors,
+                    inIndoors: playerInIndoors,
                     inShadow: isLowLightEnv,
                     lowLight: isLowLightEnv,
                     alive: playerAlive
@@ -3531,12 +3701,12 @@
     const moduleExport = {
         MainBootstrapClass: MainBootstrap,
         instance: mainBootstrapInstance,
+        TACTICAL_MAP_IDS: TACTICAL_MAP_IDS,
         DEFAULT_TACTICAL_MAP_ID: DEFAULT_TACTICAL_MAP_ID,
         DEFAULT_FIRING_RANGE_MAP_ID: DEFAULT_FIRING_RANGE_MAP_ID,
         DEFAULT_WARZONE_MAP_ID: DEFAULT_WARZONE_MAP_ID,
         PROCEDURAL_BATTLEFIELD_MAP_ID: PROCEDURAL_BATTLEFIELD_MAP_ID,
-        LEGACY_WARZONE_MAP_ID: LEGACY_WARZONE_MAP_ID,
-        WARZONE_WORLD_SIZE: WARZONE_WORLD_SIZE,
+        MAX_TACTICAL_MAP_SPAN: MAX_TACTICAL_MAP_SPAN,
         COMPACT_MAP_CATALOG_FALLBACK: COMPACT_MAP_CATALOG_FALLBACK
     };
 
