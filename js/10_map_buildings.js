@@ -3653,7 +3653,8 @@
                     surfaceType: b.surfaceType || 'concrete',
                     blocksMovement: b.blocksMovement,
                     blocksBullets: b.blocksBullets,
-                    isDynamic: false
+                    isDynamic: false,
+                    ramp: b.ramp || null
                 });
                 this.registeredColliderIds.push(b.id);
             }
