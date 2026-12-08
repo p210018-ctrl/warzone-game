@@ -1752,7 +1752,7 @@
                         : 0;
                     topY = lerp(r.startY, r.endY, t);
                 }
-                if (topY <= refY + 0.85 && topY > bestY) {
+                if (topY <= refY + 0.42 && topY > bestY) {
                     bestY = topY;
                 }
             }
@@ -2223,15 +2223,15 @@
 
                 // 南北向主幹道（沿 Z 軸）
                 if (!isWestHillLine) {
-                    batch.addBox('asphalt', materials.asphalt, coord, 0.02, 0.0, 12.0, 0.04, 2000.0, 0, 0);
-                    batch.addBox('sidewalk', materials.sidewalk, coord - 8.0, 0.08, 0.0, 4.0, 0.16, 2000.0, 0, 0);
-                    batch.addBox('sidewalk', materials.sidewalk, coord + 8.0, 0.08, 0.0, 4.0, 0.16, 2000.0, 0, 0);
+                    batch.addBox('asphalt', materials.asphalt, coord, 0.022, 0.0, 12.0, 0.044, 2000.0, 0, 0);
+                    batch.addBox('sidewalk', materials.sidewalk, coord - 8.0, 0.082, 0.0, 4.0, 0.164, 2000.0, 0, 0);
+                    batch.addBox('sidewalk', materials.sidewalk, coord + 8.0, 0.082, 0.0, 4.0, 0.164, 2000.0, 0, 0);
                 }
 
                 // 東西向主幹道（東側平地段 X ∈ [-700, +1000]）
-                batch.addBox('asphalt', materials.asphalt, 150.0, 0.02, coord, 1700.0, 0.04, 12.0, Math.PI * 0.5, 0);
-                batch.addBox('sidewalk', materials.sidewalk, 150.0, 0.08, coord - 8.0, 1700.0, 0.16, 4.0, 0, 0);
-                batch.addBox('sidewalk', materials.sidewalk, 150.0, 0.08, coord + 8.0, 1700.0, 0.16, 4.0, 0, 0);
+                batch.addBox('asphalt', materials.asphalt, 150.0, 0.018, coord, 1700.0, 0.036, 12.0, Math.PI * 0.5, 0);
+                batch.addBox('sidewalk', materials.sidewalk, 150.0, 0.078, coord - 8.0, 1700.0, 0.156, 4.0, 0, 0);
+                batch.addBox('sidewalk', materials.sidewalk, 150.0, 0.078, coord + 8.0, 1700.0, 0.156, 4.0, 0, 0);
             }
         }
 
@@ -2397,20 +2397,24 @@
                 const tx = Math.cos(ang) * trussR;
                 const tz = Math.sin(ang) * trussR;
 
-                // 落地巨型斜向鋼骨主桁架
-                batch.addBox(
-                    'dark_steel', materials.darkSteel,
-                    tx, 6.2, tz,
-                    1.1, 13.4, 1.1,
-                    -ang, 0.24
-                );
-                // 副斜撐
-                batch.addBox(
-                    'gantry_blue', materials.gantryBlue,
-                    Math.cos(ang) * (outerR + 0.8), 5.6, Math.sin(ang) * (outerR + 0.8),
-                    0.75, 11.6, 0.75,
-                    -ang, -0.18
-                );
+                batch.addBox('dark_steel', materials.darkSteel, tx, 6.2, tz, 1.1, 13.4, 1.1, -ang, 0.24);
+                batch.addBox('gantry_blue', materials.gantryBlue, Math.cos(ang) * (outerR + 0.8), 5.6, Math.sin(ang) * (outerR + 0.8), 0.75, 11.6, 0.75, -ang, -0.18);
+
+                this._registerElement({
+                    id: 'landmark_truss_base_col_' + t,
+                    kind: 'landmark_truss_pier',
+                    x: Math.cos(ang) * (outerR + 2.2),
+                    z: Math.sin(ang) * (outerR + 2.2),
+                    width: 1.6,
+                    height: 4.0,
+                    depth: 1.6,
+                    baseY: 0.0,
+                    matKey: 'dark_steel',
+                    surfaceType: 'steel',
+                    blocksMovement: true,
+                    blocksBullets: true,
+                    skipVisual: true
+                });
             }
 
             // 3. 中央雙子結構通訊塔（總高 180 單位 = 50 層模數高，四根主承重鋼柱 + X 型抗風斜撐）
