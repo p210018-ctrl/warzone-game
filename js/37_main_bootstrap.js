@@ -513,10 +513,11 @@
             const bldgMod = TacticalWarfare.MapBuildings;
             let terrainY = 0;
             let hasTerrainSample = false;
-            let inTunnel = this._isEntityInTunnel(x, currentY, z);
+            const isWestTunnelZone = x <= -260.0;
+            let inTunnel = isWestTunnelZone && this._isEntityInTunnel(x, currentY, z);
 
             if (groundMod) {
-                if (typeof groundMod.isInsideTunnel === 'function' && groundMod.isInsideTunnel(x, currentY, z)) {
+                if (isWestTunnelZone && typeof groundMod.isInsideTunnel === 'function' && groundMod.isInsideTunnel(x, currentY, z)) {
                     inTunnel = true;
                 }
                 if (typeof groundMod.getSurfaceHeightAt === 'function') {
@@ -534,8 +535,8 @@
                 }
             }
 
-            // 地下隧道與斜坡壕溝直接採用地下地板高度，不被上方山脊或建築樓板覆蓋
-            if (inTunnel || (hasTerrainSample && terrainY < -0.15)) {
+            // 僅限西側地下隧道與斜坡區域允許低於 y = 0，避免中央下沉廣場導致穿地
+            if (isWestTunnelZone && (inTunnel || (hasTerrainSample && terrainY < -0.15))) {
                 if (inTunnel && (!hasTerrainSample || terrainY >= -0.15)) {
                     const whFloor = bldgMod && bldgMod.westHeightmap && typeof bldgMod.westHeightmap.tunnelFloorY === 'number'
                         ? bldgMod.westHeightmap.tunnelFloorY
@@ -545,12 +546,16 @@
                 return terrainY;
             }
 
+            // 非西側隧道區域，地表基準高度最低鎖定為 0.0
+            const safeTerrainY = hasTerrainSample ? Math.max(0.0, terrainY) : 0.0;
+            const safeQueryY = Math.max(0.0, typeof currentY === 'number' && !Number.isNaN(currentY) ? currentY : 0.0);
+
             if (bldgMod) {
                 // 10_map_buildings.js 最新多層可行走表面查詢（涵蓋 WestHillHeightmap、貨櫃頂、建築樓層、天橋、龍門吊、階梯斜坡）
                 if (typeof bldgMod.getWalkableSurfaceHeightAt === 'function') {
-                    const surfH = bldgMod.getWalkableSurfaceHeightAt(x, z, currentY);
+                    const surfH = bldgMod.getWalkableSurfaceHeightAt(x, z, safeQueryY);
                     if (typeof surfH === 'number' && !Number.isNaN(surfH)) {
-                        const baseCombined = hasTerrainSample ? Math.max(terrainY, surfH) : surfH;
+                        const baseCombined = Math.max(safeTerrainY, surfH, 0.0);
                         return clamp(baseCombined, WORLD_MIN_Y, WORLD_MAX_Y);
                     }
                 }
@@ -558,19 +563,19 @@
                 // 向後相容備援介面
                 let bH = null;
                 if (typeof bldgMod.getWalkableHeightAt === 'function') {
-                    bH = bldgMod.getWalkableHeightAt(x, currentY, z);
+                    bH = bldgMod.getWalkableHeightAt(x, safeQueryY, z);
                 } else if (typeof bldgMod.getFloorHeightAt === 'function') {
-                    bH = bldgMod.getFloorHeightAt(x, currentY, z);
+                    bH = bldgMod.getFloorHeightAt(x, safeQueryY, z);
                 } else if (typeof bldgMod.getHeightAt === 'function') {
                     bH = bldgMod.getHeightAt(x, z);
                 }
                 if (typeof bH === 'number' && !Number.isNaN(bH)) {
-                    const combined = hasTerrainSample ? Math.max(terrainY, bH) : bH;
+                    const combined = Math.max(safeTerrainY, bH, 0.0);
                     return clamp(combined, WORLD_MIN_Y, WORLD_MAX_Y);
                 }
             }
 
-            return terrainY;
+            return safeTerrainY;
         }
 
         /**
@@ -1000,6 +1005,8 @@
             const pZ = playerPos && typeof playerPos.z === 'number' ? playerPos.z : 0;
 
             const isPointClear = (x, y, z, isTunnelAnchor) => {
+                if (!isTunnelAnchor && y < -0.2) return false;
+                if (isTunnelAnchor && x > -260.0) return false;
                 if (Math.hypot(x - pX, z - pZ) < 32.0) return false;
                 for (let k = 0; k < out.length; k = k + 1) {
                     if (Math.hypot(x - out[k].x, z - out[k].z) < 6.5) return false;
@@ -3178,10 +3185,18 @@
                 if (phase === 'combat' && TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) {
                     const pPos = TacticalWarfare.PlayerMovement.position;
                     const floorY = this._resolveWalkableGroundY(pPos.x, pPos.y, pPos.z);
-                    if (typeof floorY === 'number' && !Number.isNaN(floorY) && pPos.y < floorY - 0.35) {
+                    if (typeof floorY === 'number' && !Number.isNaN(floorY) && pPos.y < floorY - 0.05) {
+                        const liftDelta = floorY - pPos.y;
                         pPos.y = floorY;
                         if (TacticalWarfare.PlayerMovement.velocity && TacticalWarfare.PlayerMovement.velocity.y < 0) {
                             TacticalWarfare.PlayerMovement.velocity.y = 0;
+                        }
+                        if (TacticalWarfare.PlayerMovement.eyePosition) {
+                            TacticalWarfare.PlayerMovement.eyePosition.y += liftDelta;
+                        }
+                        if (moveRes) {
+                            moveRes.isGrounded = true;
+                            moveRes.isFalling = false;
                         }
                     }
                 }
