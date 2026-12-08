@@ -1,27 +1,3 @@
-/**
- * ============================================================================
- * 10_map_buildings.js
- * 2000 × 2000 工程級程式化都市戰場與多地圖建築系統（對齊 09_map_terrain_ground.js）
- * ============================================================================
- * 職責與架構：
- * 1. 完整保留室內靶場（firing_range）與經典殘破街道（warzone_ruined_street_legacy）
- * 2. 2000 × 2000 都市戰場（warzone_industrial_2000，X ∈ [-1000, +1000], Z ∈ [-1000, +1000]）：
- *    - 20 × 20 網格共 400 個 100 × 100 區塊，與 09 號模組座標、高度圖、隧道完全對齊
- *    - 嚴格執行四大建築工程級約束（Architect Constraints）：
- *      (1) 4.0 單位結構模數網格（100×100 扣除 12m 馬路與 4m 人行道 → 68×68 = 17×17 結構格，0.4m 外牆 + 0.6×0.6m 轉角柱）
- *      (2) 重力與承重合法性（階梯退縮 100% 內縮，懸挑必生成落地斜撐鋼柱或巨型立柱）
- *      (3) 8×8（2×2 結構格）垂直貫通核心筒（雙跑剪刀梯 0.2m×0.3m 銜接 3.6m/4.2m 層高 ＋ 電梯井）
- *      (4) 標準化 4.0×3.6 立面單元（門洞 1.2×2.2 貼齊樓板，窗戶離地 1.0m 寬 2.4×高 1.8m 含框與玻璃）
- *    - 完整實作七大都市分區與地標：
- *      [0] 中央 2×2 核心地標【蒼穹通訊塔與環形金融中心】（外徑 144 / 內徑 64 八邊形中庭 + 16 斜向桁架 + 180m 雙子塔 + 54/108/151.2m 三層空中連廊）
- *      [1] 摩天商業金融區（約 60 區塊，L/工/十字/切角平面，22~38 層，三種幕牆模組，女兒牆/停機坪/HVAC/天線）
- *      [2] 高密度商住混合區（約 110 區塊，8m 十字柏油內巷四等分，4.2m 挑高商鋪 + 1.2m 外挑陽台 + 屋頂高差 ≤ 3.6m 含消防鐵梯）
- *      [3] 現代科技園區與退台式公寓（約 80 區塊，每 3 層內縮 4m 露天戰術露台 + 下沉中庭 + 15° 車庫坡道）
- *      [4] 臨海自動化貨櫃港口與工業倉儲區（約 70 區塊，ISO 40呎 12.0×2.4×2.6 貨櫃陣列 + 3.2m 通道 + 24m 軌距藍色龍門吊 + 60×40 鋼構倉庫 + 西側地下隧道）
- *      [5] 都市高架橋與立體交通樞紐網（X=±500, Z=±500 四線高架 y=10.8m，橋寬 16m，每 32m 中央 T 型橋墩，每 300m 上下匝道與人行天橋）
- *      [6] 市政中心廣場（八角乾涸噴水池/沙包工事/野戰醫療帳篷/軍事路障）與邊界 14.4m 防爆隔離牆＋瞭望哨塔
- * ============================================================================
- */
 (function (global) {
     'use strict';
 
@@ -1589,6 +1565,106 @@
     }
 
     // ========================================================================
+    // ========================================================================
+    // 7B. 五大戰術訓練場與原創小型戰術地圖規格表（與 09_map_terrain_ground.js 100% 對齊）
+    // ========================================================================
+
+    const TACTICAL_MAP_SPECS = Object.freeze({
+        firing_range: Object.freeze({
+            id: 'firing_range',
+            codeName: 'BLACK_OPS_TACTICAL_RANGE',
+            title: '黑色行動戰術評估靶場',
+            width: 60.0,
+            depth: 80.0,
+            gridX: 6,
+            gridZ: 8,
+            cellSize: 10.0,
+            ceilingY: 7.2,
+            wallThickness: 0.4,
+            playerSpawn: Object.freeze({ x: 10.0, y: 0.0, z: 6.0, yaw: Math.PI }),
+            aliases: Object.freeze([
+                'firing_range', 'black_ops_tactical_range', 'black_ops_range',
+                'tactical_range', 'tactical_evaluation_range'
+            ])
+        }),
+        zero_degree_server_vault: Object.freeze({
+            id: 'zero_degree_server_vault',
+            codeName: 'ZERO_DEGREE_SERVER_VAULT',
+            title: '極地數據中心：零度伺服器機房',
+            width: 100.0,
+            depth: 100.0,
+            gridX: 10,
+            gridZ: 10,
+            cellSize: 10.0,
+            ceilingY: 7.2,
+            mezzanineY: 3.6,
+            playerSpawn: Object.freeze({ x: 50.0, y: 0.0, z: 6.0, yaw: Math.PI }),
+            aliases: Object.freeze([
+                'zero_degree_server_vault', 'tactical_depot', 'server_vault',
+                'arctic_data_center', 'polar_datacenter'
+            ])
+        }),
+        pier_24_rain_terminal: Object.freeze({
+            id: 'pier_24_rain_terminal',
+            codeName: 'PIER_24_RAIN_TERMINAL',
+            title: '暴雨貨運站：24號高架月台',
+            width: 120.0,
+            depth: 90.0,
+            gridX: 12,
+            gridZ: 9,
+            cellSize: 10.0,
+            platformY: 1.2,
+            playerSpawn: Object.freeze({ x: 6.0, y: 0.0, z: 45.0, yaw: -Math.PI * 0.5 }),
+            aliases: Object.freeze([
+                'pier_24_rain_terminal', 'pier_24', 'rain_terminal', 'cargo_terminal'
+            ])
+        }),
+        midnight_broadcast_studio: Object.freeze({
+            id: 'midnight_broadcast_studio',
+            codeName: 'MIDNIGHT_BROADCAST_STUDIO',
+            title: '廢棄電視台演播廳：午夜頻道',
+            width: 110.0,
+            depth: 110.0,
+            gridX: 11,
+            gridZ: 11,
+            cellSize: 10.0,
+            ceilingY: 7.2,
+            controlRoomY: 3.6,
+            playerSpawn: Object.freeze({ x: 55.0, y: 0.0, z: 12.0, yaw: Math.PI }),
+            aliases: Object.freeze([
+                'midnight_broadcast_studio', 'broadcast_studio', 'midnight_channel', 'tv_studio'
+            ])
+        }),
+        outpost_lone_wolf: Object.freeze({
+            id: 'outpost_lone_wolf',
+            codeName: 'OUTPOST_LONE_WOLF',
+            title: '沙漠前線雷達哨站：孤狼陣地',
+            width: 130.0,
+            depth: 130.0,
+            gridX: 13,
+            gridZ: 13,
+            cellSize: 10.0,
+            playerSpawn: Object.freeze({ x: 65.0, y: 0.0, z: 8.0, yaw: Math.PI }),
+            aliases: Object.freeze([
+                'outpost_lone_wolf', 'outpost_ridge', 'lone_wolf',
+                'radar_outpost', 'desert_radar_outpost'
+            ])
+        })
+    });
+
+    function resolveTacticalMapSpec(mapId) {
+        if (!mapId || typeof mapId !== 'string') return null;
+        const normalized = mapId.trim().toLowerCase();
+        const keys = Object.keys(TACTICAL_MAP_SPECS);
+        for (let i = 0; i < keys.length; i++) {
+            const spec = TACTICAL_MAP_SPECS[keys[i]];
+            if (spec.id === normalized || spec.aliases.indexOf(normalized) !== -1) {
+                return spec;
+            }
+        }
+        return null;
+    }
+
     // 8. MapBuildings 主類別
     // ========================================================================
 
@@ -1614,15 +1690,22 @@
         }
 
         _resolveMapId(optsMapId) {
-            if (optsMapId && typeof optsMapId === 'string') return optsMapId;
+            if (optsMapId && typeof optsMapId === 'string') {
+                const spec = resolveTacticalMapSpec(optsMapId);
+                return spec ? spec.id : optsMapId;
+            }
             if (GameState && typeof GameState.get === 'function') {
                 const isRange = Boolean(GameState.get('match.isFiringRange', false));
                 const stateMap = GameState.get('world.mapId', null);
-                if (isRange || stateMap === 'firing_range') return 'firing_range';
-                if (stateMap === 'warzone_ruined_street_legacy') return 'warzone_ruined_street_legacy';
-                if (stateMap && typeof stateMap === 'string') return stateMap;
+                if (stateMap && typeof stateMap === 'string') {
+                    const spec = resolveTacticalMapSpec(stateMap);
+                    if (spec) return spec.id;
+                    if (stateMap === 'warzone_ruined_street_legacy') return 'warzone_ruined_street_legacy';
+                    return stateMap;
+                }
+                if (isRange) return 'firing_range';
             }
-            return 'warzone_industrial_2000';
+            return 'firing_range';
         }
 
         init(options) {
@@ -1669,7 +1752,15 @@
             this.scene.add(this.rootGroup);
 
             if (this.currentMapId === 'firing_range') {
-                this._buildIndoorRangeStructure();
+                this._buildBlackOpsTacticalRange();
+            } else if (this.currentMapId === 'zero_degree_server_vault') {
+                this._buildZeroDegreeServerVault();
+            } else if (this.currentMapId === 'pier_24_rain_terminal') {
+                this._buildPier24RainTerminal();
+            } else if (this.currentMapId === 'midnight_broadcast_studio') {
+                this._buildMidnightBroadcastStudio();
+            } else if (this.currentMapId === 'outpost_lone_wolf') {
+                this._buildOutpostLoneWolf();
             } else if (this.currentMapId === 'warzone_ruined_street_legacy') {
                 this._buildWarzoneRuinedStreet();
             } else {
@@ -1701,17 +1792,21 @@
         }
 
         _getGroundHeight(x, z) {
-            if (this.currentMapId === 'firing_range') {
-                return 0.0;
-            }
             if (this.currentMapId === 'warzone_industrial_2000' || this.currentMapId === 'procedural_industrial_battlefield') {
                 if (x >= this.westHeightmap.minX && x <= this.westHeightmap.maxX) {
                     return this.westHeightmap.sampleHeight(x, z);
                 }
                 return 0.0;
             }
+            if (this.currentMapId === 'pier_24_rain_terminal') {
+                if (x >= 10.0 && x <= 110.0 && z >= 0.0 && z <= 30.0) {
+                    return 1.2;
+                }
+                return 0.0;
+            }
             if (this.terrain && typeof this.terrain.getHeightAt === 'function') {
-                return this.terrain.getHeightAt(x, z);
+                const h = this.terrain.getHeightAt(x, z);
+                if (typeof h === 'number' && !Number.isNaN(h)) return h;
             }
             return 0.0;
         }
@@ -1721,10 +1816,6 @@
         }
 
         getWalkableSurfaceHeightAt(x, z, currentY) {
-            if (this.currentMapId === 'firing_range') {
-                return 0.0;
-            }
-
             let bestY = this._getGroundHeight(x, z);
             if (this.currentMapId === 'warzone_industrial_2000' || this.currentMapId === 'procedural_industrial_battlefield') {
                 const tInfo = this.westHeightmap.evaluateTunnel(x, z);
@@ -1768,13 +1859,22 @@
         }
 
         getBlockInfoAt(x, z) {
+            if (this._activeGridMeta) {
+                const m = this._activeGridMeta;
+                const gx = clamp(Math.floor(x / m.cellSize), 0, m.gridX - 1);
+                const gz = clamp(Math.floor(z / m.cellSize), 0, m.gridZ - 1);
+                return this._blockRegistry[gz * m.gridX + gx] || null;
+            }
             const gx = clamp(Math.floor((x + BATTLEFIELD_BOUNDS.halfSize) / 100.0), 0, 19);
             const gz = clamp(Math.floor((z + BATTLEFIELD_BOUNDS.halfSize) / 100.0), 0, 19);
             return this._blockRegistry[gz * 20 + gx] || null;
         }
 
         getDistrictAt(x, z) {
-            if (this.currentMapId === 'firing_range' || this.currentMapId === 'warzone_ruined_street_legacy') {
+            if (this.terrain && typeof this.terrain.getDistrictAt === 'function' && resolveTacticalMapSpec(this.currentMapId)) {
+                return this.terrain.getDistrictAt(x, z);
+            }
+            if (resolveTacticalMapSpec(this.currentMapId) || this.currentMapId === 'warzone_ruined_street_legacy') {
                 return this.currentMapId;
             }
             const info = this.getBlockInfoAt(x, z);
@@ -1782,16 +1882,15 @@
         }
 
         getPlayerSpawnPoint() {
-            if (this.currentMapId === 'firing_range') {
-                return { x: 0.0, y: 0.0, z: 9.0 };
+            const spec = resolveTacticalMapSpec(this.currentMapId);
+            if (spec) {
+                return { x: spec.playerSpawn.x, y: spec.playerSpawn.y, z: spec.playerSpawn.z, yaw: spec.playerSpawn.yaw };
             }
             if (this.currentMapId === 'warzone_ruined_street_legacy') {
                 return { x: 0.0, y: 0.0, z: 16.0 };
             }
-            // 中央環形金融中心南側主廣場入口軸線
             return { x: 0.0, y: 0.0, z: 108.0 };
         }
-
         getSpawnPoints() {
             return this.spawnPoints.slice();
         }
@@ -3636,6 +3735,1094 @@
         }
 
         // ====================================================================
+
+        // ====================================================================
+        // 10B. 五大戰術地圖共用材質與幾何輔助工具
+        // ====================================================================
+
+        _createTacticalRangeMaterials() {
+            const THREE = global.THREE;
+            const concTex = createConcretePBRTextures(THREE, this._disposables, 2, 2);
+            const foamTex = createAcousticFoamTexture(THREE, this._disposables);
+            const indTex = createIndustrialWallTexture(THREE, this._disposables);
+            const corrTex = createCorrugatedMetalPBRTextures(THREE, this._disposables);
+            const helipadTex = createHelipadTexture(THREE, this._disposables);
+
+            const makeStd = (opts) => {
+                const m = new THREE.MeshStandardMaterial(opts);
+                this._disposables.push(m);
+                return m;
+            };
+
+            return {
+                darkWall: makeStd({ color: 0x3b4048, map: indTex, bumpMap: concTex.bumpMap, bumpScale: 0.03, roughness: 0.84, metalness: 0.14 }),
+                concrete: makeStd({ color: 0x8f96a0, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.03, roughness: 0.85, metalness: 0.06 }),
+                concreteDark: makeStd({ color: 0x4d535c, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.04, roughness: 0.88, metalness: 0.08 }),
+                desertWall: makeStd({ color: 0xb9a484, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.04, roughness: 0.9, metalness: 0.03 }),
+                epoxyFloor: makeStd({ color: 0x2c3138, roughness: 0.48, metalness: 0.22 }),
+                wetAsphalt: makeStd({ color: 0x1e232a, roughness: 0.22, metalness: 0.35 }),
+                carpetDark: makeStd({ color: 0x2b303a, roughness: 0.95, metalness: 0.01 }),
+                marble: makeStd({ color: 0xd8dce2, roughness: 0.28, metalness: 0.12 }),
+                acousticFoam: makeStd({ color: 0x232730, map: foamTex, roughness: 0.94, metalness: 0.03 }),
+                matteSteel: makeStd({ color: 0x1d2229, roughness: 0.42, metalness: 0.78 }),
+                silverSteel: makeStd({ color: 0x9aa4b0, roughness: 0.32, metalness: 0.84 }),
+                grateSteel: makeStd({ color: 0x4a5562, roughness: 0.46, metalness: 0.75, transparent: true, opacity: 0.78 }),
+                corrugated: makeStd({ color: 0xffffff, map: corrTex.map, bumpMap: corrTex.bumpMap, bumpScale: 0.05, roughness: 0.56, metalness: 0.45 }),
+                plywood: makeStd({ color: 0x9e7b52, roughness: 0.82, metalness: 0.04 }),
+                woodCrate: makeStd({ color: 0x7c5c38, roughness: 0.86, metalness: 0.04 }),
+                rubberBlack: makeStd({ color: 0x16191d, roughness: 0.9, metalness: 0.06 }),
+                ammoGreen: makeStd({ color: 0x3b4f39, roughness: 0.72, metalness: 0.28 }),
+                gantryBlue: makeStd({ color: 0x19578c, roughness: 0.45, metalness: 0.65 }),
+                sandbag: makeStd({ color: 0x8e7c5b, roughness: 0.94, metalness: 0.02 }),
+                tentOlive: makeStd({ color: 0x3e513c, roughness: 0.88, metalness: 0.04 }),
+                radarWhite: makeStd({ color: 0xe6ebf0, roughness: 0.42, metalness: 0.12 }),
+                glassBulletproof: makeStd({ color: 0x588eb5, roughness: 0.1, metalness: 0.22, transparent: true, opacity: 0.44 }),
+                liquidNitrogen: makeStd({ color: 0x3ad8ff, emissive: 0x1496d4, emissiveIntensity: 1.4, roughness: 0.15, transparent: true, opacity: 0.68 }),
+                lightColdWhite: makeStd({ color: 0xeaf6ff, emissive: 0xcfeaff, emissiveIntensity: 1.8, roughness: 0.2 }),
+                lightWarmAmber: makeStd({ color: 0xffb84d, emissive: 0xff981a, emissiveIntensity: 1.7, roughness: 0.25 }),
+                beaconRed: makeStd({ color: 0xff2626, emissive: 0xff1414, emissiveIntensity: 2.0, roughness: 0.25 }),
+                beaconGreen: makeStd({ color: 0x26ff6a, emissive: 0x12d84f, emissiveIntensity: 1.7, roughness: 0.25 }),
+                targetEnemy: makeStd({ color: 0xb8322a, roughness: 0.78, metalness: 0.1 }),
+                targetHostage: makeStd({ color: 0x2c6eb5, roughness: 0.78, metalness: 0.1 }),
+                lineWhite: makeStd({ color: 0xe8edf2, roughness: 0.7, metalness: 0.05 }),
+                helipadPad: makeStd({ color: 0xffffff, map: helipadTex, roughness: 0.78, metalness: 0.08 })
+            };
+        }
+
+        _initGridRegistry(gridX, gridZ, cellSize, defaultDistrict) {
+            const total = gridX * gridZ;
+            this._activeGridMeta = { gridX: gridX, gridZ: gridZ, cellSize: cellSize };
+            this._blockRegistry = new Array(total);
+            for (let gz = 0; gz < gridZ; gz++) {
+                for (let gx = 0; gx < gridX; gx++) {
+                    const minX = gx * cellSize;
+                    const minZ = gz * cellSize;
+                    this._blockRegistry[gz * gridX + gx] = {
+                        gx: gx,
+                        gz: gz,
+                        minX: minX,
+                        maxX: minX + cellSize,
+                        minZ: minZ,
+                        maxZ: minZ + cellSize,
+                        centerX: minX + cellSize * 0.5,
+                        centerZ: minZ + cellSize * 0.5,
+                        district: defaultDistrict
+                    };
+                }
+            }
+        }
+
+        _buildBoxStaircase(idPrefix, x, baseY, z, width, totalHeight, runLength, stepCount, climbDir, matKey, mat, surfaceType) {
+            const rise = totalHeight / stepCount;
+            const run = runLength / stepCount;
+            const alongX = (climbDir === '+x' || climbDir === '-x');
+            const sign = (climbDir === '+x' || climbDir === '+z') ? 1 : -1;
+
+            for (let i = 0; i < stepCount; i++) {
+                const stepTop = baseY + (i + 1) * rise;
+                const offset = -sign * (runLength * 0.5) + sign * ((i + 0.5) * run);
+                this._activeBatch.addBox(
+                    matKey, mat,
+                    alongX ? (x + offset) : x,
+                    baseY + (stepTop - baseY) * 0.5,
+                    alongX ? z : (z + offset),
+                    alongX ? run : width,
+                    stepTop - baseY,
+                    alongX ? width : run
+                );
+            }
+
+            const startCoord = alongX ? (x - sign * runLength * 0.5) : (z - sign * runLength * 0.5);
+            const endCoord = alongX ? (x + sign * runLength * 0.5) : (z + sign * runLength * 0.5);
+            this._registerElement({
+                id: idPrefix + '_ramp_collider',
+                kind: 'stair_ramp',
+                x: x,
+                baseY: baseY,
+                z: z,
+                width: alongX ? runLength : width,
+                height: totalHeight,
+                depth: alongX ? width : runLength,
+                surfaceType: surfaceType || 'steel',
+                blocksMovement: true,
+                blocksBullets: true,
+                skipVisual: true,
+                ramp: {
+                    axis: alongX ? 'x' : 'z',
+                    start: startCoord,
+                    end: endCoord,
+                    startY: baseY,
+                    endY: baseY + totalHeight
+                }
+            });
+        }
+
+        // ====================================================================
+        // 10C. 必做核心：【黑色行動戰術評估靶場】（60 × 80，6 × 8 網格）
+        // ====================================================================
+
+        _buildBlackOpsTacticalRange() {
+            const THREE = global.THREE;
+            const M = this._createTacticalRangeMaterials();
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
+            this.spawnPoints = [];
+            this._initGridRegistry(6, 8, 10.0, 'firing_range');
+
+            const W = 60.0;
+            const D = 80.0;
+            const H = 7.2;
+            const T = 0.4;
+
+            // 全封閉地坪、天花板與外圍 0.4 單位厚牆體
+            batch.addBox('epoxy', M.epoxyFloor, W * 0.5, -0.05, D * 0.5, W, 0.1, D);
+            this._registerElement({
+                id: 'botr_ceiling', kind: 'ceiling',
+                x: W * 0.5, baseY: H, z: D * 0.5, width: W + T * 2, height: 0.4, depth: D + T * 2,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_wall_west', kind: 'perimeter_wall',
+                x: -T * 0.5, baseY: 0, z: D * 0.5, width: T, height: H, depth: D + T * 2,
+                matKey: 'dark_wall', material: M.darkWall, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_wall_east', kind: 'perimeter_wall',
+                x: W + T * 0.5, baseY: 0, z: D * 0.5, width: T, height: H, depth: D + T * 2,
+                matKey: 'dark_wall', material: M.darkWall, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_wall_north_z80', kind: 'perimeter_wall',
+                x: W * 0.5, baseY: 0, z: D + T * 0.5, width: W, height: H, depth: T,
+                matKey: 'dark_wall', material: M.darkWall, surfaceType: 'concrete'
+            });
+            // Z = 0 南牆（[1,0] 處留寬 2.4 × 高 2.4 雙開防爆氣密門洞，中心 X = 15.0）
+            this._registerElement({
+                id: 'botr_wall_south_left', kind: 'perimeter_wall',
+                x: 6.9, baseY: 0, z: -T * 0.5, width: 13.8, height: H, depth: T,
+                matKey: 'dark_wall', material: M.darkWall, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_wall_south_right', kind: 'perimeter_wall',
+                x: 38.1, baseY: 0, z: -T * 0.5, width: 43.8, height: H, depth: T,
+                matKey: 'dark_wall', material: M.darkWall, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_blast_door_lintel', kind: 'door_lintel',
+                x: 15.0, baseY: 2.4, z: -T * 0.5, width: 2.4, height: H - 2.4, depth: T,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+
+            // 一、西側：主射擊長廊區（X: 0~20, Z: 0~80）
+            // [0,0] 靠西牆長 8 × 寬 1.2 改槍台 + 武器測試箱 + 電子顯示屏 + 冷白 LED 模組化槍架
+            this._registerElement({
+                id: 'botr_workbench_0_0', kind: 'gun_workbench',
+                x: 0.8, baseY: 0, z: 5.0, width: 1.2, height: 0.95, depth: 8.0,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            batch.addBox('ammo_green', M.ammoGreen, 0.75, 1.12, 2.6, 0.7, 0.34, 1.1);
+            batch.addBox('ammo_green', M.ammoGreen, 0.75, 1.12, 4.4, 0.7, 0.34, 1.1);
+            batch.addBox('matte_steel', M.matteSteel, 0.75, 1.32, 6.8, 0.14, 0.55, 0.95);
+            batch.addBox('cold_white', M.lightColdWhite, 0.83, 1.32, 6.8, 0.04, 0.46, 0.86);
+            batch.addBox('cold_white', M.lightColdWhite, 0.22, 1.9, 5.0, 0.04, 1.2, 6.4);
+            batch.addBox('matte_steel', M.matteSteel, 0.27, 1.9, 5.0, 0.08, 1.05, 6.1);
+
+            // [1,0] 雙開防爆氣密門門葉、綠色彈藥補給箱與急救包掛架
+            batch.addBox('matte_steel', M.matteSteel, 14.38, 1.2, 0.02, 1.16, 2.36, 0.14);
+            batch.addBox('matte_steel', M.matteSteel, 15.62, 1.2, 0.02, 1.16, 2.36, 0.14);
+            this._registerElement({
+                id: 'botr_ammo_crate_1_0', kind: 'ammo_crate',
+                x: 17.4, baseY: 0, z: 1.1, width: 1.4, height: 0.9, depth: 0.9,
+                matKey: 'ammo_green', material: M.ammoGreen, surfaceType: 'steel'
+            });
+            batch.addBox('beacon_red', M.beaconRed, 18.8, 1.45, 0.32, 0.55, 0.65, 0.25);
+
+            // [0,1] & [1,1] 沿 Z = 15 橫向 4 個標準射擊隔間（寬 4.0）
+            const laneCentersX = [3.5, 7.5, 11.5, 15.5];
+            const dividerXs = [1.5, 5.5, 9.5, 13.5, 17.5];
+            for (let i = 0; i < dividerXs.length; i++) {
+                this._registerElement({
+                    id: 'botr_stall_steel_' + i, kind: 'stall_divider',
+                    x: dividerXs[i], baseY: 0, z: 15.0, width: 0.2, height: 1.4, depth: 2.2,
+                    matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                });
+                this._registerElement({
+                    id: 'botr_stall_glass_' + i, kind: 'stall_glass',
+                    x: dividerXs[i], baseY: 1.4, z: 15.0, width: 0.08, height: 1.0, depth: 2.2,
+                    matKey: 'glass_bp', material: M.glassBulletproof, surfaceType: 'glass',
+                    blocksMovement: true, blocksBullets: false
+                });
+            }
+            for (let i = 0; i < laneCentersX.length; i++) {
+                const lx = laneCentersX[i];
+                this._registerElement({
+                    id: 'botr_shooting_desk_' + i, kind: 'shooting_desk',
+                    x: lx, baseY: 0, z: 15.4, width: 3.7, height: 1.0, depth: 1.0,
+                    matKey: 'rubber', material: M.rubberBlack, surfaceType: 'rubber'
+                });
+                batch.addBox('matte_steel', M.matteSteel, lx + 1.45, 1.06, 15.35, 0.36, 0.12, 0.42);
+                batch.addBox('beacon_green', M.beaconGreen, lx + 1.4, 1.13, 15.26, 0.08, 0.04, 0.08);
+                batch.addBox('beacon_red', M.beaconRed, lx + 1.5, 1.13, 15.44, 0.08, 0.04, 0.08);
+            }
+
+            // [0,2] ~ [1,6] 50 公尺核心射擊靶道區（Z: 20~70）
+            const distMarksZ = [20, 30, 40, 50, 60];
+            for (let i = 0; i < distMarksZ.length; i++) {
+                batch.addBox('line_white', M.lineWhite, 10.0, 0.012, distMarksZ[i], 19.2, 0.02, 0.24);
+            }
+            batch.addBox('acoustic', M.acousticFoam, 0.1, 3.6, 45.0, 0.16, 6.4, 50.0);
+            batch.addBox('acoustic', M.acousticFoam, 19.7, 3.6, 45.0, 0.16, 6.4, 50.0);
+            for (let z = 20.0; z <= 70.0; z += 5.0) {
+                batch.addBox('warm_amber', M.lightWarmAmber, 0.2, 3.6, z, 0.08, 5.2, 0.16);
+                batch.addBox('warm_amber', M.lightWarmAmber, 19.6, 3.6, z, 0.08, 5.2, 0.16);
+            }
+            const railTargetsZ = [28.0, 38.0, 48.0, 62.0];
+            for (let i = 0; i < laneCentersX.length; i++) {
+                const lx = laneCentersX[i];
+                batch.addBox('matte_steel', M.matteSteel, lx, H - 0.18, 45.0, 0.22, 0.28, 54.0);
+                batch.addBox('silver_steel', M.silverSteel, lx, 4.6, railTargetsZ[i], 0.06, 4.8, 0.06);
+                this._registerElement({
+                    id: 'botr_rail_target_' + i, kind: 'tactical_target',
+                    x: lx, baseY: 1.1, z: railTargetsZ[i], width: 0.65, height: 1.45, depth: 0.08,
+                    matKey: 'target_enemy', material: M.targetEnemy, surfaceType: 'paper',
+                    blocksMovement: false, blocksBullets: true
+                });
+            }
+            for (let z = 22.0; z <= 68.0; z += 8.0) {
+                this._registerElement({
+                    id: 'botr_baffle_' + Math.round(z), kind: 'ricochet_baffle',
+                    x: 10.0, baseY: H - 1.35, z: z, width: 19.2, height: 1.25, depth: 0.5,
+                    rotX: Math.PI / 6,
+                    matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel',
+                    blocksMovement: false, blocksBullets: true
+                });
+            }
+            // [0,3]（25m處）與 [1,5]（45m處）電動翻轉抗彈鋼板人形靶
+            this._registerElement({
+                id: 'botr_popup_steel_25m', kind: 'armor_steel_target',
+                x: 5.5, baseY: 0.0, z: 40.0, width: 0.72, height: 1.55, depth: 0.14,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_popup_steel_45m', kind: 'armor_steel_target',
+                x: 13.5, baseY: 0.0, z: 60.0, width: 0.72, height: 1.55, depth: 0.14,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+
+            // [0,7] & [1,7] 貼 Z = 80 向下傾斜 45 度吸彈斜坡（高 4.0）+ 紅色警示燈 + 排煙風機格柵
+            this._registerElement({
+                id: 'botr_bullet_trap_slope', kind: 'bullet_backstop',
+                x: 10.0, baseY: 0.0, z: 78.2, width: 19.6, height: 4.0, depth: 2.8,
+                rotX: Math.PI * 0.25,
+                matKey: 'rubber', material: M.rubberBlack, surfaceType: 'steel'
+            });
+            batch.addBox('beacon_red', M.beaconRed, 10.0, 5.2, 79.4, 0.45, 0.45, 0.45);
+            batch.addBox('silver_steel', M.silverSteel, 17.5, 5.5, 79.6, 3.2, 2.2, 0.3);
+
+            // 二、中央通道與觀察走廊區（X: 20~30, Z: 0~80）
+            this._registerElement({
+                id: 'botr_corridor_west_wall', kind: 'soundproof_wall',
+                x: 20.0, baseY: 0, z: 40.0, width: T, height: H, depth: D,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+
+            // [2,0] & [2,1] 戰術簡報與控制室
+            this._registerElement({
+                id: 'botr_ctrl_south_sill', kind: 'control_wall',
+                x: 25.0, baseY: 0, z: 20.0, width: 10.0, height: 1.0, depth: T,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_south_glass', kind: 'control_glass',
+                x: 25.0, baseY: 1.0, z: 20.0, width: 7.6, height: 1.8, depth: 0.1,
+                matKey: 'glass_bp', material: M.glassBulletproof, surfaceType: 'glass',
+                blocksMovement: true, blocksBullets: false
+            });
+            this._registerElement({
+                id: 'botr_ctrl_south_head', kind: 'control_wall',
+                x: 25.0, baseY: 2.8, z: 20.0, width: 10.0, height: H - 2.8, depth: T,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_east_2_0_a', kind: 'control_wall',
+                x: 30.0, baseY: 0, z: 2.2, width: T, height: H, depth: 4.4,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_east_2_0_lintel', kind: 'door_lintel',
+                x: 30.0, baseY: 2.2, z: 5.0, width: T, height: H - 2.2, depth: 1.2,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_east_2_0_b', kind: 'control_wall',
+                x: 30.0, baseY: 0, z: 7.8, width: T, height: H, depth: 4.4,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_east_2_1_sill', kind: 'control_wall',
+                x: 30.0, baseY: 0, z: 15.0, width: T, height: 1.0, depth: 10.0,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_east_2_1_glass', kind: 'control_glass',
+                x: 30.0, baseY: 1.0, z: 15.0, width: 0.1, height: 1.6, depth: 8.8,
+                matKey: 'glass_bp', material: M.glassBulletproof, surfaceType: 'glass',
+                blocksMovement: true, blocksBullets: false
+            });
+            this._registerElement({
+                id: 'botr_ctrl_east_2_1_head', kind: 'control_wall',
+                x: 30.0, baseY: 2.6, z: 15.0, width: T, height: H - 2.6, depth: 10.0,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_console_main', kind: 'console_desk',
+                x: 25.0, baseY: 0, z: 16.5, width: 5.2, height: 0.95, depth: 1.1,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_ctrl_sandtable', kind: 'tactical_sandtable',
+                x: 25.0, baseY: 0, z: 8.0, width: 2.8, height: 0.9, depth: 2.0,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'steel'
+            });
+            batch.addBox('cold_white', M.lightColdWhite, 25.0, 0.93, 8.0, 2.4, 0.05, 1.6);
+
+            // [2,2] ~ [2,5] 防彈玻璃中央觀察長廊（Z: 20~60）
+            this._registerElement({
+                id: 'botr_obs_east_sill', kind: 'obs_wall',
+                x: 30.0, baseY: 0, z: 40.0, width: T, height: 1.0, depth: 40.0,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_obs_east_glass', kind: 'obs_glass',
+                x: 30.0, baseY: 1.0, z: 40.0, width: 0.14, height: 1.6, depth: 39.2,
+                matKey: 'glass_bp', material: M.glassBulletproof, surfaceType: 'glass',
+                blocksMovement: true, blocksBullets: false
+            });
+            this._registerElement({
+                id: 'botr_obs_east_head', kind: 'obs_wall',
+                x: 30.0, baseY: 2.6, z: 40.0, width: T, height: H - 2.6, depth: 40.0,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            for (let z = 25.0; z <= 55.0; z += 10.0) {
+                this._registerElement({
+                    id: 'botr_bench_' + Math.round(z), kind: 'metal_bench',
+                    x: 21.2, baseY: 0, z: z, width: 0.7, height: 0.48, depth: 2.4,
+                    matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'steel'
+                });
+                batch.addBox('beacon_red', M.beaconRed, 20.32, 1.25, z + 2.4, 0.24, 0.75, 0.55);
+            }
+
+            // [2,6] & [2,7] CQB 模擬屋準備閘門區（Z: 60~80）
+            this._registerElement({
+                id: 'botr_gate_wall_a', kind: 'corridor_wall',
+                x: 30.0, baseY: 0, z: 62.2, width: T, height: H, depth: 4.4,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_gate_wall_lintel', kind: 'door_lintel',
+                x: 30.0, baseY: 2.2, z: 65.0, width: T, height: H - 2.2, depth: 1.2,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_gate_wall_b', kind: 'corridor_wall',
+                x: 30.0, baseY: 0, z: 67.8, width: T, height: H, depth: 4.4,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            batch.addBox('beacon_red', M.beaconRed, 29.72, 2.55, 65.0, 0.14, 0.22, 0.45);
+            batch.addBox('beacon_green', M.beaconGreen, 29.72, 2.55, 65.5, 0.14, 0.22, 0.22);
+            this._registerElement({
+                id: 'botr_flashbang_box', kind: 'supply_crate',
+                x: 29.1, baseY: 0, z: 63.2, width: 0.9, height: 0.85, depth: 1.1,
+                matKey: 'ammo_green', material: M.ammoGreen, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_turn_wall_s', kind: 'corridor_wall',
+                x: 30.0, baseY: 0, z: 71.6, width: T, height: H, depth: 3.2,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            this._registerElement({
+                id: 'botr_turn_wall_n', kind: 'corridor_wall',
+                x: 30.0, baseY: 0, z: 78.4, width: T, height: H, depth: 3.2,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete'
+            });
+            batch.addCylinder('silver_steel', M.silverSteel, 21.0, 2.5, 79.0, 0.45, 0.45, 0.12, 16, Math.PI * 0.35, 0, Math.PI * 0.25);
+
+            // 三、東側：CQB 室內近戰模擬屋（Killhouse，X: 30~60, Z: 0~50，高 3.0m 不封頂）
+            const cqbH = 3.0;
+            const addCqbWall = (id, x, z, w, d) => {
+                this._registerElement({
+                    id: 'botr_cqb_' + id, kind: 'cqb_wall',
+                    x: x, baseY: 0, z: z, width: w, height: cqbH, depth: d,
+                    matKey: 'plywood', material: M.plywood, surfaceType: 'wood'
+                });
+            };
+            for (let x = 35.0; x <= 55.0; x += 10.0) {
+                batch.addBox('matte_steel', M.matteSteel, x, 6.6, 25.0, 0.3, 0.3, 50.0);
+                batch.addBox('cold_white', M.lightColdWhite, x, 6.35, 25.0, 0.45, 0.12, 46.0);
+            }
+
+            // [3,4], [4,4], [5,4] 入口玄關與 L 型走廊
+            addCqbWall('foyer_s1', 33.0, 42.0, 6.0, T);
+            addCqbWall('foyer_n1', 33.0, 48.0, 6.0, T);
+            this._registerElement({
+                id: 'botr_cqb_foyer_crate', kind: 'wood_cover',
+                x: 34.4, baseY: 0, z: 45.0, width: 1.4, height: 1.2, depth: 1.4,
+                matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood'
+            });
+            this._registerElement({
+                id: 'botr_cqb_corner_target', kind: 'tactical_target',
+                x: 35.6, baseY: 0, z: 47.2, width: 0.65, height: 1.5, depth: 0.1,
+                matKey: 'target_enemy', material: M.targetEnemy, surfaceType: 'paper'
+            });
+            addCqbWall('hall_n_sill', 46.0, 48.0, 20.0, 1.0);
+            addCqbWall('hall_n_head', 46.0, 48.0, 20.0, 0.8);
+            addCqbWall('hall_n_p1', 38.0, 48.0, 4.0, T);
+            addCqbWall('hall_n_p2', 46.0, 48.0, 4.0, T);
+            addCqbWall('hall_n_p3', 53.0, 48.0, 2.0, T);
+            this._registerElement({
+                id: 'botr_cqb_tires', kind: 'tire_stack',
+                x: 57.6, baseY: 0, z: 46.8, width: 1.8, height: 1.25, depth: 1.8,
+                matKey: 'rubber', material: M.rubberBlack, surfaceType: 'rubber'
+            });
+
+            // [3,2], [4,2], [3,3], [4,3] 中央客廳與雙門交火室
+            addCqbWall('living_s_w', 35.0, 40.0, 10.0, T);
+            addCqbWall('living_s_e', 44.0, 40.0, 6.0, T);
+            addCqbWall('living_e_wall', 50.0, 30.0, T, 20.0);
+            this._registerElement({
+                id: 'botr_cqb_sofa', kind: 'sofa_cover',
+                x: 34.0, baseY: 0, z: 34.0, width: 2.6, height: 0.85, depth: 1.1,
+                matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'wood'
+            });
+            this._registerElement({
+                id: 'botr_cqb_coffee_table', kind: 'table_cover',
+                x: 34.0, baseY: 0, z: 31.8, width: 1.8, height: 0.55, depth: 0.9,
+                matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood'
+            });
+            this._registerElement({
+                id: 'botr_cqb_hostage_target', kind: 'hostage_target',
+                x: 36.2, baseY: 0, z: 36.4, width: 0.65, height: 1.55, depth: 0.1,
+                matKey: 'target_hostage', material: M.targetHostage, surfaceType: 'paper'
+            });
+            this._registerElement({
+                id: 'botr_cqb_masked_enemy', kind: 'tactical_target',
+                x: 37.0, baseY: 0, z: 36.6, width: 0.65, height: 1.55, depth: 0.1,
+                matKey: 'target_enemy', material: M.targetEnemy, surfaceType: 'paper'
+            });
+            addCqbWall('double_door_w', 35.0, 30.0, 10.0, T);
+            addCqbWall('double_door_c', 45.0, 30.0, 4.0, T);
+            this._registerElement({
+                id: 'botr_cqb_bookshelf', kind: 'bookshelf_cover',
+                x: 45.0, baseY: 0, z: 28.4, width: 2.2, height: 1.8, depth: 0.6,
+                matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood'
+            });
+
+            // [5,2] & [5,3] 東側狙擊長廊與高 1.8（6 階台階）鋼結構二層觀察平台（X: 53~59, Z: 28~36，精準覆蓋 09 出生點 (54, 1.8, 32)）
+            this._registerElement({
+                id: 'botr_cqb_platform_deck', kind: 'steel_platform',
+                x: 56.0, baseY: 1.65, z: 32.0, width: 6.0, height: 0.15, depth: 8.0,
+                matKey: 'grate_steel', material: M.grateSteel, surfaceType: 'steel'
+            });
+            this._registerElement({
+                id: 'botr_cqb_platform_rail', kind: 'steel_rail',
+                x: 53.1, baseY: 1.8, z: 32.0, width: 0.12, height: 1.1, depth: 8.0,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel',
+                blocksMovement: true, blocksBullets: false
+            });
+            this._buildBoxStaircase('botr_cqb_plat_stair', 56.0, 0.0, 37.5, 2.2, 1.8, 3.0, 6, '-z', 'matte_steel', M.matteSteel, 'steel');
+
+            // [3,0]~[5,1] 北側終點清剿區與撤離走廊
+            addCqbWall('north_zone_s', 42.0, 20.0, 24.0, T);
+            for (let i = 0; i < 4; i++) {
+                const dx = 33.5 + i * 4.2;
+                this._registerElement({
+                    id: 'botr_office_desk_' + i, kind: 'office_cubicle',
+                    x: dx, baseY: 0, z: 14.5, width: 2.4, height: 1.3, depth: 1.6,
+                    matKey: 'plywood', material: M.plywood, surfaceType: 'wood'
+                });
+            }
+            addCqbWall('obj_room_w', 50.0, 14.0, T, 8.0);
+            this._registerElement({
+                id: 'botr_objective_intel_box', kind: 'objective_bomb',
+                x: 55.0, baseY: 0, z: 15.0, width: 1.1, height: 0.85, depth: 0.8,
+                matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+            });
+            batch.addBox('beacon_red', M.beaconRed, 55.0, 0.92, 15.0, 0.35, 0.12, 0.25);
+            addCqbWall('extract_corridor_wall', 47.0, 6.0, 26.0, T);
+
+            // 四、東南側：身法與障礙極限測試場（X: 30~60, Z: 50~80）
+            const beamHeights = [1.3, 1.0, 0.6];
+            const laneBaseXs = [35.0, 45.0, 55.0];
+            for (let i = 0; i < 3; i++) {
+                const bx = laneBaseXs[i];
+                const bh = beamHeights[i];
+                this._registerElement({
+                    id: 'botr_agility_post_l_' + i, kind: 'agility_post',
+                    x: bx - 1.65, baseY: 0, z: 55.0, width: 0.3, height: 2.6, depth: 0.6,
+                    matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                });
+                this._registerElement({
+                    id: 'botr_agility_post_r_' + i, kind: 'agility_post',
+                    x: bx + 1.65, baseY: 0, z: 55.0, width: 0.3, height: 2.6, depth: 0.6,
+                    matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                });
+                this._registerElement({
+                    id: 'botr_agility_beam_' + i, kind: 'slide_beam',
+                    x: bx, baseY: bh, z: 55.0, width: 3.0, height: 0.35, depth: 0.5,
+                    matKey: 'warm_amber', material: M.lightWarmAmber, surfaceType: 'steel'
+                });
+            }
+
+            const climbHeights = [1.1, 1.8, 2.4];
+            for (let i = 0; i < 3; i++) {
+                const cx = laneBaseXs[i];
+                this._registerElement({
+                    id: 'botr_vault_wall_' + i, kind: 'vault_wall',
+                    x: cx, baseY: 0, z: 65.0, width: 4.2, height: climbHeights[i], depth: 0.45,
+                    matKey: 'concrete', material: M.concrete, surfaceType: 'concrete'
+                });
+            }
+            this._registerElement({
+                id: 'botr_hang_pistol_target', kind: 'tactical_target',
+                x: 55.0, baseY: 1.5, z: 68.5, width: 0.6, height: 1.2, depth: 0.1,
+                matKey: 'target_enemy', material: M.targetEnemy, surfaceType: 'paper'
+            });
+
+            // [3,7] ~ [5,7] 階梯與斜坡步態測試台（寬 12 × 高 3.6 雙向測試台）
+            this._registerElement({
+                id: 'botr_gait_platform_top', kind: 'gait_platform',
+                x: 46.0, baseY: 0.0, z: 75.0, width: 6.0, height: 3.6, depth: 8.0,
+                matKey: 'concrete', material: M.concrete, surfaceType: 'concrete'
+            });
+            const rampSpanX = 3.6 / Math.tan((25.0 * Math.PI) / 180.0);
+            this._registerElement({
+                id: 'botr_gait_ramp_west', kind: 'gait_ramp',
+                x: 43.0 - rampSpanX * 0.5, baseY: 0.0, z: 75.0,
+                width: rampSpanX, height: 3.6, depth: 6.0,
+                surfaceType: 'rubber',
+                skipVisual: true,
+                ramp: { axis: 'x', start: 43.0 - rampSpanX, end: 43.0, startY: 0.0, endY: 3.6 }
+            });
+            const rampHyp = Math.hypot(rampSpanX, 3.6);
+            const rampGeo = new THREE.BoxGeometry(rampHyp, 0.24, 6.0);
+            this._disposables.push(rampGeo);
+            const rampMesh = new THREE.Mesh(rampGeo, M.rubberBlack);
+            rampMesh.position.set(43.0 - rampSpanX * 0.5, 1.8, 75.0);
+            rampMesh.rotation.z = Math.atan2(3.6, rampSpanX);
+            rampMesh.castShadow = true;
+            rampMesh.receiveShadow = true;
+            this.rootGroup.add(rampMesh);
+
+            this._buildBoxStaircase('botr_gait_scissor_east', 51.7, 0.0, 75.0, 6.0, 3.6, 5.4, 18, '-x', 'concrete_dark', M.concreteDark, 'concrete');
+            this._registerElement({
+                id: 'botr_gait_top_target', kind: 'tactical_target',
+                x: 46.0, baseY: 3.6, z: 78.4, width: 0.7, height: 1.5, depth: 0.1,
+                matKey: 'target_enemy', material: M.targetEnemy, surfaceType: 'paper'
+            });
+
+            this.spawnPoints = [
+                { x: 35.0, y: 0.0, z: 45.0, sector: 'range_cqb_killhouse' },
+                { x: 52.0, y: 0.0, z: 45.0, sector: 'range_cqb_killhouse' },
+                { x: 36.0, y: 0.0, z: 34.0, sector: 'range_cqb_killhouse' },
+                { x: 46.0, y: 0.0, z: 24.0, sector: 'range_cqb_killhouse' },
+                { x: 54.0, y: 1.8, z: 32.0, sector: 'range_cqb_killhouse' },
+                { x: 36.0, y: 0.0, z: 14.0, sector: 'range_cqb_killhouse' },
+                { x: 54.0, y: 0.0, z: 14.0, sector: 'range_cqb_killhouse' },
+                { x: 45.0, y: 0.0, z: 55.0, sector: 'range_agility_course' },
+                { x: 45.0, y: 0.0, z: 65.0, sector: 'range_agility_course' }
+            ];
+
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
+        }
+
+        // ====================================================================
+        // 10D. 地圖一：【極地數據中心：零度伺服器機房】（100 × 100，10 × 10 網格）
+        // ====================================================================
+
+        _buildZeroDegreeServerVault() {
+            const THREE = global.THREE;
+            const M = this._createTacticalRangeMaterials();
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
+            this.spawnPoints = [];
+            this._initGridRegistry(10, 10, 10.0, 'zero_degree_server_vault');
+
+            const W = 100.0;
+            const D = 100.0;
+            const H = 7.2;
+            const MEZZ_Y = 3.6;
+
+            batch.addBox('epoxy', M.epoxyFloor, 50.0, -0.05, 50.0, W, 0.1, D);
+            this._registerElement({ id: 'zdsv_ceil', kind: 'ceiling', x: 50.0, baseY: H, z: 50.0, width: W, height: 0.4, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
+            this._registerElement({ id: 'zdsv_wall_w', kind: 'wall', x: -0.2, baseY: 0, z: 50.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
+            this._registerElement({ id: 'zdsv_wall_e', kind: 'wall', x: 100.2, baseY: 0, z: 50.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
+            this._registerElement({ id: 'zdsv_wall_s', kind: 'wall', x: 50.0, baseY: 0, z: -0.2, width: W, height: H, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+            this._registerElement({ id: 'zdsv_wall_n', kind: 'wall', x: 50.0, baseY: 0, z: 100.2, width: W, height: H, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+
+            // 1. 中央核心反應冷卻井（Grid [4,4], [5,4], [4,5], [5,5]）
+            batch.addCylinder('liquid_n2', M.liquidNitrogen, 50.0, 3.6, 50.0, 6.0, 6.0, H, 8);
+            this._registerElement({
+                id: 'zdsv_core_cryo_col', kind: 'cryo_core',
+                x: 50.0, baseY: 0, z: 50.0, width: 11.2, height: H, depth: 11.2,
+                matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'glass', skipVisual: true
+            });
+            const railDirs = [[50, 42.4, 9.0, 0.2], [50, 57.6, 9.0, 0.2], [42.4, 50, 0.2, 9.0], [57.6, 50, 0.2, 9.0]];
+            for (let i = 0; i < railDirs.length; i++) {
+                this._registerElement({
+                    id: 'zdsv_core_rail_' + i, kind: 'guard_rail',
+                    x: railDirs[i][0], baseY: 0, z: railDirs[i][1], width: railDirs[i][2], height: 1.1, depth: railDirs[i][3],
+                    matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'steel',
+                    blocksMovement: true, blocksBullets: false
+                });
+            }
+            const corePillars = [[41.5, 41.5], [58.5, 41.5], [41.5, 58.5], [58.5, 58.5]];
+            for (let i = 0; i < 4; i++) {
+                batch.addCylinder('concrete_dark', M.concreteDark, corePillars[i][0], 3.6, corePillars[i][1], 0.6, 0.6, H, 12);
+                this._registerElement({
+                    id: 'zdsv_core_pillar_' + i, kind: 'pillar',
+                    x: corePillars[i][0], baseY: 0, z: corePillars[i][1], width: 1.2, height: H, depth: 1.2,
+                    matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete', skipVisual: true
+                });
+            }
+
+            // 2. 西側與東側主伺服器陣列區（Grid [1~3, 2~7] & [6~8, 2~7]）
+            const serverCols = [1, 2, 3, 6, 7, 8];
+            for (let ci = 0; ci < serverCols.length; ci++) {
+                const gx = serverCols[ci];
+                for (let gz = 2; gz <= 7; gz++) {
+                    const cx = gx * 10.0 + 5.0;
+                    const cz = gz * 10.0 + 5.0;
+                    const isDoghole = (gx === 2 && gz === 3) || (gx === 7 && gz === 6) || (gx === 3 && gz === 6) || (gx === 6 && gz === 3);
+                    const rackDepth = isDoghole ? 4.0 : 8.0;
+                    const rackZ = isDoghole ? (cz - 2.0) : cz;
+
+                    this._registerElement({
+                        id: 'zdsv_rack_w_' + gx + '_' + gz, kind: 'server_rack',
+                        x: cx - 2.5, baseY: 0, z: rackZ, width: 1.2, height: 2.8, depth: rackDepth,
+                        matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                    });
+                    this._registerElement({
+                        id: 'zdsv_rack_e_' + gx + '_' + gz, kind: 'server_rack',
+                        x: cx + 2.5, baseY: 0, z: rackZ, width: 1.2, height: 2.8, depth: rackDepth,
+                        matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                    });
+                    if (isDoghole) {
+                        this._registerElement({
+                            id: 'zdsv_cart_' + gx + '_' + gz, kind: 'maint_cart',
+                            x: cx, baseY: 0, z: cz + 2.4, width: 1.4, height: 1.05, depth: 1.0,
+                            matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'steel'
+                        });
+                    }
+                }
+            }
+
+            // 3. 二層高空鋼格柵維修天橋網（Y = 3.6，完全對齊 09 號模組 getSurfaceHeightAt 範圍）
+            const catwalkRects = [
+                { id: 'cw_west', x: 25.0, z: 50.0, w: 2.4, d: 80.0 },
+                { id: 'cw_east', x: 75.0, z: 50.0, w: 2.4, d: 80.0 },
+                { id: 'cw_south', x: 50.0, z: 25.0, w: 47.6, d: 2.4 },
+                { id: 'cw_north', x: 50.0, z: 75.0, w: 47.6, d: 2.4 }
+            ];
+            for (let i = 0; i < catwalkRects.length; i++) {
+                const cw = catwalkRects[i];
+                this._registerElement({
+                    id: 'zdsv_' + cw.id, kind: 'catwalk_deck',
+                    x: cw.x, baseY: MEZZ_Y - 0.15, z: cw.z, width: cw.w, height: 0.15, depth: cw.d,
+                    matKey: 'grate_steel', material: M.grateSteel, surfaceType: 'steel'
+                });
+            }
+            this._buildBoxStaircase('zdsv_stair_sw', 18.0, 0.0, 15.0, 2.2, MEZZ_Y, 6.0, 18, '+x', 'silver_steel', M.silverSteel, 'steel');
+            this._buildBoxStaircase('zdsv_stair_se', 82.0, 0.0, 15.0, 2.2, MEZZ_Y, 6.0, 18, '-x', 'silver_steel', M.silverSteel, 'steel');
+            this._buildBoxStaircase('zdsv_stair_nw', 18.0, 0.0, 85.0, 2.2, MEZZ_Y, 6.0, 18, '+x', 'silver_steel', M.silverSteel, 'steel');
+            this._buildBoxStaircase('zdsv_stair_ne', 82.0, 0.0, 85.0, 2.2, MEZZ_Y, 6.0, 18, '-x', 'silver_steel', M.silverSteel, 'steel');
+
+            // 4. 南北兩端出生點與安檢大廳（Grid [0~9, 0] & [0~9, 9]）
+            const lobbyZs = [10.0, 90.0];
+            for (let li = 0; li < lobbyZs.length; li++) {
+                const lz = lobbyZs[li];
+                this._registerElement({ id: 'zdsv_lobby_wall_l_' + li, kind: 'lobby_wall', x: 22.0, baseY: 0, z: lz, width: 32.0, height: H, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+                this._registerElement({ id: 'zdsv_lobby_wall_r_' + li, kind: 'lobby_wall', x: 78.0, baseY: 0, z: lz, width: 32.0, height: H, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+                for (let ux = 14.0; ux <= 34.0; ux += 10.0) {
+                    this._registerElement({ id: 'zdsv_ups_w_' + li + '_' + ux, kind: 'ups_cabinet', x: ux, baseY: 0, z: lz + (li === 0 ? -4.5 : 4.5), width: 3.2, height: 2.2, depth: 1.4, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                    this._registerElement({ id: 'zdsv_ups_e_' + li + '_' + ux, kind: 'ups_cabinet', x: 100.0 - ux, baseY: 0, z: lz + (li === 0 ? -4.5 : 4.5), width: 3.2, height: 2.2, depth: 1.4, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                }
+            }
+
+            // 5. 東西最外側管線維修暗廊（Grid [0, 1~8] & [9, 1~8]）
+            this._registerElement({ id: 'zdsv_pipe_wall_w', kind: 'corridor_wall', x: 6.0, baseY: 0, z: 50.0, width: 0.4, height: H, depth: 76.0, matKey: 'concrete_dark', material: M.concreteDark });
+            this._registerElement({ id: 'zdsv_pipe_wall_e', kind: 'corridor_wall', x: 94.0, baseY: 0, z: 50.0, width: 0.4, height: H, depth: 76.0, matKey: 'concrete_dark', material: M.concreteDark });
+            for (let z = 15.0; z <= 85.0; z += 10.0) {
+                this._registerElement({ id: 'zdsv_ibeam_w_' + z, kind: 'cover_pillar', x: 1.2, baseY: 0, z: z, width: 0.8, height: H, depth: 0.8, matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'steel' });
+                this._registerElement({ id: 'zdsv_ibeam_e_' + z, kind: 'cover_pillar', x: 98.8, baseY: 0, z: z, width: 0.8, height: H, depth: 0.8, matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'steel' });
+            }
+
+            this.spawnPoints = [
+                { x: 50.0, y: 0.0, z: 92.0, sector: 'server_security_lobby' },
+                { x: 25.0, y: 0.0, z: 92.0, sector: 'server_security_lobby' },
+                { x: 75.0, y: 0.0, z: 92.0, sector: 'server_security_lobby' },
+                { x: 5.0,  y: 0.0, z: 50.0, sector: 'server_pipe_corridor' },
+                { x: 95.0, y: 0.0, z: 50.0, sector: 'server_pipe_corridor' },
+                { x: 36.0, y: 0.0, z: 50.0, sector: 'server_cooling_core' },
+                { x: 64.0, y: 0.0, z: 50.0, sector: 'server_cooling_core' },
+                { x: 25.0, y: 3.6, z: 50.0, sector: 'server_upper_catwalk' },
+                { x: 75.0, y: 3.6, z: 50.0, sector: 'server_upper_catwalk' }
+            ];
+
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
+        }
+
+        // ====================================================================
+        // 10E. 地圖二：【暴雨貨運站：24號高架月台】（120 × 90，12 × 9 網格）
+        // ====================================================================
+
+        _buildPier24RainTerminal() {
+            const THREE = global.THREE;
+            const M = this._createTacticalRangeMaterials();
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
+            this.spawnPoints = [];
+            this._initGridRegistry(12, 9, 10.0, 'pier_24_rain_terminal');
+
+            const W = 120.0;
+            const D = 90.0;
+
+            batch.addBox('wet_asphalt', M.wetAsphalt, 60.0, -0.05, 45.0, W, 0.1, D);
+            this._registerElement({ id: 'p24_wall_w', kind: 'perimeter', x: -0.2, baseY: 0, z: 45.0, width: 0.4, height: 4.5, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
+            this._registerElement({ id: 'p24_wall_e', kind: 'perimeter', x: 120.2, baseY: 0, z: 45.0, width: 0.4, height: 4.5, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
+            this._registerElement({ id: 'p24_wall_s', kind: 'perimeter', x: 60.0, baseY: 0, z: -0.2, width: W, height: 6.4, depth: 0.4, matKey: 'concrete_dark', material: M.concreteDark });
+            this._registerElement({ id: 'p24_wall_n', kind: 'perimeter', x: 60.0, baseY: 0, z: 90.2, width: W, height: 4.5, depth: 0.4, matKey: 'concrete_dark', material: M.concreteDark });
+
+            // 1. 中央雙軌貨運火車陣列（Grid [1~10, 3], [1~10, 4], [1~10, 5]）
+            for (let c = 0; c < 5; c++) {
+                const carX = 20.0 + c * 20.0;
+                this._registerElement({
+                    id: 'p24_train1_flatbed_' + c, kind: 'train_flatbed',
+                    x: carX, baseY: 1.2, z: 35.0, width: 18.0, height: 0.35, depth: 3.2,
+                    matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                });
+                this._registerElement({ id: 'p24_train1_bogie_l_' + c, kind: 'train_bogie', x: carX - 7.4, baseY: 0, z: 35.0, width: 2.2, height: 1.2, depth: 2.6, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_train1_bogie_r_' + c, kind: 'train_bogie', x: carX + 7.4, baseY: 0, z: 35.0, width: 2.2, height: 1.2, depth: 2.6, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                const isRed = (c % 2 === 0);
+                this._registerElement({
+                    id: 'p24_train1_container_' + c, kind: 'train_container',
+                    x: carX, baseY: 1.55, z: 35.0, width: 14.0, height: 2.6, depth: 2.6,
+                    matKey: isRed ? 'target_enemy' : 'gantry_blue',
+                    material: isRed ? M.targetEnemy : M.gantryBlue,
+                    surfaceType: 'steel'
+                });
+            }
+            for (let x = 18.0; x <= 102.0; x += 14.0) {
+                this._registerElement({
+                    id: 'p24_track_bollard_' + x, kind: 'track_cover',
+                    x: x, baseY: 0, z: 45.0 + ((x % 28 === 0) ? 1.8 : -1.8), width: 2.4, height: 1.15, depth: 1.0,
+                    matKey: 'concrete', material: M.concrete, surfaceType: 'concrete'
+                });
+            }
+            for (let c = 0; c < 5; c++) {
+                const carX = 20.0 + c * 20.0;
+                this._registerElement({
+                    id: 'p24_train2_flatbed_' + c, kind: 'train_flatbed',
+                    x: carX, baseY: 1.2, z: 55.0, width: 18.0, height: 0.35, depth: 3.2,
+                    matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel'
+                });
+                this._registerElement({ id: 'p24_train2_bogie_l_' + c, kind: 'train_bogie', x: carX - 7.4, baseY: 0, z: 55.0, width: 2.2, height: 1.2, depth: 2.6, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_train2_bogie_r_' + c, kind: 'train_bogie', x: carX + 7.4, baseY: 0, z: 55.0, width: 2.2, height: 1.2, depth: 2.6, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+
+                const isEmptyFlatbed = (c === 1 || c === 3);
+                if (isEmptyFlatbed) {
+                    this._buildBoxStaircase('p24_train_ladder_' + c, carX, 0.0, 57.5, 1.4, 1.55, 2.0, 5, '-z', 'silver_steel', M.silverSteel, 'steel');
+                } else {
+                    this._registerElement({
+                        id: 'p24_train2_container_' + c, kind: 'train_container',
+                        x: carX, baseY: 1.55, z: 55.0, width: 14.0, height: 2.6, depth: 2.6,
+                        matKey: (c % 2 === 0) ? 'gantry_blue' : 'target_enemy',
+                        material: (c % 2 === 0) ? M.gantryBlue : M.targetEnemy,
+                        surfaceType: 'steel'
+                    });
+                }
+            }
+
+            // 2. 北側 1 號有蓋裝卸月台與海關倉庫（對齊 09 號模組 X: 10~110, Z: 0~30 的 Y=1.2 高架基底）
+            this._registerElement({
+                id: 'p24_north_platform', kind: 'loading_platform',
+                x: 60.0, baseY: 0, z: 15.0, width: 100.0, height: 1.2, depth: 30.0,
+                matKey: 'concrete', material: M.concrete, surfaceType: 'concrete'
+            });
+            this._buildBoxStaircase('p24_plat_ramp_w', 8.0, 0.0, 25.0, 4.0, 1.2, 4.0, 6, '+x', 'concrete_dark', M.concreteDark, 'concrete');
+            this._buildBoxStaircase('p24_plat_ramp_e', 112.0, 0.0, 25.0, 4.0, 1.2, 4.0, 6, '-x', 'concrete_dark', M.concreteDark, 'concrete');
+            batch.addBox('corrugated', M.corrugated, 60.0, 7.2, 25.0, 102.0, 0.25, 11.0);
+            for (let x = 15.0; x <= 105.0; x += 10.0) {
+                this._registerElement({ id: 'p24_plat_col_' + x, kind: 'steel_column', x: x, baseY: 1.2, z: 28.8, width: 0.45, height: 6.0, depth: 0.45, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                if (x % 20 === 15) {
+                    this._registerElement({ id: 'p24_cargo_pallet_' + x, kind: 'cargo_cover', x: x + 3.5, baseY: 1.2, z: 24.5, width: 2.2, height: 1.3, depth: 2.0, matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood' });
+                }
+            }
+            const whXs = [30.0, 90.0];
+            for (let wi = 0; wi < whXs.length; wi++) {
+                const wx = whXs[wi];
+                this._registerElement({ id: 'p24_wh_n_' + wi, kind: 'warehouse_wall', x: wx, baseY: 1.2, z: 1.0, width: 40.0, height: 5.2, depth: 0.4, matKey: 'corrugated', material: M.corrugated, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_wh_w_' + wi, kind: 'warehouse_wall', x: wx - 20.0, baseY: 1.2, z: 10.5, width: 0.4, height: 5.2, depth: 19.0, matKey: 'corrugated', material: M.corrugated, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_wh_e_' + wi, kind: 'warehouse_wall', x: wx + 20.0, baseY: 1.2, z: 10.5, width: 0.4, height: 5.2, depth: 19.0, matKey: 'corrugated', material: M.corrugated, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_wh_sl_' + wi, kind: 'warehouse_wall', x: wx - 12.0, baseY: 1.2, z: 20.0, width: 16.0, height: 5.2, depth: 0.4, matKey: 'corrugated', material: M.corrugated, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_wh_sr_' + wi, kind: 'warehouse_wall', x: wx + 12.0, baseY: 1.2, z: 20.0, width: 16.0, height: 5.2, depth: 0.4, matKey: 'corrugated', material: M.corrugated, surfaceType: 'steel' });
+                batch.addBox('corrugated', M.corrugated, wx, 6.5, 10.5, 40.4, 0.25, 19.4);
+            }
+
+            // 3. 南側 2 號露天貨櫃堆場與高 14 巨型藍色龍門吊區（Grid [0~11, 6~8]）
+            const truckXs = [26.0, 60.0, 94.0];
+            for (let ti = 0; ti < truckXs.length; ti++) {
+                this._registerElement({ id: 'p24_truck_cab_' + ti, kind: 'semi_truck', x: truckXs[ti] - 7.5, baseY: 0, z: 65.0, width: 3.4, height: 2.9, depth: 2.6, matKey: 'silver_steel', material: M.silverSteel, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_truck_box_' + ti, kind: 'semi_trailer', x: truckXs[ti] + 1.5, baseY: 1.1, z: 65.0, width: 12.0, height: 2.6, depth: 2.5, matKey: 'gantry_blue', material: M.gantryBlue, surfaceType: 'steel' });
+            }
+            for (let gx = 1; gx <= 10; gx += 2) {
+                const cx = gx * 10.0 + 8.0;
+                this._registerElement({ id: 'p24_yard_c1_' + gx, kind: 'yard_container', x: cx, baseY: 0, z: 75.0, width: 12.0, height: 2.6, depth: 2.5, matKey: 'target_enemy', material: M.targetEnemy, surfaceType: 'steel' });
+                this._registerElement({ id: 'p24_yard_c2_' + gx, kind: 'yard_container', x: cx + 2.0, baseY: 0, z: 83.0, width: 12.0, height: 2.6, depth: 2.5, matKey: 'gantry_blue', material: M.gantryBlue, surfaceType: 'steel' });
+                if (gx % 4 === 1) {
+                    this._registerElement({ id: 'p24_yard_top_' + gx, kind: 'yard_container', x: cx, baseY: 2.6, z: 75.0, width: 12.0, height: 2.6, depth: 2.5, matKey: 'ammo_green', material: M.ammoGreen, surfaceType: 'steel' });
+                }
+            }
+            const craneLegs = [[52.0, 62.0], [68.0, 62.0], [52.0, 88.0], [68.0, 88.0]];
+            for (let i = 0; i < 4; i++) {
+                this._registerElement({ id: 'p24_crane_leg_' + i, kind: 'gantry_leg', x: craneLegs[i][0], baseY: 0, z: craneLegs[i][1], width: 1.1, height: 14.0, depth: 1.1, matKey: 'gantry_blue', material: M.gantryBlue, surfaceType: 'steel' });
+            }
+            this._registerElement({ id: 'p24_crane_bridge', kind: 'gantry_bridge', x: 60.0, baseY: 13.2, z: 75.0, width: 18.0, height: 0.8, depth: 28.0, matKey: 'gantry_blue', material: M.gantryBlue, surfaceType: 'steel' });
+            this._buildBoxStaircase('p24_crane_access', 50.8, 0.0, 75.0, 1.2, 14.0, 12.0, 35, '+z', 'silver_steel', M.silverSteel, 'steel');
+
+            // 4. 東西兩端碼頭轉運廣場（Grid [0, 0~8] & [11, 0~8]）
+            for (let z = 15.0; z <= 75.0; z += 15.0) {
+                this._registerElement({ id: 'p24_jersey_w_' + z, kind: 'jersey_barrier', x: 5.0, baseY: 0, z: z, width: 1.2, height: 1.1, depth: 4.0, matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+                this._registerElement({ id: 'p24_jersey_e_' + z, kind: 'jersey_barrier', x: 115.0, baseY: 0, z: z, width: 1.2, height: 1.1, depth: 4.0, matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+            }
+
+            this.spawnPoints = [
+                { x: 114.0, y: 0.0, z: 45.0, sector: 'pier_terminal_plaza' },
+                { x: 114.0, y: 0.0, z: 20.0, sector: 'pier_terminal_plaza' },
+                { x: 114.0, y: 0.0, z: 72.0, sector: 'pier_terminal_plaza' },
+                { x: 60.0,  y: 0.0, z: 45.0, sector: 'pier_dual_rail_yard' },
+                { x: 35.0,  y: 1.2, z: 22.0, sector: 'pier_north_platform_warehouse' },
+                { x: 85.0,  y: 1.2, z: 22.0, sector: 'pier_north_platform_warehouse' },
+                { x: 40.0,  y: 0.0, z: 75.0, sector: 'pier_south_container_gantry' },
+                { x: 80.0,  y: 0.0, z: 75.0, sector: 'pier_south_container_gantry' }
+            ];
+
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
+        }
+
+        // ====================================================================
+        // 10F. 地圖三：【廢棄電視台演播廳：午夜頻道】（110 × 110，11 × 11 網格）
+        // ====================================================================
+
+        _buildMidnightBroadcastStudio() {
+            const THREE = global.THREE;
+            const M = this._createTacticalRangeMaterials();
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
+            this.spawnPoints = [];
+            this._initGridRegistry(11, 11, 10.0, 'midnight_broadcast_studio');
+
+            const W = 110.0;
+            const D = 110.0;
+            const H = 7.2;
+
+            batch.addBox('carpet', M.carpetDark, 55.0, -0.05, 55.0, W, 0.1, D);
+            this._registerElement({ id: 'mbs_ceil', kind: 'ceiling', x: 55.0, baseY: H, z: 55.0, width: W, height: 0.4, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
+            this._registerElement({ id: 'mbs_wall_w', kind: 'wall', x: -0.2, baseY: 0, z: 55.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
+            this._registerElement({ id: 'mbs_wall_e', kind: 'wall', x: 110.2, baseY: 0, z: 55.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
+            this._registerElement({ id: 'mbs_wall_s', kind: 'wall', x: 55.0, baseY: 0, z: -0.2, width: W, height: H, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+            this._registerElement({ id: 'mbs_wall_n', kind: 'wall', x: 55.0, baseY: 0, z: 110.2, width: W, height: H, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+
+            // 1. 中央 1 號主新聞演播廳（Grid [4~6, 4~6]）
+            const studioWalls = [
+                { id: 'sw_w1', x: 40.0, z: 45.0, w: 0.4, d: 8.0 },
+                { id: 'sw_w2', x: 40.0, z: 65.0, w: 0.4, d: 8.0 },
+                { id: 'sw_e1', x: 70.0, z: 45.0, w: 0.4, d: 8.0 },
+                { id: 'sw_e2', x: 70.0, z: 65.0, w: 0.4, d: 8.0 },
+                { id: 'sw_s1', x: 46.0, z: 40.0, w: 10.0, d: 0.4 },
+                { id: 'sw_s2', x: 64.0, z: 40.0, w: 10.0, d: 0.4 },
+                { id: 'sw_n1', x: 46.0, z: 70.0, w: 10.0, d: 0.4 },
+                { id: 'sw_n2', x: 64.0, z: 70.0, w: 10.0, d: 0.4 }
+            ];
+            for (let i = 0; i < studioWalls.length; i++) {
+                const sw = studioWalls[i];
+                this._registerElement({ id: 'mbs_' + sw.id, kind: 'studio_wall', x: sw.x, baseY: 0, z: sw.z, width: sw.w, height: H, depth: sw.d, matKey: 'acoustic', material: M.acousticFoam, surfaceType: 'concrete' });
+            }
+            this._registerElement({ id: 'mbs_anchor_desk', kind: 'anchor_desk', x: 55.0, baseY: 0, z: 58.2, width: 6.4, height: 1.1, depth: 2.0, matKey: 'marble', material: M.marble, surfaceType: 'concrete' });
+            this._registerElement({ id: 'mbs_news_backdrop', kind: 'backdrop', x: 55.0, baseY: 0, z: 62.2, width: 10.0, height: 3.4, depth: 0.4, matKey: 'gantry_blue', material: M.gantryBlue, surfaceType: 'wood' });
+            const camSpots = [[45, 45], [65, 45], [45, 65], [65, 65]];
+            for (let i = 0; i < 4; i++) {
+                this._registerElement({ id: 'mbs_cam_crane_' + i, kind: 'camera_rig', x: camSpots[i][0], baseY: 0, z: camSpots[i][1], width: 1.6, height: 1.8, depth: 1.6, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+            }
+            // [5,3] 離地 3.6 懸掛全玻璃窗「總導播控制室」（精準對齊 09 號模組 X: 49~61, Z: 31~39）
+            this._registerElement({ id: 'mbs_director_floor', kind: 'director_room', x: 55.0, baseY: 3.3, z: 35.0, width: 12.0, height: 0.3, depth: 8.0, matKey: 'concrete_dark', material: M.concreteDark, surfaceType: 'concrete' });
+            this._registerElement({ id: 'mbs_director_glass', kind: 'director_glass', x: 55.0, baseY: 4.5, z: 39.0, width: 11.6, height: 1.6, depth: 0.14, matKey: 'glass_bp', material: M.glassBulletproof, surfaceType: 'glass', blocksMovement: true, blocksBullets: false });
+
+            // 2. 外圍四向環形公關走廊
+            const pillarCoords = [[34, 34], [55, 34], [76, 34], [34, 55], [76, 55], [34, 76], [55, 76], [76, 76]];
+            for (let i = 0; i < pillarCoords.length; i++) {
+                this._registerElement({ id: 'mbs_marble_col_' + i, kind: 'marble_column', x: pillarCoords[i][0], baseY: 0, z: pillarCoords[i][1], width: 1.2, height: H, depth: 1.2, matKey: 'marble', material: M.marble, surfaceType: 'concrete' });
+            }
+
+            // 3. 西北與東北新聞編輯室區（12 組十字工作隔斷）
+            const deskCenters = [
+                [8, 10], [20, 10], [8, 22], [20, 22], [8, 34], [20, 34],
+                [90, 10], [102, 10], [90, 22], [102, 22], [90, 34], [102, 34]
+            ];
+            for (let i = 0; i < deskCenters.length; i++) {
+                const dx = deskCenters[i][0];
+                const dz = deskCenters[i][1];
+                this._registerElement({ id: 'mbs_cubicle_x_' + i, kind: 'cubicle', x: dx, baseY: 0, z: dz, width: 4.4, height: 1.3, depth: 0.3, matKey: 'plywood', material: M.plywood, surfaceType: 'wood' });
+                this._registerElement({ id: 'mbs_cubicle_z_' + i, kind: 'cubicle', x: dx, baseY: 0, z: dz, width: 0.3, height: 1.3, depth: 4.4, matKey: 'plywood', material: M.plywood, surfaceType: 'wood' });
+            }
+
+            // 4. 西南化裝間與道具倉庫（Grid [0~2, 6~10]）
+            this._registerElement({ id: 'mbs_makeup_div', kind: 'interior_wall', x: 15.0, baseY: 0, z: 80.0, width: 28.0, height: 3.6, depth: 0.4, matKey: 'dark_wall', material: M.darkWall });
+            for (let z = 88.0; z <= 104.0; z += 8.0) {
+                this._registerElement({ id: 'mbs_prop_crate_' + z, kind: 'prop_crate', x: 9.0, baseY: 0, z: z, width: 3.6, height: 1.6, depth: 2.2, matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood' });
+            }
+
+            // 5. 東南大樓電梯大廳與安保室（Grid [8~10, 6~10]）
+            this._registerElement({ id: 'mbs_reception_desk', kind: 'reception', x: 92.0, baseY: 0, z: 75.0, width: 6.0, height: 1.1, depth: 1.4, matKey: 'marble', material: M.marble, surfaceType: 'concrete' });
+            for (let i = 0; i < 4; i++) {
+                batch.addBox('silver_steel', M.silverSteel, 109.6, 1.3, 72.0 + i * 4.5, 0.2, 2.6, 2.2);
+            }
+
+            // 6. 南北中央出入口大廳（Grid [3~7, 0~2] & [3~7, 8~10]）+ [3,2] & [7,2] 雙向樓梯
+            this._registerElement({ id: 'mbs_conf_table_s', kind: 'conf_table', x: 55.0, baseY: 0, z: 18.0, width: 6.8, height: 0.85, depth: 2.0, matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood' });
+            this._registerElement({ id: 'mbs_conf_table_n', kind: 'conf_table', x: 55.0, baseY: 0, z: 92.0, width: 6.8, height: 0.85, depth: 2.0, matKey: 'wood_crate', material: M.woodCrate, surfaceType: 'wood' });
+            this._buildBoxStaircase('mbs_stair_w', 35.0, 0.0, 26.0, 2.4, 3.6, 6.0, 18, '+z', 'concrete', M.concrete, 'concrete');
+            this._buildBoxStaircase('mbs_stair_e', 75.0, 0.0, 26.0, 2.4, 3.6, 6.0, 18, '+z', 'concrete', M.concrete, 'concrete');
+
+            this.spawnPoints = [
+                { x: 55.0, y: 0.0, z: 98.0, sector: 'studio_entrance_security' },
+                { x: 35.0, y: 0.0, z: 95.0, sector: 'studio_entrance_security' },
+                { x: 75.0, y: 0.0, z: 95.0, sector: 'studio_entrance_security' },
+                { x: 15.0, y: 0.0, z: 25.0, sector: 'studio_newsroom_cubicles' },
+                { x: 95.0, y: 0.0, z: 25.0, sector: 'studio_newsroom_cubicles' },
+                { x: 15.0, y: 0.0, z: 85.0, sector: 'studio_makeup_prop_storage' },
+                { x: 95.0, y: 0.0, z: 85.0, sector: 'studio_makeup_prop_storage' },
+                { x: 55.0, y: 0.0, z: 54.0, sector: 'studio_main_news_stage' }
+            ];
+
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
+        }
+
+        // ====================================================================
+        // 10G. 地圖四：【沙漠前線雷達哨站：孤狼陣地】（130 × 130，13 × 13 網格）
+        // ====================================================================
+
+        _buildOutpostLoneWolf() {
+            const THREE = global.THREE;
+            const M = this._createTacticalRangeMaterials();
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
+            this.spawnPoints = [];
+            this._initGridRegistry(13, 13, 10.0, 'outpost_lone_wolf');
+
+            const W = 130.0;
+            const D = 130.0;
+
+            batch.addBox('desert', M.desertWall, 65.0, -0.05, 65.0, W, 0.1, D);
+            this._registerElement({ id: 'olw_perim_w', kind: 'perim_wall', x: -0.2, baseY: 0, z: 65.0, width: 0.4, height: 3.6, depth: D, matKey: 'desert', material: M.desertWall });
+            this._registerElement({ id: 'olw_perim_e', kind: 'perim_wall', x: 130.2, baseY: 0, z: 65.0, width: 0.4, height: 3.6, depth: D, matKey: 'desert', material: M.desertWall });
+            this._registerElement({ id: 'olw_perim_s1', kind: 'perim_wall', x: 30.0, baseY: 0, z: -0.2, width: 60.0, height: 3.6, depth: 0.4, matKey: 'desert', material: M.desertWall });
+            this._registerElement({ id: 'olw_perim_s2', kind: 'perim_wall', x: 100.0, baseY: 0, z: -0.2, width: 60.0, height: 3.6, depth: 0.4, matKey: 'desert', material: M.desertWall });
+            this._registerElement({ id: 'olw_perim_n1', kind: 'perim_wall', x: 30.0, baseY: 0, z: 130.2, width: 60.0, height: 3.6, depth: 0.4, matKey: 'desert', material: M.desertWall });
+            this._registerElement({ id: 'olw_perim_n2', kind: 'perim_wall', x: 100.0, baseY: 0, z: 130.2, width: 60.0, height: 3.6, depth: 0.4, matKey: 'desert', material: M.desertWall });
+
+            // 1. 中央雙層雷達控制主樓（Grid [5~7, 5~7] -> 精準對齊 09 號模組 X: 50~80, Z: 50~80）
+            const bldgWalls = [
+                { id: 'f1_s1', x: 56.5, z: 50.2, w: 13.0, d: 0.4 },
+                { id: 'f1_s2', x: 73.5, z: 50.2, w: 13.0, d: 0.4 },
+                { id: 'f1_n1', x: 56.5, z: 79.8, w: 13.0, d: 0.4 },
+                { id: 'f1_n2', x: 73.5, z: 79.8, w: 13.0, d: 0.4 },
+                { id: 'f1_w1', x: 50.2, z: 56.5, w: 0.4, d: 13.0 },
+                { id: 'f1_w2', x: 50.2, z: 73.5, w: 0.4, d: 13.0 },
+                { id: 'f1_e1', x: 79.8, z: 56.5, w: 0.4, d: 13.0 },
+                { id: 'f1_e2', x: 79.8, z: 73.5, w: 0.4, d: 13.0 }
+            ];
+            for (let i = 0; i < bldgWalls.length; i++) {
+                const bw = bldgWalls[i];
+                this._registerElement({ id: 'olw_' + bw.id, kind: 'radar_wall', x: bw.x, baseY: 0, z: bw.z, width: bw.w, height: 3.6, depth: bw.d, matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+            }
+            this._registerElement({ id: 'olw_radio_rack', kind: 'radio_rack', x: 61.0, baseY: 0, z: 65.0, width: 3.2, height: 2.4, depth: 2.0, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+            this._buildBoxStaircase('olw_stair_f1_f2', 54.5, 0.0, 65.0, 2.0, 3.6, 5.4, 18, '+z', 'silver_steel', M.silverSteel, 'steel');
+
+            this._registerElement({ id: 'olw_floor2_slab', kind: 'floor_slab', x: 65.0, baseY: 3.4, z: 65.0, width: 30.0, height: 0.2, depth: 30.0, matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+            this._registerElement({ id: 'olw_roof_slab', kind: 'roof_slab', x: 65.0, baseY: 7.0, z: 65.0, width: 30.0, height: 0.2, depth: 30.0, matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+            this._buildBoxStaircase('olw_stair_f2_roof', 75.5, 3.6, 65.0, 2.0, 3.6, 5.4, 18, '-z', 'silver_steel', M.silverSteel, 'steel');
+            this._registerElement({ id: 'olw_parapet_s', kind: 'parapet', x: 65.0, baseY: 7.2, z: 50.2, width: 30.0, height: 1.2, depth: 0.4, matKey: 'concrete', material: M.concrete });
+            this._registerElement({ id: 'olw_parapet_n', kind: 'parapet', x: 65.0, baseY: 7.2, z: 79.8, width: 30.0, height: 1.2, depth: 0.4, matKey: 'concrete', material: M.concrete });
+            this._registerElement({ id: 'olw_parapet_w', kind: 'parapet', x: 50.2, baseY: 7.2, z: 65.0, width: 0.4, height: 1.2, depth: 30.0, matKey: 'concrete', material: M.concrete });
+            this._registerElement({ id: 'olw_parapet_e', kind: 'parapet', x: 79.8, baseY: 7.2, z: 65.0, width: 0.4, height: 1.2, depth: 30.0, matKey: 'concrete', material: M.concrete });
+            batch.addCylinder('concrete_dark', M.concreteDark, 65.0, 8.6, 65.0, 4.2, 4.6, 2.8, 16);
+            const radomeGeo = new THREE.SphereGeometry(5.0, 20, 14);
+            this._disposables.push(radomeGeo);
+            const radomeMesh = new THREE.Mesh(radomeGeo, M.radarWhite);
+            radomeMesh.position.set(65.0, 11.0, 65.0);
+            radomeMesh.castShadow = true;
+            radomeMesh.receiveShadow = true;
+            this.rootGroup.add(radomeMesh);
+            this._registerElement({ id: 'olw_radome_col', kind: 'radome', x: 65.0, baseY: 7.2, z: 65.0, width: 9.2, height: 8.8, depth: 9.2, matKey: 'radar_white', material: M.radarWhite, surfaceType: 'steel', skipVisual: true });
+
+            // 2. 四向開闊巡邏車道與 T 型防爆牆陣列
+            const tWalls = [
+                [42, 38, 6.0, 0.5], [65, 36, 6.0, 0.5], [88, 38, 6.0, 0.5],
+                [42, 92, 6.0, 0.5], [65, 94, 6.0, 0.5], [88, 92, 6.0, 0.5],
+                [38, 56, 0.5, 6.0], [38, 74, 0.5, 6.0], [92, 56, 0.5, 6.0], [92, 74, 0.5, 6.0]
+            ];
+            for (let i = 0; i < tWalls.length; i++) {
+                this._registerElement({ id: 'olw_twall_' + i, kind: 't_wall', x: tWalls[i][0], baseY: 0, z: tWalls[i][1], width: tWalls[i][2], height: 2.4, depth: tWalls[i][3], matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+            }
+            this._registerElement({ id: 'olw_wrecked_jeep', kind: 'vehicle_cover', x: 46.0, baseY: 0, z: 44.0, width: 4.4, height: 1.75, depth: 2.2, rotY: 0.35, matKey: 'tent_olive', material: M.tentOlive, surfaceType: 'steel' });
+
+            // 3. 西北裝甲車維修車間（Grid [0~2, 0~3]）
+            batch.addBox('corrugated', M.corrugated, 15.0, 6.0, 18.0, 22.0, 0.25, 28.0);
+            this._registerElement({ id: 'olw_apc_chassis', kind: 'apc_cover', x: 15.0, baseY: 0, z: 16.0, width: 3.4, height: 2.1, depth: 6.8, matKey: 'tent_olive', material: M.tentOlive, surfaceType: 'steel' });
+
+            // 4. 東北野戰軍營與醫療帳篷區（Grid [10~12, 0~3]）
+            for (let ti = 0; ti < 3; ti++) {
+                const tz = 9.0 + ti * 11.0;
+                this._registerElement({ id: 'olw_tent_' + ti, kind: 'military_tent', x: 115.0, baseY: 0, z: tz, width: 12.0, height: 3.2, depth: 8.0, matKey: 'tent_olive', material: M.tentOlive, surfaceType: 'wood', blocksMovement: false, blocksBullets: false });
+                this._registerElement({ id: 'olw_tent_sandbag_' + ti, kind: 'sandbag_wall', x: 107.5, baseY: 0, z: tz, width: 0.8, height: 1.05, depth: 7.5, matKey: 'sandbag', material: M.sandbag, surfaceType: 'sand' });
+            }
+
+            // 5. 西南彈藥庫與發電機陣地（Grid [0~2, 9~12]）
+            this._registerElement({ id: 'olw_gen_1', kind: 'generator', x: 10.0, baseY: 0, z: 104.0, width: 4.2, height: 2.2, depth: 2.4, matKey: 'ammo_green', material: M.ammoGreen, surfaceType: 'steel' });
+            this._registerElement({ id: 'olw_gen_2', kind: 'generator', x: 10.0, baseY: 0, z: 114.0, width: 4.2, height: 2.2, depth: 2.4, matKey: 'ammo_green', material: M.ammoGreen, surfaceType: 'steel' });
+            this._registerElement({ id: 'olw_ammo_berm', kind: 'blast_berm', x: 22.0, baseY: 0, z: 109.0, width: 0.8, height: 2.6, depth: 16.0, matKey: 'concrete', material: M.concrete, surfaceType: 'concrete' });
+
+            // 6. 東南直升機起降坪（Grid [10~12, 9~12]）
+            batch.addBox('helipad_pad', M.helipadPad, 114.0, 0.04, 114.0, 24.0, 0.08, 24.0);
+            this._registerElement({ id: 'olw_fuel_tanker', kind: 'tanker_truck', x: 101.0, baseY: 0, z: 104.0, width: 2.8, height: 2.6, depth: 7.4, matKey: 'ammo_green', material: M.ammoGreen, surfaceType: 'steel' });
+
+            // 7. 南北檢查站雙層鋼結構瞭望哨塔（[6,0] 與 [6,12]）
+            const gateZs = [3.0, 127.0];
+            for (let gi = 0; gi < gateZs.length; gi++) {
+                const gz = gateZs[gi];
+                this._registerElement({ id: 'olw_watchtower_' + gi, kind: 'watchtower', x: 56.0, baseY: 0, z: gz, width: 3.6, height: 4.2, depth: 3.6, matKey: 'matte_steel', material: M.matteSteel, surfaceType: 'steel' });
+                this._registerElement({ id: 'olw_checkpoint_sandbag_' + gi, kind: 'sandbag_wall', x: 65.0, baseY: 0, z: gz + (gi === 0 ? 4.0 : -4.0), width: 6.0, height: 1.1, depth: 0.9, matKey: 'sandbag', material: M.sandbag, surfaceType: 'sand' });
+            }
+
+            this.spawnPoints = [
+                { x: 65.0,  y: 0.0, z: 122.0, sector: 'outpost_perimeter_wall' },
+                { x: 35.0,  y: 0.0, z: 118.0, sector: 'outpost_perimeter_wall' },
+                { x: 95.0,  y: 0.0, z: 118.0, sector: 'outpost_perimeter_wall' },
+                { x: 18.0,  y: 0.0, z: 22.0,  sector: 'outpost_vehicle_workshop' },
+                { x: 112.0, y: 0.0, z: 22.0,  sector: 'outpost_medical_barracks' },
+                { x: 18.0,  y: 0.0, z: 108.0, sector: 'outpost_ammo_generator' },
+                { x: 112.0, y: 0.0, z: 108.0, sector: 'outpost_helipad' },
+                { x: 65.0,  y: 3.6, z: 65.0,  sector: 'outpost_central_radar_hq' }
+            ];
+
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
+        }
+
         // 11. 物理碰撞註冊與資源清理
         // ====================================================================
 
@@ -3674,6 +4861,7 @@
             this.buildings = [];
             this.spawnPoints = [];
             this._blockRegistry = [];
+            this._activeGridMeta = null;
             this.spatialGrid.clear();
 
             if (this.rootGroup && this.scene) {
@@ -3724,7 +4912,9 @@
         RANGE_DIMENSIONS: RANGE_DIMENSIONS,
         SHOOTING_LANES_X: SHOOTING_LANES_X,
         WARZONE_STREET_BUILDINGS: WARZONE_STREET_BUILDINGS,
-        resolveBlockDistrict: resolveBlockDistrict
+        resolveBlockDistrict: resolveBlockDistrict,
+        TACTICAL_MAP_SPECS: TACTICAL_MAP_SPECS,
+        resolveTacticalMapSpec: resolveTacticalMapSpec
     };
 
     TacticalWarfare.MapBuildings = mapBuildingsInstance;
@@ -3735,5 +4925,7 @@
     TacticalWarfare.MapBuildings.LANDMARK_SPECS = LANDMARK_SPECS;
     TacticalWarfare.MapBuildings.CONTAINER_SPECS = CONTAINER_SPECS;
 
+    TacticalWarfare.MapBuildings.TACTICAL_MAP_SPECS = TACTICAL_MAP_SPECS;
+    TacticalWarfare.MapBuildings.resolveTacticalMapSpec = resolveTacticalMapSpec;
     TacticalWarfare.registerModule('10_map_buildings', moduleExport);
 })(window);
