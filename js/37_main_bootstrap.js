@@ -2362,6 +2362,7 @@
                     physics: TacticalWarfare.PhysicsCollision,
                     terrain: terrainMod,
                     buildings: TacticalWarfare.MapBuildings,
+                    propsCovers: TacticalWarfare.MapPropsCovers,
                     inputSystem: inputCtrl,
                     camera: camera
                 });
@@ -2886,6 +2887,59 @@
                     }
                 })
             );
+
+            // 對接 11_map_props_covers.js：橋接手榴彈爆炸事件至 EXPLOSION_TRIGGERED，並處理補給拾取與油桶引爆回饋
+            if (Events.EXPLOSION && Events.EXPLOSION_TRIGGERED) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.EXPLOSION, (payload) => {
+                        if (!payload || !payload.position) return;
+                        EventBus.emit(Events.EXPLOSION_TRIGGERED, {
+                            position: payload.position,
+                            radius: payload.radius || 7.5,
+                            maxDamage: payload.damage || 140,
+                            source: payload.source || 'grenade'
+                        });
+                    })
+                );
+            }
+
+            if (Events.BARREL_DETONATED) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.BARREL_DETONATED, (payload) => {
+                        if (!payload || !payload.position) return;
+                        if (TacticalWarfare.VfxParticleEngine && typeof TacticalWarfare.VfxParticleEngine.spawnExplosion === 'function') {
+                            TacticalWarfare.VfxParticleEngine.spawnExplosion(payload.position, payload.radius || 8.5);
+                        }
+                        if (TacticalWarfare.CameraRigShake && typeof TacticalWarfare.CameraRigShake.triggerActionShake === 'function') {
+                            TacticalWarfare.CameraRigShake.triggerActionShake('explosion', 0.9);
+                        }
+                    })
+                );
+            }
+
+            if (Events.PICKUP_COLLECTED) {
+                this._unsubscribers.push(
+                    EventBus.on(Events.PICKUP_COLLECTED, (payload) => {
+                        if (!payload || !GameState) return;
+                        const curHp = Number(GameState.get('player.hp', 100)) || 0;
+                        const maxHp = Number(GameState.get('player.maxHp', 100)) || 100;
+                        const curArmor = Number(GameState.get('player.armor', 0)) || 0;
+                        const maxArmor = Number(GameState.get('player.maxArmor', 100)) || 100;
+
+                        if (payload.type === 'medkit' || payload.type === 'supply') {
+                            const nextHp = Math.min(maxHp, curHp + (payload.healAmount || 35));
+                            if (typeof GameState.set === 'function') GameState.set('player.hp', nextHp);
+                        }
+                        if (payload.type === 'armor_plate' || payload.type === 'supply') {
+                            const nextArmor = Math.min(maxArmor, curArmor + (payload.plates || 2) * 25);
+                            if (typeof GameState.set === 'function') GameState.set('player.armor', nextArmor);
+                        }
+                        if (TacticalWarfare.WeaponController && typeof TacticalWarfare.WeaponController.refillAmmo === 'function') {
+                            TacticalWarfare.WeaponController.refillAmmo(payload.ammoRatio || 0.5);
+                        }
+                    })
+                );
+            }
         }
 
         _throwGrenade() {
@@ -3033,35 +3087,36 @@
                 TacticalWarfare.CameraRigShake.addShake(0.45);
             }
 
-            if (this._isFiringRangeMode()) return;
-
-            const aiMod = TacticalWarfare.EnemyTacticalAI;
-            if (!aiMod || !aiMod.initialized) {
-                const meshMgr = TacticalWarfare.EnemySoldierMesh;
-                if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
-                    const soldiers = meshMgr.getAllSoldiers();
-                    for (let i = 0; i < soldiers.length; i = i + 1) {
-                        const s = soldiers[i];
-                        if (!s || !s.alive || !s.position) continue;
-                        const dx = s.position.x - pos.x;
-                        const dy = (s.position.y + 0.85) - pos.y;
-                        const dz = s.position.z - pos.z;
-                        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-                        if (dist <= blastRadius) {
-                            const falloff = Math.max(0.15, 1 - dist / blastRadius);
-                            const dmg = Math.round(maxDamage * falloff);
-                            const safeDist = Math.max(dist, 0.001);
-                            if (EventBus && Events.ENEMY_HIT) {
-                                EventBus.emit(Events.ENEMY_HIT, {
-                                    enemy: s,
-                                    enemyId: s.id,
-                                    damage: dmg,
-                                    isHeadshot: false,
-                                    hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
-                                    point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
-                                    distance: dist,
-                                    weaponId: 'GRENADE'
-                                });
+            const isRange = this._isFiringRangeMode();
+            if (!isRange) {
+                const aiMod = TacticalWarfare.EnemyTacticalAI;
+                if (!aiMod || !aiMod.initialized) {
+                    const meshMgr = TacticalWarfare.EnemySoldierMesh;
+                    if (meshMgr && typeof meshMgr.getAllSoldiers === 'function') {
+                        const soldiers = meshMgr.getAllSoldiers();
+                        for (let i = 0; i < soldiers.length; i = i + 1) {
+                            const s = soldiers[i];
+                            if (!s || !s.alive || !s.position) continue;
+                            const dx = s.position.x - pos.x;
+                            const dy = (s.position.y + 0.85) - pos.y;
+                            const dz = s.position.z - pos.z;
+                            const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                            if (dist <= blastRadius) {
+                                const falloff = Math.max(0.15, 1 - dist / blastRadius);
+                                const dmg = Math.round(maxDamage * falloff);
+                                const safeDist = Math.max(dist, 0.001);
+                                if (EventBus && Events.ENEMY_HIT) {
+                                    EventBus.emit(Events.ENEMY_HIT, {
+                                        enemy: s,
+                                        enemyId: s.id,
+                                        damage: dmg,
+                                        isHeadshot: false,
+                                        hitDir: { x: dx / safeDist, y: dy / safeDist, z: dz / safeDist },
+                                        point: { x: s.position.x, y: s.position.y + 0.85, z: s.position.z },
+                                        distance: dist,
+                                        weaponId: 'GRENADE'
+                                    });
+                                }
                             }
                         }
                     }
