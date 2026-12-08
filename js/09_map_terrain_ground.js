@@ -847,9 +847,14 @@
 
             const ground = new THREE.Mesh(geometry, groundMat);
             ground.name = 'Warzone2000ModernCityGround';
-            ground.position.set(0, -0.06, 0);
+            ground.position.set(0, -0.08, 0);
             ground.receiveShadow = true;
             ground.castShadow = false;
+            if (ground.material) {
+                ground.material.polygonOffset = true;
+                ground.material.polygonOffsetFactor = 2;
+                ground.material.polygonOffsetUnits = 2;
+            }
 
             this.groundGeometry = geometry;
             this.groundMesh = ground;
@@ -1260,7 +1265,7 @@
                 if (tunnelInfo.kind === 'portal') {
                     return tunnelInfo.floorY;
                 }
-                if (tunnelInfo.kind === 'shaft' && typeof currentY === 'number' && currentY < -0.8) {
+                if (tunnelInfo.kind === 'shaft' && typeof currentY === 'number' && currentY < -1.1) {
                     return tunnelInfo.floorY;
                 }
                 if (tunnelInfo.kind === 'overpass') {
