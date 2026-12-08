@@ -476,25 +476,41 @@
                 }
             }
 
-            // 對接 10_map_buildings.js WestHillHeightmap 對稱地下混凝土隧道網（3 條東西向隧道 ＋ 1 條南北主幹隧道）
+            // 對接 10_map_buildings.js WestHillHeightmap 與 WEST_TUNNEL_SPEC 對稱地下混凝土隧道網
             const bldgMod = TacticalWarfare.MapBuildings;
             const wh = bldgMod && bldgMod.westHeightmap;
-            if (wh && typeof y === 'number') {
-                const floorY = typeof wh.tunnelFloorY === 'number' ? wh.tunnelFloorY : -5.6;
-                const ceilY = typeof wh.tunnelCeilingY === 'number' ? wh.tunnelCeilingY : -1.2;
-                if (y >= floorY - 0.6 && y <= ceilY + 0.35) {
-                    const eastX = typeof wh.portalEastX === 'number' ? wh.portalEastX : -286;
-                    const westX = typeof wh.portalWestX === 'number' ? wh.portalWestX : -754;
-                    const zLines = Array.isArray(wh.tunnelZLines) ? wh.tunnelZLines : [-480, 0, 480];
-                    if (x >= westX - 8 && x <= eastX + 8) {
-                        for (let i = 0; i < zLines.length; i = i + 1) {
-                            if (Math.abs(z - zLines[i]) <= 6.5) {
-                                return true;
-                            }
+            const ts = bldgMod && bldgMod.WEST_TUNNEL_SPEC;
+            if ((wh || ts) && typeof y === 'number') {
+                const floorY = (wh && typeof wh.tunnelFloorY === 'number')
+                    ? wh.tunnelFloorY
+                    : (ts && typeof ts.floorY === 'number' ? ts.floorY : -5.6);
+                const ceilY = (wh && typeof wh.tunnelCeilingY === 'number')
+                    ? wh.tunnelCeilingY
+                    : (ts && typeof ts.ceilingY === 'number' ? ts.ceilingY : -1.2);
+                if (wh && typeof wh.evaluateTunnel === 'function') {
+                    const tInfo = wh.evaluateTunnel(x, z);
+                    if (tInfo && (tInfo.kind === 'shaft' || tInfo.kind === 'portal')) {
+                        const tFloor = typeof tInfo.floorY === 'number' ? tInfo.floorY : floorY;
+                        const tCeil = typeof tInfo.ceilingY === 'number' ? tInfo.ceilingY : ceilY;
+                        if (y >= tFloor - 0.6 && y <= tCeil + 0.45) {
+                            return true;
                         }
                     }
-                    const spineX = typeof wh.tunnelSpineX === 'number' ? wh.tunnelSpineX : -520;
-                    if (Math.abs(x - spineX) <= 6.5 && Math.abs(z) <= 545) {
+                } else if (ts && y >= floorY - 0.6 && y <= ceilY + 0.45) {
+                    const halfW = (typeof ts.innerHalfWidth === 'number' ? ts.innerHalfWidth : 3.8) + 1.2;
+                    const rampLen = typeof ts.rampLength === 'number' ? ts.rampLength : 18.0;
+                    const minX = typeof ts.transverseMinX === 'number' ? ts.transverseMinX : -970.0;
+                    const maxX = typeof ts.transverseMaxX === 'number' ? ts.transverseMaxX : -730.0;
+                    const zLines = Array.isArray(ts.transverseZ) ? ts.transverseZ : [-450.0, 0.0, 450.0];
+                    if (x >= minX - rampLen && x <= maxX + rampLen) {
+                        for (let i = 0; i < zLines.length; i = i + 1) {
+                            if (Math.abs(z - zLines[i]) <= halfW) return true;
+                        }
+                    }
+                    const spineX = typeof ts.spineX === 'number' ? ts.spineX : -850.0;
+                    const spineMinZ = typeof ts.spineMinZ === 'number' ? ts.spineMinZ : -480.0;
+                    const spineMaxZ = typeof ts.spineMaxZ === 'number' ? ts.spineMaxZ : 480.0;
+                    if (Math.abs(x - spineX) <= halfW && z >= spineMinZ - rampLen && z <= spineMaxZ + rampLen) {
                         return true;
                     }
                 }
@@ -538,9 +554,11 @@
             // 僅限西側地下隧道與斜坡區域允許低於 y = 0，避免中央下沉廣場導致穿地
             if (isWestTunnelZone && (inTunnel || (hasTerrainSample && terrainY < -0.15))) {
                 if (inTunnel && (!hasTerrainSample || terrainY >= -0.15)) {
-                    const whFloor = bldgMod && bldgMod.westHeightmap && typeof bldgMod.westHeightmap.tunnelFloorY === 'number'
-                        ? bldgMod.westHeightmap.tunnelFloorY
-                        : -5.6;
+                    const wh = bldgMod && bldgMod.westHeightmap;
+                    const ts = bldgMod && bldgMod.WEST_TUNNEL_SPEC;
+                    const whFloor = (wh && typeof wh.tunnelFloorY === 'number')
+                        ? wh.tunnelFloorY
+                        : (ts && typeof ts.floorY === 'number' ? ts.floorY : -5.6);
                     return clamp(whFloor, WORLD_MIN_Y, WORLD_MAX_Y);
                 }
                 return terrainY;
@@ -3185,7 +3203,7 @@
                 if (phase === 'combat' && TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position) {
                     const pPos = TacticalWarfare.PlayerMovement.position;
                     const floorY = this._resolveWalkableGroundY(pPos.x, pPos.y, pPos.z);
-                    if (typeof floorY === 'number' && !Number.isNaN(floorY) && pPos.y < floorY - 0.05) {
+                    if (typeof floorY === 'number' && !Number.isNaN(floorY) && pPos.y < floorY - 0.25) {
                         const liftDelta = floorY - pPos.y;
                         pPos.y = floorY;
                         if (TacticalWarfare.PlayerMovement.velocity && TacticalWarfare.PlayerMovement.velocity.y < 0) {
@@ -3193,6 +3211,10 @@
                         }
                         if (TacticalWarfare.PlayerMovement.eyePosition) {
                             TacticalWarfare.PlayerMovement.eyePosition.y += liftDelta;
+                        }
+                        const viewCam = this._resolveSceneAndCamera().camera;
+                        if (viewCam && viewCam.position) {
+                            viewCam.position.y += liftDelta;
                         }
                         if (moveRes) {
                             moveRes.isGrounded = true;
