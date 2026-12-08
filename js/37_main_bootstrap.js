@@ -611,6 +611,15 @@
                 }
             }
 
+            const propsMod = TacticalWarfare.MapPropsCovers;
+            if (propsMod && typeof propsMod.raycast === 'function') {
+                const limitDist = bestHit ? bestHit.distance : maxDist;
+                const prHit = propsMod.raycast(origin, direction, limitDist);
+                if (prHit && prHit.hit && typeof prHit.distance === 'number' && (!bestHit || prHit.distance < bestHit.distance)) {
+                    bestHit = prHit;
+                }
+            }
+
             return bestHit;
         }
 
@@ -815,12 +824,16 @@
 
             const propsMod = TacticalWarfare.MapPropsCovers;
             if (propsMod) {
-                if (typeof propsMod.getColliders === 'function') addCollection(propsMod.getColliders());
-                if (typeof propsMod.getObstacles === 'function') addCollection(propsMod.getObstacles());
-                if (typeof propsMod.getCovers === 'function') addCollection(propsMod.getCovers());
-                addCollection(propsMod.colliders);
-                addCollection(propsMod.obstacles);
-                addCollection(propsMod.covers);
+                if (spatialFilter && typeof propsMod.queryCollidersNear === 'function') {
+                    addCollection(propsMod.queryCollidersNear(spatialFilter.x, spatialFilter.z, spatialFilter.radius || 14));
+                } else {
+                    if (typeof propsMod.getColliders === 'function') addCollection(propsMod.getColliders());
+                    if (typeof propsMod.getObstacles === 'function') addCollection(propsMod.getObstacles());
+                    if (typeof propsMod.getCovers === 'function') addCollection(propsMod.getCovers());
+                    addCollection(propsMod.colliders);
+                    addCollection(propsMod.obstacles);
+                    addCollection(propsMod.covers);
+                }
             }
 
             return boxes;
@@ -2818,7 +2831,7 @@
                 }
             }
 
-            const expMod = TacticalWarfare.MapExplosivesPickups || TacticalWarfare.MapPropsCovers;
+            const expMod = TacticalWarfare.MapPropsCovers || TacticalWarfare.MapExplosivesPickups;
             if (expMod && typeof expMod.damageBarrel === 'function') {
                 let list = null;
                 if (typeof expMod.getBarrels === 'function') list = expMod.getBarrels();
@@ -3370,14 +3383,15 @@
                 TacticalWarfare.VfxParticleEngine.update(dt);
             }
 
+            const pPos = TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position
+                ? TacticalWarfare.PlayerMovement.position
+                : null;
+
             if (TacticalWarfare.MapPropsCovers && typeof TacticalWarfare.MapPropsCovers.update === 'function') {
-                TacticalWarfare.MapPropsCovers.update(dt);
+                TacticalWarfare.MapPropsCovers.update(dt, pPos);
             }
 
             if (TacticalWarfare.MapExplosivesPickups && typeof TacticalWarfare.MapExplosivesPickups.update === 'function') {
-                const pPos = TacticalWarfare.PlayerMovement && TacticalWarfare.PlayerMovement.position
-                    ? TacticalWarfare.PlayerMovement.position
-                    : null;
                 TacticalWarfare.MapExplosivesPickups.update(dt, pPos);
             }
 
