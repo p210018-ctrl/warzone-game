@@ -652,14 +652,15 @@
             }
 
             const feetY = typeof currentFeetY === 'number' ? currentFeetY : 0;
-            const candidates = this._spatialIndex.queryAABB(x - 0.1, z - 0.1, x + 0.1, z + 0.1, this._queryBuffer);
+            const candidates = this._spatialIndex.queryAABB(x - 0.15, z - 0.15, x + 0.15, z + 0.15, this._queryBuffer);
 
             for (let i = 0; i < candidates.length; i = i + 1) {
                 const box = candidates[i];
                 if (!box.blocksMovement) continue;
                 if (x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ) {
                     const topY = box.ramp ? evalRampSurfaceY(box, x, z) : box.maxY;
-                    if (topY > groundY && topY <= feetY + PHYSICS_CONFIG.defaultStepHeight) {
+                    const maxClimb = box.ramp ? (PHYSICS_CONFIG.defaultStepHeight + 0.45) : PHYSICS_CONFIG.defaultStepHeight;
+                    if (topY > groundY && topY <= feetY + maxClimb) {
                         groundY = topY;
                     }
                 }
@@ -736,7 +737,7 @@
 
                     if (box.ramp) {
                         const rampY = evalRampSurfaceY(box, pos.x, pos.z);
-                        if (feetY >= rampY - stepHeight - 0.08 && feetY <= box.maxY + 0.2) {
+                        if (feetY >= Math.min(box.minY, rampY) - stepHeight - 0.18 && feetY <= box.maxY + 0.35) {
                             continue;
                         }
                     }
@@ -821,7 +822,7 @@
 
                     if (box.ramp) {
                         const rampY = evalRampSurfaceY(box, pos.x, pos.z);
-                        if (feetY >= rampY - stepHeight - 0.08 && feetY <= box.maxY + 0.2) {
+                        if (feetY >= Math.min(box.minY, rampY) - stepHeight - 0.18 && feetY <= box.maxY + 0.35) {
                             continue;
                         }
                     }
