@@ -43,6 +43,22 @@
     });
 
     const MAP_CATALOG = Object.freeze({
+        warzone_urban_ruins: {
+            id: 'warzone_urban_ruins',
+            codeName: 'WARZONE_URBAN_RUINS',
+            title: '戰火廢墟城鎮：斷垣殘壁街區',
+            width: 110.0,
+            depth: 110.0,
+            gridCols: 11,
+            gridRows: 11,
+            blockSize: 10.0,
+            ceilingHeight: 16.0,
+            floorHex: 0x363430,
+            roughness: 0.92,
+            metalness: 0.04,
+            surfaceType: 'asphalt',
+            playerSpawn: { x: 55.0, y: 0.0, z: 10.0, yaw: Math.PI }
+        },
         firing_range: {
             id: 'firing_range',
             codeName: 'BLACK_OPS_TACTICAL_RANGE',
@@ -126,6 +142,10 @@
     });
 
     const DISTRICT_TYPES = Object.freeze({
+        RUINS_MAIN_AVENUE: 'ruins_main_avenue',
+        RUINS_COLLAPSED_APARTMENT: 'ruins_collapsed_apartment',
+        RUINS_BOMBED_PLAZA: 'ruins_bombed_plaza',
+        RUINS_PERIMETER_BARRICADE: 'ruins_perimeter_barricade',
         RANGE_GALLERY: 'range_shooting_gallery',
         RANGE_CORRIDOR: 'range_observation_corridor',
         RANGE_KILLHOUSE: 'range_cqb_killhouse',
@@ -155,7 +175,7 @@
 
     const TERRAIN_CONFIG = Object.freeze({
         blockSize: 10.0,
-        defaultMapId: 'firing_range'
+        defaultMapId: 'warzone_urban_ruins'
     });
 
     const LANDMARK_SPECS = Object.freeze({});
@@ -169,7 +189,10 @@
 
     function normalizeMapId(rawId) {
         const key = String(rawId || '').trim().toLowerCase();
-        if (!key || key === 'firing_range' || key === 'black_ops_tactical_range') {
+        if (!key || key === 'warzone_urban_ruins' || key === 'urban_ruins' || key === 'warzone_ruins' || key === 'warzone_ruined_street' || key === 'modern_warfare_ruins') {
+            return 'warzone_urban_ruins';
+        }
+        if (key === 'firing_range' || key === 'black_ops_tactical_range') {
             return 'firing_range';
         }
         if (key === 'zero_degree_server_vault' || key === 'tactical_depot' || key === 'server_vault') {
@@ -184,11 +207,18 @@
         if (key === 'outpost_lone_wolf' || key === 'outpost_ridge' || key === 'lone_wolf') {
             return 'outpost_lone_wolf';
         }
-        return 'firing_range';
+        return 'warzone_urban_ruins';
     }
 
     function classifyGridCell(gx, gz, mapId) {
         const id = normalizeMapId(mapId);
+
+        if (id === 'warzone_urban_ruins') {
+            if (gx === 0 || gx === 10 || gz === 0 || gz === 10) return DISTRICT_TYPES.RUINS_PERIMETER_BARRICADE;
+            if (gx >= 3 && gx <= 7 && gz >= 4 && gz <= 6) return DISTRICT_TYPES.RUINS_BOMBED_PLAZA;
+            if (gx >= 4 && gx <= 6) return DISTRICT_TYPES.RUINS_MAIN_AVENUE;
+            return DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT;
+        }
 
         if (id === 'firing_range') {
             if (gx <= 1) return DISTRICT_TYPES.RANGE_GALLERY;
@@ -277,31 +307,64 @@
             ctx.fillRect(px, py, 2, 2);
         }
 
-        // 10×10 區塊分割線與 2.0 單位子網格暗線
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-        ctx.lineWidth = 1;
-        const subStep = 512 / 5;
-        for (let s = 1; s < 5; s += 1) {
-            const p = Math.round(s * subStep);
-            ctx.beginPath();
-            ctx.moveTo(p, 0);
-            ctx.lineTo(p, 512);
-            ctx.stroke();
+        if (spec.id === 'warzone_urban_ruins') {
+            // 寫實柏油碎石、泥沙積塵與不規則龜裂（無 Roblox 網格線）
+            for (let i = 0; i < 4200; i += 1) {
+                const px = (i * 97 + (i % 17) * 13) % 512;
+                const py = (i * 151 + (i % 23) * 19) % 512;
+                const sz = (i % 3) + 1;
+                if (i % 5 === 0) {
+                    ctx.fillStyle = 'rgba(122, 110, 93, 0.09)'; // 沙塵斑塊
+                } else if (i % 2 === 0) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)'; // 碎石顆粒
+                } else {
+                    ctx.fillStyle = 'rgba(18, 17, 15, 0.11)'; // 柏油暗斑
+                }
+                ctx.fillRect(px, py, sz, sz);
+            }
+            // 細微柏油裂縫
+            ctx.strokeStyle = 'rgba(20, 19, 17, 0.34)';
+            ctx.lineWidth = 1.5;
+            for (let c = 0; c < 6; c += 1) {
+                let cx = ((c * 89 + 40) % 440) + 36;
+                let cy = ((c * 137 + 20) % 440) + 36;
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                for (let step = 0; step < 6; step += 1) {
+                    cx += (((c + step) * 37) % 34) - 17;
+                    cy += (((c * 3 + step) * 29) % 34) - 12;
+                    ctx.lineTo(cx, cy);
+                }
+                ctx.stroke();
+            }
+        } else {
+            // 10×10 區塊分割線與 2.0 單位子網格暗線
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+            ctx.lineWidth = 1;
+            const subStep = 512 / 5;
+            for (let s = 1; s < 5; s += 1) {
+                const p = Math.round(s * subStep);
+                ctx.beginPath();
+                ctx.moveTo(p, 0);
+                ctx.lineTo(p, 512);
+                ctx.stroke();
 
-            ctx.beginPath();
-            ctx.moveTo(0, p);
-            ctx.lineTo(512, p);
-            ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, p);
+                ctx.lineTo(512, p);
+                ctx.stroke();
+            }
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(1.5, 1.5, 509, 509);
         }
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(1.5, 1.5, 509, 509);
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(spec.gridCols, spec.gridRows);
+        tex.anisotropy = 8;
         if (THREE.SRGBColorSpace) {
             tex.colorSpace = THREE.SRGBColorSpace;
         } else if (THREE.sRGBEncoding) {
@@ -395,7 +458,7 @@
             // 依要求：先專注地圖純建模，預設關閉 05 物理碰撞註冊（後續接 05 時設為 true 即可）
             this.enablePhysicsColliders = false;
 
-            this.currentMapId = 'firing_range';
+            this.currentMapId = 'warzone_urban_ruins';
             this.rootGroup = null;
             this.groundMesh = null;
             this.groundGeometry = null;
@@ -425,7 +488,7 @@
                     return normalizeMapId(stored);
                 }
             }
-            return 'firing_range';
+            return 'warzone_urban_ruins';
         }
 
         _resolvePbrFactory(explicitFactory) {
@@ -519,7 +582,9 @@
             this._buildGridBlockRegistry(spec);
             this._buildBaseFloorSlab(spec);
 
-            if (resolvedId === 'firing_range') {
+            if (resolvedId === 'warzone_urban_ruins') {
+                this._buildWarzoneUrbanRuinsGroundDetails(spec);
+            } else if (resolvedId === 'firing_range') {
                 this._buildBlackOpsRangeGroundDetails(spec);
             } else if (resolvedId === 'zero_degree_server_vault') {
                 this._buildServerVaultGroundDetails(spec);
@@ -608,7 +673,10 @@
             const mat = new THREE.MeshStandardMaterial({
                 color: colorHex,
                 roughness: typeof roughness === 'number' ? roughness : 0.65,
-                metalness: typeof metalness === 'number' ? metalness : 0.25
+                metalness: typeof metalness === 'number' ? metalness : 0.25,
+                polygonOffset: true,
+                polygonOffsetFactor: 1,
+                polygonOffsetUnits: 1
             });
             this._disposables.push(mat);
 
@@ -623,6 +691,28 @@
         }
 
         // --------------------------------------------------------------------
+        // --------------------------------------------------------------------
+        // 地圖主戰場：【戰火廢墟城鎮：斷垣殘壁街區】地坪細節（110 × 110）
+        // --------------------------------------------------------------------
+        _buildWarzoneUrbanRuinsGroundDetails() {
+            // 中央主幹道龜裂柏油路面（X: 43~67, Z: 2~108）
+            this._addFloorOverlayPlane('RuinsMainAsphaltRoad', 55.0, 0.004, 55.0, 24.0, 106.0, 0x2b2a27, 0.94, 0.03, null);
+
+            // 東西兩側人行道破損混凝土鋪面（X: 38~43 與 X: 67~72）
+            this._addFloorOverlayPlane('RuinsWestSidewalk', 40.5, 0.008, 55.0, 5.0, 106.0, 0x4b4842, 0.92, 0.04, null);
+            this._addFloorOverlayPlane('RuinsEastSidewalk', 69.5, 0.008, 55.0, 5.0, 106.0, 0x4b4842, 0.92, 0.04, null);
+
+            // 褪色車道雙黃線（分段斷裂模擬戰火磨損）
+            const dashZs = [14, 24, 34, 44, 66, 76, 86, 96];
+            for (let i = 0; i < dashZs.length; i += 1) {
+                this._addFloorOverlayPlane('RuinsYellowLineL_' + i, 54.75, 0.011, dashZs[i], 0.18, 6.2, 0x8c7332, 0.88, 0.04, null);
+                this._addFloorOverlayPlane('RuinsYellowLineR_' + i, 55.25, 0.011, dashZs[i], 0.18, 6.2, 0x8c7332, 0.88, 0.04, null);
+            }
+
+            // 中央砲擊廣場焦黑彈坑積塵區（X: 36~74, Z: 46~64）
+            this._addFloorOverlayPlane('RuinsBombedPlazaDust', 55.0, 0.006, 55.0, 38.0, 18.0, 0x3b3630, 0.96, 0.02, null);
+        }
+
         // 地圖 0：【黑色行動戰術評估靶場】地坪細節（60 × 80）
         // --------------------------------------------------------------------
         _buildBlackOpsRangeGroundDetails() {
@@ -725,7 +815,20 @@
         _populateSpawnPointsForMap(mapId) {
             const list = [];
 
-            if (mapId === 'firing_range') {
+            if (mapId === 'warzone_urban_ruins') {
+                list.push(
+                    { x: 55.0, y: 0.0, z: 98.0, sector: DISTRICT_TYPES.RUINS_MAIN_AVENUE },
+                    { x: 42.0, y: 0.0, z: 92.0, sector: DISTRICT_TYPES.RUINS_MAIN_AVENUE },
+                    { x: 68.0, y: 0.0, z: 92.0, sector: DISTRICT_TYPES.RUINS_MAIN_AVENUE },
+                    { x: 26.0, y: 0.0, z: 76.0, sector: DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT },
+                    { x: 84.0, y: 0.0, z: 76.0, sector: DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT },
+                    { x: 26.0, y: 3.6, z: 76.0, sector: DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT },
+                    { x: 84.0, y: 3.6, z: 76.0, sector: DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT },
+                    { x: 26.0, y: 0.0, z: 34.0, sector: DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT },
+                    { x: 84.0, y: 0.0, z: 34.0, sector: DISTRICT_TYPES.RUINS_COLLAPSED_APARTMENT },
+                    { x: 55.0, y: 0.0, z: 58.0, sector: DISTRICT_TYPES.RUINS_BOMBED_PLAZA }
+                );
+            } else if (mapId === 'firing_range') {
                 list.push(
                     { x: 35.0, y: 0.0, z: 45.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
                     { x: 52.0, y: 0.0, z: 45.0, sector: DISTRICT_TYPES.RANGE_KILLHOUSE },
@@ -818,6 +921,16 @@
 
             if (this.currentMapId === 'midnight_broadcast_studio' && currentY >= 3.1) {
                 if (x >= 49.0 && x <= 61.0 && z >= 31.0 && z <= 39.0) {
+                    return 3.6;
+                }
+            }
+
+            if (this.currentMapId === 'warzone_urban_ruins' && currentY >= 3.1) {
+                const inSW = x >= 16.0 && x <= 36.0 && z >= 22.0 && z <= 46.0;
+                const inNW = x >= 16.0 && x <= 36.0 && z >= 64.0 && z <= 88.0;
+                const inSE = x >= 74.0 && x <= 94.0 && z >= 22.0 && z <= 46.0;
+                const inNE = x >= 74.0 && x <= 94.0 && z >= 64.0 && z <= 88.0;
+                if (inSW || inNW || inSE || inNE) {
                     return 3.6;
                 }
             }
