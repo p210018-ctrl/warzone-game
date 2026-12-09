@@ -121,6 +121,7 @@
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repeatX || 1, repeatY || 1);
+        tex.anisotropy = 8;
         tex.needsUpdate = true;
         disposables.push(tex);
         return tex;
@@ -502,6 +503,23 @@
     // ========================================================================
 
     const TACTICAL_MAP_SPECS = Object.freeze({
+        warzone_urban_ruins: Object.freeze({
+            id: 'warzone_urban_ruins',
+            codeName: 'WARZONE_URBAN_RUINS',
+            title: '戰火廢墟城鎮：斷垣殘壁街區',
+            width: 110.0,
+            depth: 110.0,
+            gridX: 11,
+            gridZ: 11,
+            cellSize: 10.0,
+            ceilingY: 16.0,
+            playerSpawn: Object.freeze({ x: 55.0, y: 0.0, z: 10.0, yaw: Math.PI }),
+            aliases: Object.freeze([
+                'warzone_urban_ruins', 'urban_ruins', 'warzone_ruins',
+                'warzone_ruined_street', 'modern_warfare_ruins'
+            ])
+        }),
+        firing_range: Object.freeze({
         firing_range: Object.freeze({
             id: 'firing_range',
             codeName: 'BLACK_OPS_TACTICAL_RANGE',
@@ -608,7 +626,7 @@
             this.physics = null;
             this.terrain = null;
             this.textureFactory = null;
-            this.currentMapId = 'firing_range';
+            this.currentMapId = 'warzone_urban_ruins';
 
             this.rootGroup = null;
             this.buildings = [];
@@ -626,7 +644,7 @@
                 const spec = resolveTacticalMapSpec(optsMapId);
                 if (spec) return spec.id;
                 if (optsMapId === 'warzone_ruined_street_legacy') return 'warzone_ruined_street_legacy';
-                return 'firing_range';
+                return 'warzone_urban_ruins';
             }
             if (GameState && typeof GameState.get === 'function') {
                 const isRange = Boolean(GameState.get('match.isFiringRange', false));
@@ -638,7 +656,7 @@
                 }
                 if (isRange) return 'firing_range';
             }
-            return 'firing_range';
+            return 'warzone_urban_ruins';
         }
 
         init(options) {
@@ -684,7 +702,9 @@
             this.rootGroup.name = 'MapBuildings_' + this.currentMapId;
             this.scene.add(this.rootGroup);
 
-            if (this.currentMapId === 'zero_degree_server_vault') {
+            if (this.currentMapId === 'warzone_urban_ruins') {
+                this._buildWarzoneUrbanRuins();
+            } else if (this.currentMapId === 'zero_degree_server_vault') {
                 this._buildZeroDegreeServerVault();
             } else if (this.currentMapId === 'pier_24_rain_terminal') {
                 this._buildPier24RainTerminal();
@@ -1227,6 +1247,313 @@
         }
 
         // ====================================================================
+        // ====================================================================
+        // 10B-2. 主戰場：【戰火廢墟城鎮：斷垣殘壁街區】（110 × 110，CoD 現代戰爭寫實廢墟風）
+        // ====================================================================
+
+        _buildWarzoneUrbanRuins() {
+            const THREE = global.THREE;
+            const concTex = createConcretePBRTextures(THREE, this._disposables, 2, 2);
+            const corrTex = createCorrugatedMetalPBRTextures(THREE, this._disposables);
+            const batch = new InstanceBatchCollector(THREE, this._disposables);
+            this._activeBatch = batch;
+            this.spawnPoints = [];
+            this._initGridRegistry(11, 11, 10.0, 'warzone_urban_ruins');
+
+            const makeStd = (opts) => {
+                const m = new THREE.MeshStandardMaterial(opts);
+                this._disposables.push(m);
+                return m;
+            };
+
+            // 去飽和、高粗糙度 PBR 廢墟材質調色盤（徹底消除塑膠與賽博龐克反光）
+            const M = {
+                weatheredConcrete: makeStd({ color: 0x5d5a53, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.05, roughness: 0.93, metalness: 0.04 }),
+                darkConcrete:      makeStd({ color: 0x413f3a, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.06, roughness: 0.95, metalness: 0.05 }),
+                scorchedBrick:     makeStd({ color: 0x52372f, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.05, roughness: 0.94, metalness: 0.03 }),
+                sandstonePlaster:  makeStd({ color: 0x786d5c, map: concTex.map, bumpMap: concTex.bumpMap, bumpScale: 0.04, roughness: 0.92, metalness: 0.02 }),
+                rustedRebar:       makeStd({ color: 0x3d2219, roughness: 0.84, metalness: 0.38 }),
+                rustedCorrugated:  makeStd({ color: 0x6b584c, map: corrTex.map, bumpMap: corrTex.bumpMap, bumpScale: 0.06, roughness: 0.88, metalness: 0.25 }),
+                charredTimber:     makeStd({ color: 0x2b241e, roughness: 0.96, metalness: 0.02 }),
+                sandbag:           makeStd({ color: 0x7b6f5d, roughness: 0.95, metalness: 0.01 }),
+                wreckedArmor:      makeStd({ color: 0x3b4036, roughness: 0.86, metalness: 0.28 }),
+                burnedChassis:     makeStd({ color: 0x22201e, roughness: 0.92, metalness: 0.22 })
+            };
+
+            // 輔助 1：砲擊斷裂鋸齒狀殘牆 + 外露生鏽鋼筋（Exposed Rebar）
+            const addJaggedRuinedWall = (idPrefix, cx, baseY, cz, length, maxH, depth, alongX, matKey, mat, seed) => {
+                const segCount = Math.max(3, Math.min(7, Math.round(length / 2.2)));
+                const segLen = length / segCount;
+                for (let s = 0; s < segCount; s++) {
+                    const r = hash2D(s + seed, seed * 3 + 7, 101);
+                    // 中間段模擬砲擊缺口較矮，兩端較高
+                    const edgeFactor = Math.abs((s / (segCount - 1)) * 2.0 - 1.0);
+                    const hFactor = clamp(0.32 + edgeFactor * 0.45 + r * 0.35, 0.28, 1.05);
+                    const segH = Math.max(0.85, maxH * hFactor);
+                    const offset = -length * 0.5 + (s + 0.5) * segLen;
+                    const sx = alongX ? (cx + offset) : cx;
+                    const sz = alongX ? cz : (cz + offset);
+
+                    this._registerElement({
+                        id: idPrefix + '_seg_' + s,
+                        kind: 'ruined_wall',
+                        x: sx, baseY: baseY, z: sz,
+                        width: alongX ? segLen : depth,
+                        height: segH,
+                        depth: alongX ? depth : segLen,
+                        matKey: matKey, material: mat, surfaceType: 'concrete'
+                    });
+
+                    // 在斷牆頂部插入 2~3 根外露扭曲生鏽鋼筋
+                    const rebarCount = 2 + (s % 2);
+                    for (let rb = 0; rb < rebarCount; rb++) {
+                        const rbShift = ((rb + 0.5) / rebarCount - 0.5) * (segLen * 0.72);
+                        const rx = alongX ? (sx + rbShift) : (sx + ((rb % 2 === 0 ? 1 : -1) * 0.06));
+                        const rz = alongX ? (sz + ((rb % 2 === 0 ? 1 : -1) * 0.06)) : (sz + rbShift);
+                        const rbH = 0.28 + hash2D(s * 5 + rb, seed, 202) * 0.42;
+                        const tiltX = (hash2D(rb, s, 303) - 0.5) * 0.45;
+                        const tiltZ = (hash2D(s, rb, 404) - 0.5) * 0.45;
+                        batch.addCylinder('rebar', M.rustedRebar, rx, baseY + segH + rbH * 0.45, rz, 0.022, 0.026, rbH, 6, tiltX, tiltZ, 0);
+                    }
+                }
+            };
+
+            // 輔助 2：不規則混凝土瓦礫與焦木碎塊堆（消除建築牆角直角生硬感）
+            const addRubblePile = (cx, cz, radius, maxH, seed) => {
+                const count = 9;
+                for (let i = 0; i < count; i++) {
+                    const a = hash2D(i, seed, 11) * Math.PI * 2;
+                    const dist = hash2D(seed, i, 22) * radius;
+                    const rx = cx + Math.cos(a) * dist;
+                    const rz = cz + Math.sin(a) * dist;
+                    const falloff = 1.0 - (dist / Math.max(0.1, radius)) * 0.65;
+                    const w = 0.55 + hash2D(i * 3, seed, 33) * 0.95;
+                    const h = Math.max(0.22, (0.28 + hash2D(i, seed * 2, 44) * maxH) * falloff);
+                    const d = 0.55 + hash2D(seed, i * 5, 55) * 0.95;
+                    const rotY = hash2D(i, seed, 66) * Math.PI;
+                    const rotX = (hash2D(i + 1, seed, 77) - 0.5) * 0.42;
+                    const isDark = (i % 3 === 0);
+                    batch.addBox(
+                        isDark ? 'dark_conc' : 'weathered_conc',
+                        isDark ? M.darkConcrete : M.weatheredConcrete,
+                        rx, h * 0.42, rz, w, h, d, rotY, rotX
+                    );
+                }
+                // 穿插一根焦黑斷裂木樑
+                const beamAngle = hash2D(seed, 9, 88) * Math.PI;
+                batch.addBox('charred_timber', M.charredTimber, cx, 0.28, cz, 0.18, 0.18, radius * 1.45, beamAngle, 0.24);
+            };
+
+            // 輔助 3：軍事沙包掩體（雙層交錯堆疊）
+            const addSandbagBunker = (idPrefix, cx, cz, width, depth, rotY) => {
+                this._registerElement({
+                    id: idPrefix,
+                    kind: 'sandbag_cover',
+                    x: cx, baseY: 0, z: cz,
+                    width: width, height: 1.08, depth: depth,
+                    rotY: rotY || 0,
+                    matKey: 'sandbag', material: M.sandbag, surfaceType: 'sand'
+                });
+            };
+
+            // 輔助 4：紐澤西水泥防撞護欄陣列（Jersey Barriers）
+            const addJerseyBarriers = (idPrefix, startX, startZ, stepX, stepZ, count, rotY) => {
+                for (let i = 0; i < count; i++) {
+                    const bx = startX + stepX * i;
+                    const bz = startZ + stepZ * i;
+                    const jitterRot = (rotY || 0) + (hash2D(i, Math.round(bx), 91) - 0.5) * 0.16;
+                    this._registerElement({
+                        id: idPrefix + '_' + i,
+                        kind: 'jersey_barrier',
+                        x: bx, baseY: 0, z: bz,
+                        width: 2.6, height: 1.12, depth: 0.68,
+                        rotY: jitterRot,
+                        matKey: 'weathered_conc', material: M.weatheredConcrete, surfaceType: 'concrete'
+                    });
+                }
+            };
+
+            // 輔助 5：燒毀報廢軍用裝甲車／皮卡殘骸
+            const addWreckedVehicle = (idPrefix, cx, cz, rotY) => {
+                this._registerElement({
+                    id: idPrefix + '_hull',
+                    kind: 'vehicle_wreck',
+                    x: cx, baseY: 0.25, z: cz,
+                    width: 2.5, height: 1.35, depth: 5.4,
+                    rotY: rotY,
+                    matKey: 'wrecked_armor', material: M.wreckedArmor, surfaceType: 'steel'
+                });
+                this._registerElement({
+                    id: idPrefix + '_turret',
+                    kind: 'vehicle_wreck_top',
+                    x: cx, baseY: 1.55, z: cz,
+                    width: 1.75, height: 0.65, depth: 2.4,
+                    rotY: rotY + 0.28,
+                    matKey: 'burned_chassis', material: M.burnedChassis, surfaceType: 'steel'
+                });
+                // 底盤焦黑輪胎與懸吊殘骸
+                batch.addBox('burned_chassis', M.burnedChassis, cx, 0.22, cz, 2.65, 0.44, 5.1, rotY, 0);
+            };
+
+            // ----------------------------------------------------------------
+            // 1. 外圍戰區封鎖斷牆（110 × 110 邊界）
+            // ----------------------------------------------------------------
+            addJaggedRuinedWall('ruins_perim_s1', 24.0, 0, 0.4, 46.0, 3.8, 0.6, true, 'dark_conc', M.darkConcrete, 11);
+            addJaggedRuinedWall('ruins_perim_s2', 86.0, 0, 0.4, 46.0, 3.8, 0.6, true, 'dark_conc', M.darkConcrete, 12);
+            addJaggedRuinedWall('ruins_perim_n1', 24.0, 0, 109.6, 46.0, 4.0, 0.6, true, 'dark_conc', M.darkConcrete, 13);
+            addJaggedRuinedWall('ruins_perim_n2', 86.0, 0, 109.6, 46.0, 4.0, 0.6, true, 'dark_conc', M.darkConcrete, 14);
+            addJaggedRuinedWall('ruins_perim_w', 0.4, 0, 55.0, 108.0, 4.2, 0.6, false, 'dark_conc', M.darkConcrete, 15);
+            addJaggedRuinedWall('ruins_perim_e', 109.6, 0, 55.0, 108.0, 4.2, 0.6, false, 'dark_conc', M.darkConcrete, 16);
+
+            // 南北前線檢查哨沙包與水泥護欄
+            addSandbagBunker('ruins_south_cp_w', 47.5, 6.5, 4.5, 0.9, 0.08);
+            addSandbagBunker('ruins_south_cp_e', 62.5, 6.5, 4.5, 0.9, -0.08);
+            addSandbagBunker('ruins_north_cp_w', 47.5, 103.5, 4.5, 0.9, -0.06);
+            addSandbagBunker('ruins_north_cp_e', 62.5, 103.5, 4.5, 0.9, 0.06);
+
+            // ----------------------------------------------------------------
+            // 2. 西南區：三層砲擊坍塌公寓大樓（X: 16~36, Z: 22~46）
+            // ----------------------------------------------------------------
+            // 一樓承重殘牆（留出臨街突破口與側門）
+            addJaggedRuinedWall('ruins_sw_w', 16.25, 0, 34.0, 24.0, 3.6, 0.5, false, 'weathered_conc', M.weatheredConcrete, 21);
+            addJaggedRuinedWall('ruins_sw_s', 26.0, 0, 22.25, 20.0, 3.6, 0.5, true, 'weathered_conc', M.weatheredConcrete, 22);
+            addJaggedRuinedWall('ruins_sw_n1', 20.5, 0, 45.75, 9.0, 3.6, 0.5, true, 'weathered_conc', M.weatheredConcrete, 23);
+            addJaggedRuinedWall('ruins_sw_e1', 35.75, 0, 27.5, 11.0, 3.6, 0.5, false, 'weathered_conc', M.weatheredConcrete, 24);
+            addJaggedRuinedWall('ruins_sw_e2', 35.75, 0, 41.5, 9.0, 3.6, 0.5, false, 'weathered_conc', M.weatheredConcrete, 25);
+
+            // 二樓混凝土樓板（Y = 3.6m）+ 坍塌傾斜樓板斜坡（可走上二樓狙擊點）
+            this._registerElement({
+                id: 'ruins_sw_floor2',
+                kind: 'floor_slab',
+                x: 24.0, baseY: 3.35, z: 32.0,
+                width: 16.0, height: 0.25, depth: 18.0,
+                matKey: 'weathered_conc', material: M.weatheredConcrete, surfaceType: 'concrete'
+            });
+            this._buildBoxStaircase('ruins_sw_collapsed_ramp', 30.5, 0.0, 41.5, 3.4, 3.6, 6.6, 12, '-z', 'dark_conc', M.darkConcrete, 'concrete');
+            // 視覺上疊加傾斜斷裂水泥板與外露鋼筋
+            batch.addBox('weathered_conc', M.weatheredConcrete, 30.5, 1.85, 41.5, 3.5, 0.22, 7.2, 0, -0.50);
+
+            // 二樓與三樓局部斷裂女牆（狙擊掩體）
+            addJaggedRuinedWall('ruins_sw_f2_e', 31.75, 3.6, 32.0, 18.0, 2.4, 0.45, false, 'sandstone', M.sandstonePlaster, 26);
+            addJaggedRuinedWall('ruins_sw_f2_n', 24.0, 3.6, 40.75, 16.0, 2.8, 0.45, true, 'sandstone', M.sandstonePlaster, 27);
+            // 三樓角落殘塔（Y = 7.2m）
+            this._registerElement({
+                id: 'ruins_sw_floor3',
+                kind: 'roof_slab',
+                x: 20.0, baseY: 7.0, z: 27.0,
+                width: 8.0, height: 0.2, depth: 10.0,
+                matKey: 'dark_conc', material: M.darkConcrete, surfaceType: 'concrete'
+            });
+            addJaggedRuinedWall('ruins_sw_f3_e', 23.8, 7.2, 27.0, 10.0, 2.2, 0.4, false, 'weathered_conc', M.weatheredConcrete, 28);
+            addRubblePile(36.8, 35.0, 3.4, 1.35, 29);
+
+            // ----------------------------------------------------------------
+            // 3. 西北區：焦黑紅磚旅館廢墟（X: 16~36, Z: 64~88）
+            // ----------------------------------------------------------------
+            addJaggedRuinedWall('ruins_nw_w', 16.25, 0, 76.0, 24.0, 4.2, 0.5, false, 'scorched_brick', M.scorchedBrick, 31);
+            addJaggedRuinedWall('ruins_nw_n', 26.0, 0, 87.75, 20.0, 4.4, 0.5, true, 'scorched_brick', M.scorchedBrick, 32);
+            addJaggedRuinedWall('ruins_nw_s1', 21.0, 0, 64.25, 10.0, 3.6, 0.5, true, 'scorched_brick', M.scorchedBrick, 33);
+            addJaggedRuinedWall('ruins_nw_e1', 35.75, 0, 81.5, 12.0, 3.6, 0.5, false, 'scorched_brick', M.scorchedBrick, 34);
+            addJaggedRuinedWall('ruins_nw_e2', 35.75, 0, 68.5, 9.0, 3.6, 0.5, false, 'scorched_brick', M.scorchedBrick, 35);
+
+            this._registerElement({
+                id: 'ruins_nw_floor2',
+                kind: 'floor_slab',
+                x: 26.0, baseY: 3.35, z: 77.0,
+                width: 19.0, height: 0.25, depth: 20.0,
+                matKey: 'dark_conc', material: M.darkConcrete, surfaceType: 'concrete'
+            });
+            this._buildBoxStaircase('ruins_nw_stair', 20.0, 0.0, 70.0, 2.8, 3.6, 6.0, 12, '+z', 'charred_timber', M.charredTimber, 'wood');
+            addJaggedRuinedWall('ruins_nw_f2_e', 35.25, 3.6, 77.0, 20.0, 1.6, 0.45, false, 'scorched_brick', M.scorchedBrick, 36);
+            addJaggedRuinedWall('ruins_nw_f2_s', 26.0, 3.6, 67.25, 19.0, 2.2, 0.45, true, 'scorched_brick', M.scorchedBrick, 37);
+            addRubblePile(36.5, 64.5, 3.8, 1.5, 38);
+
+            // ----------------------------------------------------------------
+            // 4. 東南區：轟炸市政銀行廢墟（X: 74~94, Z: 22~46）
+            // ----------------------------------------------------------------
+            addJaggedRuinedWall('ruins_se_e', 93.75, 0, 34.0, 24.0, 4.0, 0.55, false, 'sandstone', M.sandstonePlaster, 41);
+            addJaggedRuinedWall('ruins_se_s', 84.0, 0, 22.25, 20.0, 3.8, 0.55, true, 'sandstone', M.sandstonePlaster, 42);
+            addJaggedRuinedWall('ruins_se_n1', 89.0, 0, 45.75, 10.0, 3.6, 0.55, true, 'sandstone', M.sandstonePlaster, 43);
+            addJaggedRuinedWall('ruins_se_w1', 74.25, 0, 28.0, 12.0, 3.6, 0.55, false, 'sandstone', M.sandstonePlaster, 44);
+            addJaggedRuinedWall('ruins_se_w2', 74.25, 0, 41.0, 9.0, 3.6, 0.55, false, 'sandstone', M.sandstonePlaster, 45);
+
+            // 銀行大廳厚重混凝土斷柱
+            const bankPillars = [[79, 28], [79, 39], [87, 28], [87, 39]];
+            for (let p = 0; p < bankPillars.length; p++) {
+                this._registerElement({
+                    id: 'ruins_se_pillar_' + p,
+                    kind: 'concrete_pillar',
+                    x: bankPillars[p][0], baseY: 0, z: bankPillars[p][1],
+                    width: 0.9, height: 3.6, depth: 0.9,
+                    matKey: 'weathered_conc', material: M.weatheredConcrete, surfaceType: 'concrete'
+                });
+            }
+
+            this._registerElement({
+                id: 'ruins_se_floor2',
+                kind: 'floor_slab',
+                x: 84.0, baseY: 3.35, z: 34.0,
+                width: 19.0, height: 0.25, depth: 22.0,
+                matKey: 'weathered_conc', material: M.weatheredConcrete, surfaceType: 'concrete'
+            });
+            this._buildBoxStaircase('ruins_se_ramp', 80.5, 0.0, 41.5, 3.2, 3.6, 6.4, 12, '-z', 'weathered_conc', M.weatheredConcrete, 'concrete');
+            addJaggedRuinedWall('ruins_se_f2_w', 74.75, 3.6, 34.0, 22.0, 1.55, 0.45, false, 'sandstone', M.sandstonePlaster, 46);
+            addRubblePile(73.2, 34.5, 3.5, 1.3, 47);
+
+            // ----------------------------------------------------------------
+            // 5. 東北區：工業倉儲與鐵皮廠房廢墟（X: 74~94, Z: 64~88）
+            // ----------------------------------------------------------------
+            addJaggedRuinedWall('ruins_ne_e', 93.75, 0, 76.0, 24.0, 4.8, 0.5, false, 'weathered_conc', M.weatheredConcrete, 51);
+            addJaggedRuinedWall('ruins_ne_n', 84.0, 0, 87.75, 20.0, 4.6, 0.5, true, 'weathered_conc', M.weatheredConcrete, 52);
+            addJaggedRuinedWall('ruins_ne_s1', 88.5, 0, 64.25, 11.0, 3.6, 0.5, true, 'weathered_conc', M.weatheredConcrete, 53);
+            addJaggedRuinedWall('ruins_ne_w1', 74.25, 0, 81.0, 13.0, 3.6, 0.5, false, 'rusted_corr', M.rustedCorrugated, 54);
+            addJaggedRuinedWall('ruins_ne_w2', 74.25, 0, 68.5, 9.0, 3.6, 0.5, false, 'rusted_corr', M.rustedCorrugated, 55);
+
+            this._registerElement({
+                id: 'ruins_ne_catwalk',
+                kind: 'floor_slab',
+                x: 84.0, baseY: 3.35, z: 77.0,
+                width: 18.0, height: 0.25, depth: 20.0,
+                matKey: 'dark_conc', material: M.darkConcrete, surfaceType: 'concrete'
+            });
+            this._buildBoxStaircase('ruins_ne_stair', 90.0, 0.0, 70.0, 2.8, 3.6, 6.0, 12, '+z', 'dark_conc', M.darkConcrete, 'steel');
+            addJaggedRuinedWall('ruins_ne_f2_w', 75.25, 3.6, 77.0, 20.0, 1.5, 0.4, false, 'rusted_corr', M.rustedCorrugated, 56);
+            addRubblePile(73.5, 64.5, 3.6, 1.4, 57);
+
+            // ----------------------------------------------------------------
+            // 6. 中央主幹道與砲擊廣場戰術掩體（裝甲車殘骸、護欄、彈坑瓦礫）
+            // ----------------------------------------------------------------
+            addWreckedVehicle('ruins_apc_south', 51.5, 33.0, 0.42);
+            addWreckedVehicle('ruins_apc_north', 59.0, 75.0, -0.55);
+
+            addJerseyBarriers('ruins_jb_s', 45.0, 22.0, 3.2, 0.4, 4, 0.12);
+            addJerseyBarriers('ruins_jb_mid_w', 42.5, 49.0, 0.3, 3.1, 4, 1.48);
+            addJerseyBarriers('ruins_jb_mid_e', 67.5, 49.0, -0.3, 3.1, 4, -1.48);
+            addJerseyBarriers('ruins_jb_n', 56.0, 88.0, 3.1, -0.3, 4, -0.10);
+
+            addSandbagBunker('ruins_plaza_sb_1', 55.0, 52.0, 4.8, 0.85, 0.05);
+            addSandbagBunker('ruins_plaza_sb_2', 55.0, 60.0, 4.8, 0.85, 3.08);
+            addRubblePile(55.0, 56.0, 4.2, 0.95, 61);
+            addRubblePile(44.0, 62.0, 2.8, 1.05, 62);
+            addRubblePile(66.0, 48.0, 2.8, 1.05, 63);
+
+            this.spawnPoints = [
+                { x: 55.0, y: 0.0, z: 98.0, sector: 'ruins_main_avenue' },
+                { x: 42.0, y: 0.0, z: 92.0, sector: 'ruins_main_avenue' },
+                { x: 68.0, y: 0.0, z: 92.0, sector: 'ruins_main_avenue' },
+                { x: 26.0, y: 0.0, z: 76.0, sector: 'ruins_collapsed_apartment' },
+                { x: 84.0, y: 0.0, z: 76.0, sector: 'ruins_collapsed_apartment' },
+                { x: 26.0, y: 3.6, z: 76.0, sector: 'ruins_collapsed_apartment' },
+                { x: 84.0, y: 3.6, z: 76.0, sector: 'ruins_collapsed_apartment' },
+                { x: 26.0, y: 0.0, z: 34.0, sector: 'ruins_collapsed_apartment' },
+                { x: 84.0, y: 0.0, z: 34.0, sector: 'ruins_collapsed_apartment' },
+                { x: 55.0, y: 0.0, z: 58.0, sector: 'ruins_bombed_plaza' }
+            ];
+
+            batch.flushToGroup(this.rootGroup);
+            this._activeBatch = null;
+        }
+
         // 10C. 必做核心：【黑色行動戰術評估靶場】（60 × 80，6 × 8 網格）
         // ====================================================================
 
@@ -1244,7 +1571,6 @@
             const T = 0.4;
 
             // 全封閉地坪、天花板與外圍 0.4 單位厚牆體
-            batch.addBox('epoxy', M.epoxyFloor, W * 0.5, -0.05, D * 0.5, W, 0.1, D);
             this._registerElement({
                 id: 'botr_ceiling', kind: 'ceiling',
                 x: W * 0.5, baseY: H, z: D * 0.5, width: W + T * 2, height: 0.4, depth: D + T * 2,
@@ -1722,7 +2048,6 @@
             const H = 7.2;
             const MEZZ_Y = 3.6;
 
-            batch.addBox('epoxy', M.epoxyFloor, 50.0, -0.05, 50.0, W, 0.1, D);
             this._registerElement({ id: 'zdsv_ceil', kind: 'ceiling', x: 50.0, baseY: H, z: 50.0, width: W, height: 0.4, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
             this._registerElement({ id: 'zdsv_wall_w', kind: 'wall', x: -0.2, baseY: 0, z: 50.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
             this._registerElement({ id: 'zdsv_wall_e', kind: 'wall', x: 100.2, baseY: 0, z: 50.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
@@ -1857,7 +2182,6 @@
             const W = 120.0;
             const D = 90.0;
 
-            batch.addBox('wet_asphalt', M.wetAsphalt, 60.0, -0.05, 45.0, W, 0.1, D);
             this._registerElement({ id: 'p24_wall_w', kind: 'perimeter', x: -0.2, baseY: 0, z: 45.0, width: 0.4, height: 4.5, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
             this._registerElement({ id: 'p24_wall_e', kind: 'perimeter', x: 120.2, baseY: 0, z: 45.0, width: 0.4, height: 4.5, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
             this._registerElement({ id: 'p24_wall_s', kind: 'perimeter', x: 60.0, baseY: 0, z: -0.2, width: W, height: 6.4, depth: 0.4, matKey: 'concrete_dark', material: M.concreteDark });
@@ -1997,7 +2321,6 @@
             const D = 110.0;
             const H = 7.2;
 
-            batch.addBox('carpet', M.carpetDark, 55.0, -0.05, 55.0, W, 0.1, D);
             this._registerElement({ id: 'mbs_ceil', kind: 'ceiling', x: 55.0, baseY: H, z: 55.0, width: W, height: 0.4, depth: D, matKey: 'concrete_dark', material: M.concreteDark });
             this._registerElement({ id: 'mbs_wall_w', kind: 'wall', x: -0.2, baseY: 0, z: 55.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
             this._registerElement({ id: 'mbs_wall_e', kind: 'wall', x: 110.2, baseY: 0, z: 55.0, width: 0.4, height: H, depth: D, matKey: 'dark_wall', material: M.darkWall });
@@ -2095,7 +2418,6 @@
             const W = 130.0;
             const D = 130.0;
 
-            batch.addBox('desert', M.desertWall, 65.0, -0.05, 65.0, W, 0.1, D);
             this._registerElement({ id: 'olw_perim_w', kind: 'perim_wall', x: -0.2, baseY: 0, z: 65.0, width: 0.4, height: 3.6, depth: D, matKey: 'desert', material: M.desertWall });
             this._registerElement({ id: 'olw_perim_e', kind: 'perim_wall', x: 130.2, baseY: 0, z: 65.0, width: 0.4, height: 3.6, depth: D, matKey: 'desert', material: M.desertWall });
             this._registerElement({ id: 'olw_perim_s1', kind: 'perim_wall', x: 30.0, baseY: 0, z: -0.2, width: 60.0, height: 3.6, depth: 0.4, matKey: 'desert', material: M.desertWall });
