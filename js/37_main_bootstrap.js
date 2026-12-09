@@ -60,7 +60,6 @@
             playerSpawn: { x: 55.0, y: 0.0, z: 10.0, yaw: Math.PI }
         },
         firing_range: {
-        firing_range: {
             id: 'firing_range',
             codeName: 'BLACK_OPS_TACTICAL_RANGE',
             title: '黑色行動戰術評估靶場',
