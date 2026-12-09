@@ -25,7 +25,7 @@
     const GameState = TacticalWarfare.GameState;
 
     // 與最新 09_map_terrain_ground.js 及 10_map_buildings.js 完全對齊的五張原創緊湊戰術地圖規格（原點 0,0,0 ~ width,0,depth）
-    const DEFAULT_TACTICAL_MAP_ID = 'zero_degree_server_vault';
+    const DEFAULT_TACTICAL_MAP_ID = 'warzone_urban_ruins';
     const DEFAULT_FIRING_RANGE_MAP_ID = 'firing_range';
     const DEFAULT_WARZONE_MAP_ID = DEFAULT_TACTICAL_MAP_ID;
     const PROCEDURAL_BATTLEFIELD_MAP_ID = DEFAULT_TACTICAL_MAP_ID;
@@ -34,6 +34,7 @@
     const WORLD_MAX_Y = 80;
 
     const TACTICAL_MAP_IDS = Object.freeze([
+        'warzone_urban_ruins',
         'firing_range',
         'zero_degree_server_vault',
         'pier_24_rain_terminal',
@@ -42,6 +43,23 @@
     ]);
 
     const COMPACT_MAP_CATALOG_FALLBACK = Object.freeze({
+        warzone_urban_ruins: {
+            id: 'warzone_urban_ruins',
+            codeName: 'WARZONE_URBAN_RUINS',
+            title: '戰火廢墟城鎮：斷垣殘壁街區',
+            width: 110.0,
+            depth: 110.0,
+            gridCols: 11,
+            gridRows: 11,
+            blockSize: 10.0,
+            ceilingHeight: 16.0,
+            indoor: false,
+            elevatedLevels: [0.0, 3.6, 7.2],
+            defaultDistrict: 'ruins_main_avenue',
+            districts: ['ruins_main_avenue', 'ruins_collapsed_apartment', 'ruins_bombed_plaza'],
+            playerSpawn: { x: 55.0, y: 0.0, z: 10.0, yaw: Math.PI }
+        },
+        firing_range: {
         firing_range: {
             id: 'firing_range',
             codeName: 'BLACK_OPS_TACTICAL_RANGE',
@@ -156,7 +174,8 @@
     }
 
     function isMainBattlefieldMapId(mapId) {
-        return mapId === 'zero_degree_server_vault'
+        return mapId === 'warzone_urban_ruins'
+            || mapId === 'zero_degree_server_vault'
             || mapId === 'pier_24_rain_terminal'
             || mapId === 'midnight_broadcast_studio'
             || mapId === 'outpost_lone_wolf';
@@ -458,6 +477,9 @@
                 return (terrainMod && terrainMod.currentMapId)
                     || (bldgMod && bldgMod.currentMapId)
                     || DEFAULT_TACTICAL_MAP_ID;
+            }
+            if (key === 'warzone_urban_ruins' || key === 'urban_ruins' || key === 'warzone_ruins' || key === 'warzone_ruined_street' || key === 'modern_warfare_ruins') {
+                return 'warzone_urban_ruins';
             }
             if (key === 'firing_range' || key === 'black_ops_tactical_range' || key === 'range') {
                 return 'firing_range';
@@ -2257,6 +2279,10 @@
                     mapWidth: initialSpec.width,
                     mapDepth: initialSpec.depth
                 });
+            }
+            if (initialMapId === 'warzone_urban_ruins' && scene && global.THREE) {
+                scene.background = new global.THREE.Color(0x6e6a63);
+                scene.fog = new global.THREE.FogExp2(0x6e6a63, 0.0085);
             }
 
             // 3. 初始化物理碰撞與射線檢測系統（同步對接 09 與 10 五張原創緊湊戰術地圖常數）
