@@ -520,7 +520,6 @@
             ])
         }),
         firing_range: Object.freeze({
-        firing_range: Object.freeze({
             id: 'firing_range',
             codeName: 'BLACK_OPS_TACTICAL_RANGE',
             title: '黑色行動戰術評估靶場',
